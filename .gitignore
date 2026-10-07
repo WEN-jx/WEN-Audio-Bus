@@ -1,0 +1,79 @@
+# ============================================================
+# WEN Audio Bus - .gitignore
+# Target: Windows + Visual Studio + C++ / WDK
+# ============================================================
+# 说明：
+#   - 只按「目录名」忽略 IDE 缓存（.vs），不使用 x64/ Debug/ Release/
+#     这类目录级规则，以免误伤 x64/Debug 下保留的历史参考文件。
+#   - 构建产物一律按「文件扩展名」忽略。
+#   - 源码、工程文件、历史 .bak、不确定资产 .cat/.cer 均不会被忽略。
+# ============================================================
+
+# ---------- Visual Studio / IDE cache ----------
+.vs/
+.vscode/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.VC.db
+*.VC.opendb
+*.VC.VC.opendb
+*.db
+*.db-shm
+*.db-wal
+ipch/
+*.vsidx
+*.aps
+*.ncb
+*.sdf
+*.opensdf
+*.opendb
+*.cache
+
+# ---------- Build intermediates ----------
+*.obj
+*.o
+*.pch
+*.sbr
+*.bsc
+*.rsp
+*.pgc
+*.pgd
+*.ilk
+*.iobj
+*.ipdb
+*.idb
+*.exp
+*.res
+*.tlog
+*.log
+*.recipe
+*.lastbuildstate
+*.FileListAbsolute.txt
+*.Build.CppClean.log
+*.obj.dt.d.json
+*.obj.dt.module.json
+*.obj.dt.module.json.command
+
+# ---------- Build outputs ----------
+*.pdb
+*.lib
+*.dll
+*.exe
+*.sys
+*.msi
+*.cab
+*.inf
+*.drv
+
+# ---------- Test / temp ----------
+TestResults/
+*.trx
+*.dmp
+*.etl
+*.tmp
+*.temp
+*.~*
+Thumbs.db
+desktop.ini

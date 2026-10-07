@@ -1,0 +1,7 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Project Path="WENAudioEngine.vcxproj" Id="b2c12d57-9da2-4312-bff5-2b56c2ab6e78" />
+</Solution>

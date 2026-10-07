@@ -1,0 +1,357 @@
+﻿#pragma execution_character_set("utf-8")
+#include <windows.h>
+#include <mmdeviceapi.h>
+#include <audioclient.h>
+#include <avrt.h>
+#include <iostream>
+#include <string>
+#include <atomic>
+#include <thread>
+#include <vector>
+#include <cmath>
+
+#pragma comment(lib, "ole32.lib")
+#pragma comment(lib, "avrt.lib")
+
+std::atomic<bool> g_Running(true);
+std::atomic<uint64_t> g_TotalFrames(0);
+// 默认安全衰减音量 20%
+std::atomic<float> g_VolumeGain(0.20f);
+
+BOOL WINAPI ConsoleHandler(DWORD signal) {
+    if (signal == CTRL_C_EVENT || signal == CTRL_CLOSE_EVENT) {
+        g_Running = false;
+        return TRUE;
+    }
+    return FALSE;
+}
+
+void SafePrint(const std::wstring& text) {
+    HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
+    DWORD written = 0;
+    WriteConsoleW(hOut, text.c_str(), (DWORD)text.length(), &written, NULL);
+}
+
+IMMDevice* FindAudioDeviceByName(EDataFlow flow, const std::wstring& targetSubName) {
+    IMMDeviceEnumerator* pEnumerator = nullptr;
+    IMMDeviceCollection* pCollection = nullptr;
+    IMMDevice* pTargetDevice = nullptr;
+
+    if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+        __uuidof(IMMDeviceEnumerator), (void**)&pEnumerator))) {
+        return nullptr;
+    }
+
+    if (FAILED(pEnumerator->EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE, &pCollection))) {
+        pEnumerator->Release();
+        return nullptr;
+    }
+
+    UINT count = 0;
+    pCollection->GetCount(&count);
+
+    for (UINT i = 0; i < count; i++) {
+        IMMDevice* pDevice = nullptr;
+        if (SUCCEEDED(pCollection->Item(i, &pDevice))) {
+            IPropertyStore* pProps = nullptr;
+            if (SUCCEEDED(pDevice->OpenPropertyStore(STGM_READ, &pProps))) {
+                PROPVARIANT varName;
+                PropVariantInit(&varName);
+                PROPERTYKEY keyFriendlyName;
+                CLSIDFromString(L"{a45c254e-df1c-4efd-8020-67d146a850e0}", &keyFriendlyName.fmtid);
+                keyFriendlyName.pid = 14;
+
+                if (SUCCEEDED(pProps->GetValue(keyFriendlyName, &varName))) {
+                    if (wcsstr(varName.pwszVal, targetSubName.c_str()) != nullptr) {
+                        SafePrint(L"[OK] 绑定端点: " + std::wstring(varName.pwszVal) + L"\n");
+                        pTargetDevice = pDevice;
+                        pTargetDevice->AddRef();
+                        PropVariantClear(&varName);
+                        pProps->Release();
+                        pDevice->Release();
+                        break;
+                    }
+                    PropVariantClear(&varName);
+                }
+                pProps->Release();
+            }
+            pDevice->Release();
+        }
+    }
+
+    pCollection->Release();
+    pEnumerator->Release();
+    return pTargetDevice;
+}
+
+// 保持虚拟驱动心跳（真实零填充，不触发 Tone）
+void SafeVirtualClockFeeder(IMMDevice* pVirtualDevice, WAVEFORMATEX* pwfx) {
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    IAudioClient* pClient = nullptr;
+    if (FAILED(pVirtualDevice->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, (void**)&pClient))) {
+        CoUninitialize();
+        return;
+    }
+
+    REFERENCE_TIME hnsBuffer = 1000000; // 100ms
+    if (FAILED(pClient->Initialize(AUDCLNT_SHAREMODE_SHARED, 0, hnsBuffer, 0, pwfx, nullptr))) {
+        pClient->Release();
+        CoUninitialize();
+        return;
+    }
+
+    IAudioRenderClient* pRenderClient = nullptr;
+    pClient->GetService(__uuidof(IAudioRenderClient), (void**)&pRenderClient);
+    pClient->Start();
+
+    while (g_Running) {
+        Sleep(25);
+        UINT32 padding = 0;
+        if (SUCCEEDED(pClient->GetCurrentPadding(&padding))) {
+            UINT32 bufferSize = 0;
+            pClient->GetBufferSize(&bufferSize);
+            UINT32 framesNeeded = bufferSize - padding;
+            if (framesNeeded > 0) {
+                BYTE* pBuffer = nullptr;
+                if (SUCCEEDED(pRenderClient->GetBuffer(framesNeeded, &pBuffer))) {
+                    ZeroMemory(pBuffer, framesNeeded * pwfx->nBlockAlign);
+                    pRenderClient->ReleaseBuffer(framesNeeded, 0);
+                }
+            }
+        }
+    }
+
+    pClient->Stop();
+    pRenderClient->Release();
+    pClient->Release();
+    CoUninitialize();
+}
+
+// 快捷键微调衰减比例（+/-）
+void KeyboardVolumeControlThread() {
+    while (g_Running) {
+        if ((GetAsyncKeyState(VK_OEM_PLUS) & 0x8000) || (GetAsyncKeyState(VK_ADD) & 0x8000)) {
+            float v = g_VolumeGain.load() + 0.05f;
+            if (v > 1.0f) v = 1.0f;
+            g_VolumeGain.store(v);
+            Sleep(120);
+        }
+        if ((GetAsyncKeyState(VK_OEM_MINUS) & 0x8000) || (GetAsyncKeyState(VK_SUBTRACT) & 0x8000)) {
+            float v = g_VolumeGain.load() - 0.05f;
+            if (v < 0.0f) v = 0.0f;
+            g_VolumeGain.store(v);
+            Sleep(120);
+        }
+        Sleep(20);
+    }
+}
+
+int main() {
+    SetConsoleOutputCP(CP_UTF8);
+    SetConsoleCP(CP_UTF8);
+    SetConsoleCtrlHandler(ConsoleHandler, TRUE);
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+
+    SafePrint(L"=======================================================\n");
+    SafePrint(L"  WEN Audio Bus - 自适应时钟对齐音频路由引擎 (Clock Locked)\n");
+    SafePrint(L"=======================================================\n");
+
+    IMMDevice* pVirtualDevice = FindAudioDeviceByName(eRender, L"WEN Audio Bus");
+    if (!pVirtualDevice) pVirtualDevice = FindAudioDeviceByName(eRender, L"Sample Device");
+
+    IMMDevice* pRealDevice = FindAudioDeviceByName(eRender, L"MOTU");
+    if (!pRealDevice) pRealDevice = FindAudioDeviceByName(eRender, L"扬声器");
+
+    if (!pVirtualDevice || !pRealDevice) {
+        SafePrint(L"[错误] 无法获取指定的输入或输出端点！\n");
+        CoUninitialize();
+        system("pause");
+        return -1;
+    }
+
+    // 1. 初始化虚拟端点抓取
+    IAudioClient* pCaptureClient = nullptr;
+    pVirtualDevice->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, (void**)&pCaptureClient);
+    WAVEFORMATEX* pCapFormat = nullptr;
+    pCaptureClient->GetMixFormat(&pCapFormat);
+
+    std::thread clockThread(SafeVirtualClockFeeder, pVirtualDevice, pCapFormat);
+
+    REFERENCE_TIME hnsBuffer = 200000; // 20ms
+    pCaptureClient->Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, hnsBuffer, 0, pCapFormat, nullptr);
+    IAudioCaptureClient* pCaptureService = nullptr;
+    pCaptureClient->GetService(__uuidof(IAudioCaptureClient), (void**)&pCaptureService);
+
+    // 2. 初始化物理声卡（MOTU DAC 作为硬件主时钟）
+    IAudioClient* pRenderClient = nullptr;
+    pRealDevice->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, (void**)&pRenderClient);
+    WAVEFORMATEX* pRenderFormat = nullptr;
+    pRenderClient->GetMixFormat(&pRenderFormat);
+
+    HANDLE hRenderEvent = CreateEvent(nullptr, FALSE, FALSE, nullptr);
+    HRESULT hr = pRenderClient->Initialize(
+        AUDCLNT_SHAREMODE_SHARED,
+        AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+        hnsBuffer, 0, pCapFormat, nullptr);
+
+    bool bManualConvert = false;
+    if (FAILED(hr)) {
+        hr = pRenderClient->Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_EVENTCALLBACK, hnsBuffer, 0, pRenderFormat, nullptr);
+        bManualConvert = true;
+    }
+    else {
+        pRenderFormat = pCapFormat;
+    }
+
+    pRenderClient->SetEventHandle(hRenderEvent);
+    IAudioRenderClient* pRenderService = nullptr;
+    pRenderClient->GetService(__uuidof(IAudioRenderClient), (void**)&pRenderService);
+
+    DWORD taskIndex = 0;
+    HANDLE hTask = AvSetMmThreadCharacteristics(L"Pro Audio", &taskIndex);
+
+    pRenderClient->Start();
+    pCaptureClient->Start();
+
+    std::thread volumeThread(KeyboardVolumeControlThread);
+
+    SafePrint(L"\n[OK] 硬件中断主从时钟已锁定 (Master Clock: MOTU Hardware DAC)\n");
+    SafePrint(L"  - 当前测试衰减音量: " + std::to_wstring((int)(g_VolumeGain.load() * 100)) + L"% (键盘 +/- 可调)\n");
+    SafePrint(L"-------------------------------------------------------\n\n");
+
+    // 100ms 环形弹性缓冲池
+    const UINT32 channels = pCapFormat->nChannels;
+    const UINT32 ringCapacityFrames = pCapFormat->nSamplesPerSec / 10;
+    const UINT32 targetWatermarkFrames = ringCapacityFrames / 2; // 目标水位线维持在 50ms
+    std::vector<float> ringBuffer(ringCapacityFrames * channels, 0.0f);
+
+    UINT32 writePos = 0;
+    double readPos = 0.0;
+    std::atomic<int> bufferedFrames(0);
+
+    BYTE* pCapData = nullptr;
+    UINT32 numFramesAvailable = 0;
+    DWORD flags = 0;
+
+    while (g_Running) {
+        // A. 抓取阶段：写入弹性水库
+        while (SUCCEEDED(pCaptureService->GetNextPacketSize(&numFramesAvailable)) && numFramesAvailable > 0) {
+            hr = pCaptureService->GetBuffer(&pCapData, &numFramesAvailable, &flags, nullptr, nullptr);
+            if (FAILED(hr)) break;
+
+            float* pIn = (float*)pCapData;
+            float gain = g_VolumeGain.load();
+
+            for (UINT32 f = 0; f < numFramesAvailable; f++) {
+                for (UINT32 c = 0; c < channels; c++) {
+                    float val = (flags & AUDCLNT_BUFFERFLAGS_SILENT) ? 0.0f : (pIn[f * channels + c] * gain);
+                    ringBuffer[writePos * channels + c] = val;
+                }
+                writePos = (writePos + 1) % ringCapacityFrames;
+            }
+
+            bufferedFrames += numFramesAvailable;
+            g_TotalFrames += numFramesAvailable;
+            pCaptureService->ReleaseBuffer(numFramesAvailable);
+        }
+
+        // B. 渲染阶段：MOTU 硬件中断驱动消耗，并执行微漂移补偿
+        DWORD waitResult = WaitForSingleObject(hRenderEvent, 20);
+        if (waitResult == WAIT_OBJECT_0) {
+            UINT32 padding = 0;
+            pRenderClient->GetCurrentPadding(&padding);
+            UINT32 bufferSize = 0;
+            pRenderClient->GetBufferSize(&bufferSize);
+            UINT32 framesNeeded = bufferSize - padding;
+
+            if (framesNeeded > 0) {
+                BYTE* pRenderBuffer = nullptr;
+                if (SUCCEEDED(pRenderService->GetBuffer(framesNeeded, &pRenderBuffer))) {
+                    float* pOutFloat = (float*)pRenderBuffer;
+                    int32_t* pOutInt32 = (int32_t*)pRenderBuffer;
+                    int16_t* pOutInt16 = (int16_t*)pRenderBuffer;
+
+                    // 计算当前水位与目标水位的偏差，微调读取速度步长（漂移动态纠正）
+                    int currentBuffer = bufferedFrames.load();
+                    double driftAdjustment = 1.0;
+                    if (currentBuffer > (int)targetWatermarkFrames + 200) {
+                        driftAdjustment = 1.002; // 水位偏高，以 0.2% 微加速追平
+                    }
+                    else if (currentBuffer < (int)targetWatermarkFrames - 200 && currentBuffer > 100) {
+                        driftAdjustment = 0.998; // 水位偏低，以 0.2% 微减速拉起
+                    }
+
+                    float peak = 0.0f;
+
+                    for (UINT32 f = 0; f < framesNeeded; f++) {
+                        UINT32 idxA = (UINT32)floor(readPos) % ringCapacityFrames;
+                        UINT32 idxB = (idxA + 1) % ringCapacityFrames;
+                        float frac = (float)(readPos - floor(readPos));
+
+                        for (UINT32 c = 0; c < channels; c++) {
+                            float sample = 0.0f;
+                            if (bufferedFrames.load() > 2) {
+                                // 线性平滑插值，彻底消除跳帧产生的爆音
+                                float sampleA = ringBuffer[idxA * channels + c];
+                                float sampleB = ringBuffer[idxB * channels + c];
+                                sample = sampleA + frac * (sampleB - sampleA);
+                            }
+
+                            if (fabsf(sample) > peak) peak = fabsf(sample);
+
+                            UINT32 outIdx = f * channels + c;
+                            if (!bManualConvert || pRenderFormat->wFormatTag == WAVE_FORMAT_IEEE_FLOAT ||
+                                (pRenderFormat->wFormatTag == WAVE_FORMAT_EXTENSIBLE && pRenderFormat->wBitsPerSample == 32)) {
+                                pOutFloat[outIdx] = sample;
+                            }
+                            else if (pRenderFormat->wBitsPerSample == 16) {
+                                sample = (sample < -1.0f) ? -1.0f : (sample > 1.0f ? 1.0f : sample);
+                                pOutInt16[outIdx] = (int16_t)(sample * 32767.0f);
+                            }
+                            else if (pRenderFormat->wBitsPerSample == 24 || pRenderFormat->wBitsPerSample == 32) {
+                                sample = (sample < -1.0f) ? -1.0f : (sample > 1.0f ? 1.0f : sample);
+                                pOutInt32[outIdx] = (int32_t)(sample * 2147483647.0f);
+                            }
+                        }
+
+                        readPos += driftAdjustment;
+                        if (readPos >= ringCapacityFrames) {
+                            readPos -= ringCapacityFrames;
+                        }
+                    }
+
+                    bufferedFrames -= framesNeeded;
+                    if (bufferedFrames.load() < 0) bufferedFrames.store(0);
+
+                    pRenderService->ReleaseBuffer(framesNeeded, 0);
+
+                    if (peak > 0.001f) {
+                        std::wstring status = L"\r[传流中] 增益: " + std::to_wstring((int)(g_VolumeGain.load() * 100)) +
+                            L"% | 峰值: " + std::to_wstring((int)(peak * 100)) +
+                            L"% | 缓冲水位: " + std::to_wstring(bufferedFrames.load()) + L" 帧   ";
+                        SafePrint(status);
+                    }
+                }
+            }
+        }
+    }
+
+    if (hTask) AvRevertMmThreadCharacteristics(hTask);
+    volumeThread.join();
+    CloseHandle(hRenderEvent);
+    clockThread.join();
+
+    pCaptureClient->Stop();
+    pRenderClient->Stop();
+    pCaptureService->Release();
+    pRenderService->Release();
+    pCaptureClient->Release();
+    pRenderClient->Release();
+    CoTaskMemFree(pCapFormat);
+    if (pRenderFormat != pCapFormat) CoTaskMemFree(pRenderFormat);
+    pVirtualDevice->Release();
+    pRealDevice->Release();
+    CoUninitialize();
+
+    return 0;
+}
