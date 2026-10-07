@@ -1,13 +1,20 @@
 # ============================================================
 # WEN Audio Bus - .gitignore
-# Target: Windows + Visual Studio + C++ / WDK
+# Target: Windows + Visual Studio + C++ / WDK + .NET (WPF)
 # ============================================================
 # 说明：
-#   - 只按「目录名」忽略 IDE 缓存（.vs），不使用 x64/ Debug/ Release/
-#     这类目录级规则，以免误伤 x64/Debug 下保留的历史参考文件。
-#   - 构建产物一律按「文件扩展名」忽略。
+#   - 只按「目录名」忽略 IDE 缓存（.vs）与 .NET 构建目录（bin/ obj/），
+#     不使用 x64/ Debug/ Release/ 这类目录级规则，
+#     以免误伤 x64/Debug 下保留的历史参考文件。
+#   - C++ / WDK 构建产物按「文件扩展名」忽略。
 #   - 源码、工程文件、历史 .bak、不确定资产 .cat/.cer 均不会被忽略。
 # ============================================================
+
+# ---------- .NET (WPF product) build output ----------
+# 仅适用于 .NET SDK 工程（src\WenAudioBus）。C++/WDK 工程的输出目录为
+# x64\ 与 Debug\，由下方扩展名规则覆盖，不受此规则影响。
+[Bb]in/
+[Oo]bj/
 
 # ---------- Visual Studio / IDE cache ----------
 .vs/
