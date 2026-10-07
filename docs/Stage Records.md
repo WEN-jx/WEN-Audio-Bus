@@ -84,14 +84,44 @@
 
 ---
 
+## M2 — App Discovery（只读音频会话发现）
+
+| 项 | 内容 |
+|---|---|
+| 目标 | 让 WEN 第一次真正知道「哪些 App 正在使用 Windows Audio」，并建立稳定的 App Identity / Audio Session / 生命周期模型 |
+| 基线提交 | 提交信息 **`M2: establish audio session discovery`**（完整 Hash 记录于项目外的 M2 Report） |
+| 报告 | `WEN_Audio_Bus_M2_Report.txt`（32 节，项目外） |
+
+### 产出
+
+- 只读的 Audio Session Discovery：Windows 原生 Core Audio（MMDevice API + Audio Session API）。
+- **App Identity 与 Audio Session 严格分离**：一个 App Identity 可对应多个 Session。
+- 稳定 Key 使用 **Executable Identity**（可执行文件全路径），**不使用 PID**。
+- 生命周期：`Playing` / `Inactive` / `Idle` / `Exited`；**Active First** 排序。
+- **事件驱动**：`IAudioSessionNotification`（新 Session）+ `IAudioSessionEvents`（状态变化 / 断开）。
+- 低频兜底同步：10 秒一次 reconcile（理由 / 频率 / 成本见 M2 Report）。
+- 最小 Observe UI：`正在播放` / `其他音频应用` 两段，含 PID / session 数 / FirstSeen / LastSeen（仅诊断）。
+- **未实现任何控制功能**：无音量、无静音、无输出切换、无路由、无 Meter、无捕获、无处理。
+
+### 音频边界（本阶段强制）
+
+| 检查项 | 结果 |
+|---|---|
+| Volume / Mute / Output Switching / Routing | **未实现** |
+| Process Loopback / Audio Capture / Audio Processing / DSP / VST | **未实现** |
+| 虚拟音频驱动 | **未实现（且非默认架构）** |
+| Real Audio Verification | **NOT APPLICABLE**（本阶段只做发现，不处理音频） |
+
+---
+
 ## 阶段路线图（当前）
 
 | 阶段 | 名称 | 状态 |
 |---|---|---|
 | M0 | Git Baseline | **DONE** |
 | M1 | Product Skeleton / Architecture Baseline | **DONE** |
-| M2 | App Discovery（应用发现） | **NOT STARTED — 等待上层批准** |
-| M3 | Tray + Panel | NOT STARTED |
+| M2 | App Discovery（只读音频会话发现） | **DONE** |
+| M3 | Tray + Panel | **NOT STARTED — 等待上层批准** |
 | M4 | Per-App Volume / Mute | NOT STARTED |
 | M5 | Output Routing（先做可行性验证） | NOT STARTED |
 | M6 | Snapshot / Hotplug / 低功耗 | NOT STARTED |

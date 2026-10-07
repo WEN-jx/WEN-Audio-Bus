@@ -29,9 +29,10 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | **Not Implemented**（计划 M2） |
-| 说明 | 枚举正在发声的 App、名称与图标。 |
-| 备注 | 参考实现思路见冻结资产 `archive\WENAudioEngine\`，但 V1 必须重新实现，不得直接引用。 |
+| 状态 | **Implemented in M2（只读部分）** |
+| 已实现 | Audio Session 枚举、App Identity、生命周期（Playing / Inactive / Idle / Exited）、Active First、事件驱动发现 |
+| 未实现 | **Icon 获取**（辅助信息，M2 未做）、**Package / MSIX Identity**（当前使用 Executable Identity，未来可扩展） |
+| 备注 | 完全重新实现，未引用冻结资产 `archive\WENAudioEngine\`。 |
 
 ## P-3 · Tray + Compact/Full Panel
 
