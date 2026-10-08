@@ -3,7 +3,7 @@
 | 文件 | 内容 | 状态 |
 |---|---|---|
 | [Product Constitution.md](Product%20Constitution.md) | 产品宪法（最高优先级） | RATIFIED |
-| [Architecture Baseline.md](Architecture%20Baseline.md) | 架构基线与分层边界 | ESTABLISHED（M1） |
+| [Architecture Baseline.md](Architecture%20Baseline.md) | 架构基线与分层边界 | ESTABLISHED（M1；M2 / M3 增补） |
 | [Frozen Assets.md](Frozen%20Assets.md) | 冻结资产说明 | FROZEN / HISTORICAL |
 | [Stage Records.md](Stage%20Records.md) | 各阶段目标 / 产出 / 结论 / 基线提交 | 持续更新 |
 | [Proposals.md](Proposals.md) | 提案与未决项（**均未实现**） | Proposed / Future / Not Implemented |

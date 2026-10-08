@@ -3,17 +3,15 @@ using System.Runtime.InteropServices;
 namespace WenAudioBus.Core.Audio;
 
 // ---------------------------------------------------------------------------
-// M2 scope: READ-ONLY Audio Session discovery.
+// Windows Core Audio interop for WEN Audio Bus.
 //
-// This file declares ONLY the Windows Core Audio interfaces needed to
-// *observe* audio sessions. It deliberately contains no rendering, no capture,
-// no loopback, no volume and no device-control surface.
+// M2 added READ-ONLY audio session discovery.
+// M3 adds per-session VOLUME / MUTE (ISimpleAudioVolume) — still Control Plane.
 //
-// Interfaces that must appear in a vtable for layout reasons but that M2 never
-// calls are declared with IntPtr placeholders so that the forbidden control
-// surface is not even expressed as a managed type here.
+// Interfaces that must appear in a vtable for layout reasons but are never
+// called are declared with IntPtr placeholders.
 //
-// Actual Core Audio surface used by M2 (read-only):
+// Actual Core Audio surface used:
 //   IMMDeviceEnumerator.EnumAudioEndpoints
 //   IMMDeviceCollection.GetCount / Item
 //   IMMDevice.GetId / Activate
@@ -26,11 +24,13 @@ namespace WenAudioBus.Core.Audio;
 //     RegisterAudioSessionNotification / UnregisterAudioSessionNotification
 //   IAudioSessionNotification.OnSessionCreated           (implemented)
 //   IAudioSessionEvents.OnStateChanged /
-//     OnSessionDisconnected                              (implemented)
+//     OnSessionDisconnected / OnSimpleVolumeChanged      (implemented)
+//   ISimpleAudioVolume.GetMasterVolume / SetMasterVolume /
+//     GetMute / SetMute                                  (M3)
 //
 // Deliberately absent: IAudioClient, IAudioRenderClient, IAudioCaptureClient,
-// ISimpleAudioVolume, IAudioEndpointVolume, IChannelAudioVolume,
-// IAudioMeterInformation, IMMNotificationClient, IPolicyConfig,
+// IAudioEndpointVolume, IChannelAudioVolume, IAudioMeterInformation,
+// IMMNotificationClient, IPolicyConfig,
 // ActivateAudioInterfaceAsync / process loopback.
 // ---------------------------------------------------------------------------
 
@@ -131,9 +131,13 @@ internal interface IAudioSessionManager2
     // --- IAudioSessionManager ---
     // These two slots exist ONLY because the CLR maps a [ComImport] interface
     // by vtable position: IAudioSessionManager2 inherits them, so they must be
-    // present before GetSessionEnumerator. They are declared with an IntPtr
-    // placeholder (no ISimpleAudioVolume type exists anywhere in this project)
-    // and are NEVER called. WEN performs no volume or per-session control.
+    // present before GetSessionEnumerator. Both are declared with an IntPtr
+    // placeholder and are NEVER called.
+    //
+    // M3 does not need them: the session control object returned by
+    // GetSession() also implements ISimpleAudioVolume, so WEN obtains the
+    // volume control by QueryInterface on that object (see SessionVolumeControl)
+    // rather than by asking the manager for a session GUID it does not have.
     void GetAudioSessionControl(ref Guid audioSessionGuid, uint streamFlags, out IntPtr sessionControl);
     void GetSimpleAudioVolume(ref Guid audioSessionGuid, uint streamFlags, out IntPtr simpleAudioVolume);
 
@@ -194,20 +198,42 @@ internal interface IAudioSessionNotification
     void OnSessionCreated(IAudioSessionControl2 newSession);
 }
 
-// IAudioSessionEvents mandates the full slot list. M2 only acts on
-// OnStateChanged and OnSessionDisconnected. The remaining slots exist purely
-// to satisfy the vtable and are no-ops — in particular no volume value is
-// read, stored or acted upon anywhere in this product.
+// IAudioSessionEvents mandates the full slot list.
+// Implemented slots: OnStateChanged, OnSessionDisconnected, OnSimpleVolumeChanged.
+// The remaining slots satisfy the vtable and are no-ops.
+//
+// LPCGUID parameters are declared as IntPtr because Windows legitimately passes
+// NULL when no event context was supplied; a `ref Guid` would dereference null.
 [ComImport]
 [Guid("24918ACC-64B3-37C1-8CA9-74A66E9957A8")]
 [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface IAudioSessionEvents
 {
-    void OnDisplayNameChanged([MarshalAs(UnmanagedType.LPWStr)] string newDisplayName, ref Guid eventContext);
-    void OnIconPathChanged([MarshalAs(UnmanagedType.LPWStr)] string newIconPath, ref Guid eventContext);
-    void OnSimpleVolumeChanged(float newVolume, [MarshalAs(UnmanagedType.Bool)] bool newMute, ref Guid eventContext);
-    void OnChannelVolumeChanged(uint channelCount, IntPtr newChannelVolumeArray, uint changedChannel, ref Guid eventContext);
-    void OnGroupingParamChanged(ref Guid newGroupingParam, ref Guid eventContext);
+    void OnDisplayNameChanged([MarshalAs(UnmanagedType.LPWStr)] string newDisplayName, IntPtr eventContext);
+    void OnIconPathChanged([MarshalAs(UnmanagedType.LPWStr)] string newIconPath, IntPtr eventContext);
+    void OnSimpleVolumeChanged(float newVolume, [MarshalAs(UnmanagedType.Bool)] bool newMute, IntPtr eventContext);
+    void OnChannelVolumeChanged(uint channelCount, IntPtr newChannelVolumeArray, uint changedChannel, IntPtr eventContext);
+    void OnGroupingParamChanged(IntPtr newGroupingParam, IntPtr eventContext);
     void OnStateChanged(AudioSessionStateKind newState);
     void OnSessionDisconnected(AudioSessionDisconnectReasonKind disconnectReason);
+}
+
+// ---------------------------------------------------------------------------
+// M3 — per-session volume / mute (Control Plane)
+// ---------------------------------------------------------------------------
+
+/// <summary>
+/// Per-session volume and mute. Obtained by QueryInterface on the session
+/// control object; it is the session-scoped control surface, NOT the endpoint
+/// (system master) volume, which WEN deliberately does not touch.
+/// </summary>
+[ComImport]
+[Guid("87CE5498-68D6-44E5-9215-6DA47EF883D8")]
+[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface ISimpleAudioVolume
+{
+    void SetMasterVolume(float level, ref Guid eventContext);
+    void GetMasterVolume(out float level);
+    void SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid eventContext);
+    void GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
 }

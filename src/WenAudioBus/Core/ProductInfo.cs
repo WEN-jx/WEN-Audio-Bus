@@ -8,7 +8,7 @@ internal static class ProductInfo
 {
     public const string Name = "WEN Audio Bus";
 
-    public const string Version = "0.2.0";
+    public const string Version = "0.3.0";
 
-    public const string Stage = "M2 - App Discovery (read-only audio session discovery)";
+    public const string Stage = "M3 - App Volume & Mute (single-session per-app volume and mute)";
 }

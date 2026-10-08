@@ -42,7 +42,15 @@ internal sealed class AudioSessionDiscovery : IDisposable
     /// <summary>Raised (on the dispatcher thread) whenever the observed session set or state changes.</summary>
     public event Action<IReadOnlyList<AudioSessionSnapshot>>? SessionsChanged;
 
-    // ---- Diagnostics (used by the M2 report; not part of the product model) ----
+    /// <summary>
+    /// Targeted notification for a single session's volume/mute change
+    /// (instanceId, volume, mute). Deliberately separate from
+    /// <see cref="SessionsChanged"/> so an external volume change never causes a
+    /// device/session re-enumeration.
+    /// </summary>
+    public event Action<string, float, bool>? SessionVolumeChanged;
+
+    // ---- Diagnostics (used by the stage reports; not part of the product model) ----
 
     public int TrackedSessionCount => _sessions.Count;
     public int TrackedDeviceCount => _devices.Count;
@@ -51,6 +59,22 @@ internal sealed class AudioSessionDiscovery : IDisposable
     public int ReconcileCount { get; private set; }
     public DateTime? LastSessionEventUtc { get; private set; }
     public string? LastError { get; private set; }
+
+    /// <summary>Volume changes whose event context was WEN's own (echo of our own write).</summary>
+    public int SelfOriginatedVolumeChanges { get; private set; }
+
+    /// <summary>Volume changes that came from outside WEN (Windows Volume Mixer, other apps).</summary>
+    public int ExternalVolumeChanges { get; private set; }
+
+    /// <summary>
+    /// Number of full device/session enumeration passes performed.
+    /// </summary>
+    /// <remarks>
+    /// Diagnostics only, but load-bearing for the M3 stage contract: a targeted
+    /// volume/mute change must NOT trigger a re-scan. An external volume change
+    /// therefore has to leave this counter untouched.
+    /// </remarks>
+    public int EnumerationPassCount { get; private set; }
 
     public IReadOnlyList<AudioSessionSnapshot> Snapshot()
         => _sessions.Values.Select(t => t.Snapshot).ToList();
@@ -91,6 +115,7 @@ internal sealed class AudioSessionDiscovery : IDisposable
         }
 
         ReconcileCount++;
+        EnumerationPassCount++;
         var changed = false;
 
         try
@@ -101,38 +126,64 @@ internal sealed class AudioSessionDiscovery : IDisposable
 
             foreach (var device in _devices.Values.ToList())
             {
+                IAudioSessionEnumerator? sessionEnumerator = null;
                 try
                 {
-                    device.Manager.GetSessionEnumerator(out var sessionEnumerator);
+                    device.Manager.GetSessionEnumerator(out sessionEnumerator);
                     sessionEnumerator.GetCount(out var count);
 
                     for (var i = 0; i < count; i++)
                     {
+                        IAudioSessionControl2? control = null;
+                        var retained = false;
                         try
                         {
-                            sessionEnumerator.GetSession(i, out var control);
-                            var previous = FindPrevious(control);
-                            var snapshot = ReadSession(control, device.DeviceId, previous);
+                            sessionEnumerator.GetSession(i, out control);
+                            var existing = FindTracked(control);
+                            var snapshot = ReadSession(control, device.DeviceId, existing?.Snapshot);
                             if (snapshot is null)
                             {
                                 continue;
                             }
 
                             seen.Add(snapshot.InstanceId);
-                            if (Upsert(snapshot, control, fromEvent: false))
+                            if (Upsert(snapshot, control, existing, fromEvent: false))
                             {
                                 changed = true;
                             }
+
+                            // A tracked session keeps its control alive (needed to
+                            // unregister the sink and to write volume). Everything
+                            // else is transient: the audio service hands us a fresh
+                            // proxy per enumeration and, left alone, each one parks
+                            // an OS handle until a garbage collection. Releasing it
+                            // here keeps the idle handle count flat instead of
+                            // sawtoothing between collections.
+                            retained = existing is null || ReferenceEquals(control, existing.Control);
                         }
                         catch (COMException ex)
                         {
                             RecordError(ex);
+                        }
+                        finally
+                        {
+                            if (!retained && control is not null)
+                            {
+                                SafeRelease(control);
+                            }
                         }
                     }
                 }
                 catch (COMException ex)
                 {
                     RecordError(ex);
+                }
+                finally
+                {
+                    if (sessionEnumerator is not null)
+                    {
+                        SafeRelease(sessionEnumerator);
+                    }
                 }
             }
 
@@ -156,16 +207,17 @@ internal sealed class AudioSessionDiscovery : IDisposable
         }
     }
 
-    private AudioSessionSnapshot? FindPrevious(IAudioSessionControl2 control)
+    private TrackedSession? FindTracked(IAudioSessionControl2 control)
     {
         // Cheap identity probe: the instance id is stable for a session instance,
-        // so a known session can reuse its already-resolved process facts.
+        // so a known session can reuse its already-resolved process facts and its
+        // existing volume-control object (no repeated QueryInterface).
         try
         {
             control.GetSessionInstanceIdentifier(out var instanceId);
             if (!string.IsNullOrEmpty(instanceId) && _sessions.TryGetValue(instanceId, out var tracked))
             {
-                return tracked.Snapshot;
+                return tracked;
             }
         }
         catch (COMException)
@@ -183,68 +235,103 @@ internal sealed class AudioSessionDiscovery : IDisposable
         }
 
         _enumerator.EnumAudioEndpoints(EDataFlow.eRender, DeviceState.Active, out var collection);
-        collection.GetCount(out var count);
 
-        var current = new HashSet<string>(StringComparer.Ordinal);
-
-        for (var i = 0; i < count; i++)
+        try
         {
-            try
+            collection.GetCount(out var count);
+
+            var current = new HashSet<string>(StringComparer.Ordinal);
+
+            for (var i = 0; i < count; i++)
             {
                 IMMDevice? device = null;
-                collection.Item(i, out device);
-
-                var deviceId = string.Empty;
-                device.GetId(out deviceId);
-                if (string.IsNullOrEmpty(deviceId))
+                var retained = false;
+                try
                 {
-                    continue;
+                    collection.Item(i, out device);
+
+                    var deviceId = string.Empty;
+                    device.GetId(out deviceId);
+                    if (string.IsNullOrEmpty(deviceId))
+                    {
+                        continue;
+                    }
+
+                    current.Add(deviceId);
+                    if (_devices.TryGetValue(deviceId, out var tracked))
+                    {
+                        // Steady state: this endpoint is already tracked.
+                        //
+                        // The IMMDevice the collection just handed us owns an OS
+                        // handle. Dropping the reference and waiting for a garbage
+                        // collection made the handle count climb steadily between
+                        // GCs (measured: ~3 per enumeration pass, one per render
+                        // endpoint, ~19/min while idle). Releasing it here closes
+                        // the handle immediately.
+                        //
+                        // The reference check guards the case where the CLR hands
+                        // back the very RCW we already hold — releasing that one
+                        // would break the tracked device.
+                        retained = ReferenceEquals(device, tracked.Device);
+                        continue;
+                    }
+
+                    var iid = CoreAudioGuids.IAudioSessionManager2;
+                    device.Activate(ref iid, ClsCtx.All, IntPtr.Zero, out var raw);
+                    var manager = (IAudioSessionManager2)raw;
+
+                    var sink = new SessionNotificationSink(this, deviceId);
+                    manager.RegisterSessionNotification(sink);
+
+                    _devices[deviceId] = new DeviceContext
+                    {
+                        DeviceId = deviceId,
+                        Device = device,
+                        Manager = manager,
+                        Sink = sink,
+                    };
+
+                    retained = true;
                 }
-
-                current.Add(deviceId);
-                if (_devices.ContainsKey(deviceId))
+                catch (COMException ex)
                 {
-                    continue;
+                    RecordError(ex);
                 }
-
-                var iid = CoreAudioGuids.IAudioSessionManager2;
-                device.Activate(ref iid, ClsCtx.All, IntPtr.Zero, out var raw);
-                var manager = (IAudioSessionManager2)raw;
-
-                var sink = new SessionNotificationSink(this, deviceId);
-                manager.RegisterSessionNotification(sink);
-
-                _devices[deviceId] = new DeviceContext
+                finally
                 {
-                    DeviceId = deviceId,
-                    Device = device,
-                    Manager = manager,
-                    Sink = sink,
-                };
+                    if (!retained && device is not null)
+                    {
+                        SafeRelease(device);
+                    }
+                }
             }
-            catch (COMException ex)
+
+            foreach (var deviceId in _devices.Keys.ToList())
             {
-                RecordError(ex);
+                if (current.Contains(deviceId))
+                {
+                    continue;
+                }
+
+                var context = _devices[deviceId];
+                try
+                {
+                    context.Manager.UnregisterSessionNotification(context.Sink);
+                }
+                catch (COMException)
+                {
+                }
+
+                SafeRelease(context.Manager);
+                SafeRelease(context.Device);
+                _devices.Remove(deviceId);
             }
         }
-
-        foreach (var deviceId in _devices.Keys.ToList())
+        finally
         {
-            if (current.Contains(deviceId))
-            {
-                continue;
-            }
-
-            var context = _devices[deviceId];
-            try
-            {
-                context.Manager.UnregisterSessionNotification(context.Sink);
-            }
-            catch (COMException)
-            {
-            }
-
-            _devices.Remove(deviceId);
+            // The collection is a fresh proxy per pass; holding it open parks a
+            // handle per enumeration just like the endpoints it hands out.
+            SafeRelease(collection);
         }
     }
 
@@ -343,18 +430,40 @@ internal sealed class AudioSessionDiscovery : IDisposable
         };
     }
 
-    private bool Upsert(AudioSessionSnapshot snapshot, IAudioSessionControl2 control, bool fromEvent)
+    private bool Upsert(AudioSessionSnapshot snapshot, IAudioSessionControl2 control, TrackedSession? existing, bool fromEvent)
     {
-        if (_sessions.TryGetValue(snapshot.InstanceId, out var existing))
+        if (existing is not null)
         {
+            // Re-read volume through the control object we already hold, so no
+            // new COM object chain is created per enumeration.
+            if (existing.VolumeControl is { IsAvailable: true } volumeControl
+                && volumeControl.TryRead(out var volume, out var mute))
+            {
+                snapshot = snapshot.WithVolume(volume, mute);
+            }
+
             var changed = existing.Snapshot.State != snapshot.State
-                          || !string.Equals(existing.Snapshot.SessionDisplayName, snapshot.SessionDisplayName, StringComparison.Ordinal);
+                          || !string.Equals(existing.Snapshot.SessionDisplayName, snapshot.SessionDisplayName, StringComparison.Ordinal)
+                          || existing.Snapshot.VolumeAvailable != snapshot.VolumeAvailable
+                          || Math.Abs(existing.Snapshot.Volume - snapshot.Volume) > 0.0005f
+                          || existing.Snapshot.Mute != snapshot.Mute;
 
             existing.Snapshot = snapshot;
             return changed;
         }
 
-        var tracked = new TrackedSession(this, control, snapshot);
+        var tracked = new TrackedSession(this, control, snapshot)
+        {
+            VolumeControl = SessionVolumeControl.TryCreate(control),
+        };
+
+        if (tracked.VolumeControl is { IsAvailable: true } newVolumeControl
+            && newVolumeControl.TryRead(out var newVolume, out var newMute))
+        {
+            snapshot = snapshot.WithVolume(newVolume, newMute);
+            tracked.Snapshot = snapshot;
+        }
+
         try
         {
             control.RegisterAudioSessionNotification(tracked.Events);
@@ -392,6 +501,36 @@ internal sealed class AudioSessionDiscovery : IDisposable
         catch (COMException)
         {
         }
+
+        // Drop the control reference so a dead session is never written to again.
+        tracked.VolumeControl?.Release();
+        tracked.VolumeControl = null;
+    }
+
+    // ---------------------------------------------------------------------
+    // M3 control entry points (write side). Observation lives in the snapshot.
+    // ---------------------------------------------------------------------
+
+    /// <summary>Sets the volume of one session. Returns false if it is not controllable.</summary>
+    public bool TrySetSessionVolume(string instanceId, float level)
+    {
+        if (_disposed || !_sessions.TryGetValue(instanceId, out var tracked))
+        {
+            return false;
+        }
+
+        return tracked.VolumeControl?.TrySetVolume(level) ?? false;
+    }
+
+    /// <summary>Sets the mute state of one session. Returns false if it is not controllable.</summary>
+    public bool TrySetSessionMute(string instanceId, bool mute)
+    {
+        if (_disposed || !_sessions.TryGetValue(instanceId, out var tracked))
+        {
+            return false;
+        }
+
+        return tracked.VolumeControl?.TrySetMute(mute) ?? false;
     }
 
     // ---------------------------------------------------------------------
@@ -411,13 +550,14 @@ internal sealed class AudioSessionDiscovery : IDisposable
 
             try
             {
-                var snapshot = ReadSession(control, deviceId, previous: null);
+                var existing = FindTracked(control);
+                var snapshot = ReadSession(control, deviceId, existing?.Snapshot);
                 if (snapshot is null)
                 {
                     return;
                 }
 
-                if (Upsert(snapshot, control, fromEvent: true))
+                if (Upsert(snapshot, control, existing, fromEvent: true))
                 {
                     RaiseChanged();
                 }
@@ -459,6 +599,50 @@ internal sealed class AudioSessionDiscovery : IDisposable
 
             tracked.Snapshot = tracked.Snapshot.WithState(newState);
             RaiseChanged();
+        });
+    }
+
+    /// <summary>
+    /// Windows reports a per-session volume/mute change.
+    /// </summary>
+    /// <remarks>
+    /// The event context tells WEN's own echo apart from an external change
+    /// (Windows Volume Mixer or another program) without any event bus.
+    /// Either way the observation is updated; only the diagnostic counter differs.
+    /// This path performs NO re-enumeration of devices or sessions.
+    /// </remarks>
+    internal void OnSimpleVolumeChangedFromCom(string instanceId, float volume, bool mute, Guid? eventContext)
+    {
+        Dispatch(() =>
+        {
+            if (_disposed || !_sessions.TryGetValue(instanceId, out var tracked))
+            {
+                return;
+            }
+
+            LastSessionEventUtc = DateTime.UtcNow;
+
+            if (eventContext == SessionVolumeControl.WenEventContext)
+            {
+                SelfOriginatedVolumeChanges++;
+            }
+            else
+            {
+                ExternalVolumeChanges++;
+            }
+
+            var sanitized = SessionVolumeControl.Sanitize(volume);
+            if (tracked.Snapshot.VolumeAvailable
+                && Math.Abs(tracked.Snapshot.Volume - sanitized) < 0.0005f
+                && tracked.Snapshot.Mute == mute)
+            {
+                return;
+            }
+
+            tracked.Snapshot = tracked.Snapshot.WithVolume(sanitized, mute);
+
+            // Targeted notification: the app model updates just this session.
+            SessionVolumeChanged?.Invoke(instanceId, sanitized, mute);
         });
     }
 
@@ -511,6 +695,29 @@ internal sealed class AudioSessionDiscovery : IDisposable
 
     private void RecordError(Exception ex) => LastError = ex.GetType().Name + ": " + ex.Message;
 
+    /// <summary>
+    /// Releases a COM object we own, tolerating the two cases that are not
+    /// errors: a null reference, and an object already released elsewhere.
+    /// </summary>
+    private static void SafeRelease(object? comObject)
+    {
+        if (comObject is null)
+        {
+            return;
+        }
+
+        try
+        {
+            Marshal.ReleaseComObject(comObject);
+        }
+        catch (ArgumentException)
+        {
+        }
+        catch (InvalidComObjectException)
+        {
+        }
+    }
+
     public void Dispose()
     {
         if (_disposed)
@@ -532,6 +739,9 @@ internal sealed class AudioSessionDiscovery : IDisposable
             catch (COMException)
             {
             }
+
+            SafeRelease(context.Manager);
+            SafeRelease(context.Device);
         }
 
         _devices.Clear();
@@ -545,9 +755,13 @@ internal sealed class AudioSessionDiscovery : IDisposable
             catch (COMException)
             {
             }
+
+            tracked.VolumeControl?.Release();
+            tracked.VolumeControl = null;
         }
 
         _sessions.Clear();
+        SafeRelease(_enumerator);
         _enumerator = null;
     }
 
@@ -567,6 +781,9 @@ internal sealed class AudioSessionDiscovery : IDisposable
         public IAudioSessionControl2 Control { get; }
         public AudioSessionSnapshot Snapshot { get; set; }
         public SessionEventsSink Events { get; }
+
+        /// <summary>M3 control side. Null when the session offers no volume control.</summary>
+        public SessionVolumeControl? VolumeControl { get; set; }
     }
 
     private sealed class DeviceContext
@@ -612,24 +829,35 @@ internal sealed class AudioSessionDiscovery : IDisposable
             _instanceId = instanceId;
         }
 
-        public void OnDisplayNameChanged(string newDisplayName, ref Guid eventContext)
+        public void OnDisplayNameChanged(string newDisplayName, IntPtr eventContext)
         {
         }
 
-        public void OnIconPathChanged(string newIconPath, ref Guid eventContext)
+        public void OnIconPathChanged(string newIconPath, IntPtr eventContext)
         {
         }
 
-        // Present because IAudioSessionEvents mandates the slot. Never read, stored or acted on.
-        public void OnSimpleVolumeChanged(float newVolume, bool newMute, ref Guid eventContext)
+        public void OnSimpleVolumeChanged(float newVolume, bool newMute, IntPtr eventContext)
+        {
+            try
+            {
+                // Windows passes NULL when the writer supplied no event context.
+                var context = eventContext == IntPtr.Zero
+                    ? (Guid?)null
+                    : Marshal.PtrToStructure<Guid>(eventContext);
+
+                _owner.OnSimpleVolumeChangedFromCom(_instanceId, newVolume, newMute, context);
+            }
+            catch
+            {
+            }
+        }
+
+        public void OnChannelVolumeChanged(uint channelCount, IntPtr newChannelVolumeArray, uint changedChannel, IntPtr eventContext)
         {
         }
 
-        public void OnChannelVolumeChanged(uint channelCount, IntPtr newChannelVolumeArray, uint changedChannel, ref Guid eventContext)
-        {
-        }
-
-        public void OnGroupingParamChanged(ref Guid newGroupingParam, ref Guid eventContext)
+        public void OnGroupingParamChanged(IntPtr newGroupingParam, IntPtr eventContext)
         {
         }
 

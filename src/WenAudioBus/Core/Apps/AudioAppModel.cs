@@ -23,6 +23,28 @@ internal enum AppState
     Exited,
 }
 
+/// <summary>
+/// Why an application currently has no controllable volume.
+/// </summary>
+internal enum VolumeControlAvailability
+{
+    /// <summary>Exactly one live session, and it exposes ISimpleAudioVolume.</summary>
+    Available,
+
+    /// <summary>The application has no live session right now.</summary>
+    NoLiveSession,
+
+    /// <summary>
+    /// The application has more than one live session. M3 deliberately does NOT
+    /// aggregate; choosing which session represents the app needs a product
+    /// decision (see the M3 report).
+    /// </summary>
+    MultipleSessions,
+
+    /// <summary>One live session, but it does not expose volume control.</summary>
+    SessionHasNoVolume,
+}
+
 /// <summary>Immutable projection of one application identity, for the UI.</summary>
 internal sealed record AudioAppSnapshot(
     string Key,
@@ -33,7 +55,16 @@ internal sealed record AudioAppSnapshot(
     int SessionCount,
     uint ProcessId,
     DateTime FirstSeen,
-    DateTime LastSeen);
+    DateTime LastSeen,
+    VolumeControlAvailability VolumeAvailability,
+    string? PrimarySessionInstanceId,
+    float Volume,
+    bool Mute)
+{
+    public bool VolumeAvailable => VolumeAvailability == VolumeControlAvailability.Available;
+
+    public bool IsMultiSession => VolumeAvailability == VolumeControlAvailability.MultipleSessions;
+}
 
 /// <summary>
 /// Maintains the App Identity model: it groups discovered audio sessions into
@@ -41,11 +72,17 @@ internal sealed record AudioAppSnapshot(
 /// an application identity merely because it stopped making sound.
 /// </summary>
 /// <remarks>
+/// <para>
 /// Stable identity: an application is keyed by its executable identity
 /// (normalised full path), falling back to process name, then session id.
-/// The process id is deliberately NOT part of the key — it is only a
-/// diagnostic / instance-liveness hint. Package (MSIX) identity is a
-/// documented future extension.
+/// The process id is deliberately NOT part of the key.
+/// </para>
+/// <para>
+/// M3 adds a single, deliberately simple control rule: an application is
+/// controllable only when it has EXACTLY ONE live session. Multiple sessions
+/// are never aggregated, averaged or guessed at — they are reported as
+/// unavailable and recorded.
+/// </para>
 /// </remarks>
 internal sealed class AudioAppRegistry : IDisposable
 {
@@ -57,15 +94,64 @@ internal sealed class AudioAppRegistry : IDisposable
     {
         _discovery = discovery ?? throw new ArgumentNullException(nameof(discovery));
         _discovery.SessionsChanged += OnSessionsChanged;
+        _discovery.SessionVolumeChanged += OnSessionVolumeChanged;
     }
 
     public event Action? Changed;
 
     public int KnownAppCount => _apps.Count;
 
+    /// <summary>Applications currently blocked by the multi-session rule.</summary>
+    public int MultiSessionAppCount
+        => _apps.Values.Count(a => a.VolumeAvailability == VolumeControlAvailability.MultipleSessions);
+
     public void Start() => _discovery.Start();
 
     private void OnSessionsChanged(IReadOnlyList<AudioSessionSnapshot> sessions) => Sync(sessions);
+
+    /// <summary>
+    /// Targeted volume/mute update for a single session. No re-enumeration and
+    /// no re-grouping: only the owning application's control values change.
+    /// </summary>
+    private void OnSessionVolumeChanged(string instanceId, float volume, bool mute)
+    {
+        var changed = false;
+
+        foreach (var app in _apps.Values)
+        {
+            if (!string.Equals(app.PrimarySessionInstanceId, instanceId, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var sessions = app.Sessions;
+            for (var i = 0; i < sessions.Count; i++)
+            {
+                if (string.Equals(sessions[i].InstanceId, instanceId, StringComparison.Ordinal))
+                {
+                    sessions[i] = sessions[i].WithVolume(volume, mute);
+                    break;
+                }
+            }
+
+            if (Math.Abs(app.Volume - volume) > 0.0005f)
+            {
+                app.Volume = volume;
+                changed = true;
+            }
+
+            if (app.Mute != mute)
+            {
+                app.Mute = mute;
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            Changed?.Invoke();
+        }
+    }
 
     /// <summary>
     /// Rebuilds the application model from the current session set.
@@ -117,6 +203,11 @@ internal sealed class AudioAppRegistry : IDisposable
                 app.State = state;
                 changed = true;
             }
+
+            if (ApplyControl(app, list))
+            {
+                changed = true;
+            }
         }
 
         // Applications whose sessions have all disappeared: retain the identity,
@@ -135,12 +226,61 @@ internal sealed class AudioAppRegistry : IDisposable
                 app.State = state;
                 changed = true;
             }
+
+            if (ApplyControl(app, app.Sessions))
+            {
+                changed = true;
+            }
         }
 
         if (changed)
         {
             Changed?.Invoke();
         }
+    }
+
+    /// <summary>
+    /// The M3 control rule: EXACTLY ONE live session is controllable.
+    /// Anything else is reported as unavailable — never aggregated, never guessed.
+    /// </summary>
+    private static bool ApplyControl(MutableApp app, List<AudioSessionSnapshot> sessions)
+    {
+        string? primaryInstanceId = null;
+        var volume = 1f;
+        var mute = false;
+        var availability = VolumeControlAvailability.NoLiveSession;
+
+        if (sessions.Count == 1)
+        {
+            var only = sessions[0];
+            if (only.VolumeAvailable)
+            {
+                availability = VolumeControlAvailability.Available;
+                primaryInstanceId = only.InstanceId;
+                volume = only.Volume;
+                mute = only.Mute;
+            }
+            else
+            {
+                availability = VolumeControlAvailability.SessionHasNoVolume;
+            }
+        }
+        else if (sessions.Count > 1)
+        {
+            availability = VolumeControlAvailability.MultipleSessions;
+        }
+
+        var changed = app.VolumeAvailability != availability
+                      || !string.Equals(app.PrimarySessionInstanceId, primaryInstanceId, StringComparison.Ordinal)
+                      || Math.Abs(app.Volume - volume) > 0.0005f
+                      || app.Mute != mute;
+
+        app.VolumeAvailability = availability;
+        app.PrimarySessionInstanceId = primaryInstanceId;
+        app.Volume = volume;
+        app.Mute = mute;
+
+        return changed;
     }
 
     /// <summary>Active First, then Inactive, Idle, Exited; alphabetical inside each group.</summary>
@@ -155,7 +295,11 @@ internal sealed class AudioAppRegistry : IDisposable
                 app.Sessions.Count,
                 app.LastKnownProcessId,
                 app.FirstSeen,
-                app.LastSeen))
+                app.LastSeen,
+                app.VolumeAvailability,
+                app.PrimarySessionInstanceId,
+                app.Volume,
+                app.Mute))
             .OrderBy(a => Rank(a.State))
             .ThenBy(a => a.DisplayName, StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -269,6 +413,7 @@ internal sealed class AudioAppRegistry : IDisposable
 
         _disposed = true;
         _discovery.SessionsChanged -= OnSessionsChanged;
+        _discovery.SessionVolumeChanged -= OnSessionVolumeChanged;
         _discovery.Dispose();
     }
 
@@ -294,5 +439,11 @@ internal sealed class AudioAppRegistry : IDisposable
         public string? LastKnownProcessName { get; set; }
         public DateTime FirstSeen { get; }
         public DateTime LastSeen { get; set; }
+
+        // M3 control projection
+        public VolumeControlAvailability VolumeAvailability { get; set; } = VolumeControlAvailability.NoLiveSession;
+        public string? PrimarySessionInstanceId { get; set; }
+        public float Volume { get; set; } = 1f;
+        public bool Mute { get; set; }
     }
 }

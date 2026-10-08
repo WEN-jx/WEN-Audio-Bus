@@ -114,6 +114,53 @@
 
 ---
 
+## M3 — App Volume & Mute（按 App 调音量 / 静音）
+
+| 项 | 内容 |
+|---|---|
+| 目标 | 先让 WEN 成为一个真正可靠的「按 App 调音量 / 静音」的 Windows 音量控制器；Session 复杂性留到后面单独解决 |
+| 基线提交 | 提交信息 **`M3: establish app volume and mute control`**（完整 Hash 记录于项目外的 M3 Report） |
+| 报告 | `WEN_Audio_Bus_M3_Report.txt`（19 节，项目外） |
+
+### 产出
+
+- 控制面接入 Windows 原生 `ISimpleAudioVolume`（在既有 Session 控制对象上 QueryInterface，
+  不新建第二条 COM 对象链）。
+- UI 每行新增 **Volume Slider（0–100%）** 与 **Mute Button**；行对象改为**可变 + 原地更新**，
+  拖动中的 Slider 不会被重建。
+- **双向同步**：WEN → Windows（真实写入）与 Windows → WEN（`OnSimpleVolumeChanged`
+  定向更新，**不重扫设备、不重建 Registry、不做全量 Refresh**）。
+- **自有 EventContext GUID** 区分「自身写入回显」与「外部改动」，无需事件总线。
+- 应用退出：释放控制对象、不再写入已死 Session、身份保留、重启后自动重新绑定。
+- **不保存音量**（无 SQLite / Profile / Snapshot / Preset / 开机恢复 / PID 映射）。
+
+### §3 硬性边界：多 Session 不在本阶段解决
+
+- M3 只处理 **App → 1 个可控 Session** 的情形。
+- 一个 App 拥有 **> 1 个活跃 Session** 时：**不聚合、不平均、不猜测、不重构 M2 Registry**；
+  UI 明确显示「多 Session（n）· 本阶段不支持控制」，控件置为**真正不可用**（驱动会被拒绝且不写入任何值），
+  并以 `multi-session apps` 诊断计数记录。
+
+### 音频边界（本阶段强制）
+
+| 检查项 | 结果 |
+|---|---|
+| Master（端点）音量 `IAudioEndpointVolume` | **未实现（明确禁止）** |
+| 输出设备切换 / 路由 | **未实现** |
+| Meter `IAudioMeterInformation` | **未实现（明确禁止）** |
+| `IAudioClient` / RenderClient / CaptureClient / Loopback / DSP / VST / Ring Buffer | **未实现** |
+| 内核驱动 / SysVAD / APO / IOCTL | **未实现（`archive\` 未改动）** |
+| Real Audio Verification | **APPLICABLE 且已实测** —— 通过独立见证程序验证 WEN 的写入真的改变了 Windows Session |
+
+### 本阶段记录的产品级问题（未解决，留待产品决策）
+
+| 编号 | 问题 | 状态 |
+|---|---|---|
+| Q-1 | **`System Sounds` 在多渲染设备机器上天然是多 Session**（本机实测 3 个），因此按 M3 规则**永远不可控**。这是「不聚合」规则的真实用户可见后果，需要产品层面决定后续如何呈现 / 是否允许按设备拆分。 | **Open — 需产品决策（M4+）** |
+| Q-2 | 两个不同 App Identity 可能拥有**相同的显示名**（例如同一程序的两份副本），UI 目前无法区分。身份本身是分离的（可分别控制），仅显示层未区分。 | **Open — 显示层改进（M4+）** |
+
+---
+
 ## 阶段路线图（当前）
 
 | 阶段 | 名称 | 状态 |
@@ -121,7 +168,11 @@
 | M0 | Git Baseline | **DONE** |
 | M1 | Product Skeleton / Architecture Baseline | **DONE** |
 | M2 | App Discovery（只读音频会话发现） | **DONE** |
-| M3 | Tray + Panel | **NOT STARTED — 等待上层批准** |
-| M4 | Per-App Volume / Mute | NOT STARTED |
+| M3 | App Volume & Mute（按 App 音量 / 静音） | **DONE** |
+| M4 | Tray + Compact/Full Panel | NOT STARTED |
 | M5 | Output Routing（先做可行性验证） | NOT STARTED |
 | M6 | Snapshot / Hotplug / 低功耗 | NOT STARTED |
+
+> **路线图变更说明**：Stage 0 当时建议的顺序为 `M3 Tray+Panel → M4 Per-App Volume/Mute`。
+> 实际施工按上层下发的 M3 施工单调整为 **M3 = App Volume & Mute**，Tray + Panel 顺延为 M4。
+> 变更原因：先让 WEN 具备「真正有用的控制能力」，再补外壳形态。

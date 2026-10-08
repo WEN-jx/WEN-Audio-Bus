@@ -36,6 +36,16 @@ internal sealed class AudioSessionSnapshot
     public string? ProcessName { get; init; }
     public string? FileDescription { get; init; }
 
+    // --- M3: observed per-session volume / mute (Control Plane, read side) ---
+    /// <summary>Observed session volume in [0, 1]. Always 1 when unavailable.</summary>
+    public float Volume { get; init; } = 1f;
+
+    /// <summary>Observed session mute state. Always false when unavailable.</summary>
+    public bool Mute { get; init; }
+
+    /// <summary>True when this session exposes ISimpleAudioVolume.</summary>
+    public bool VolumeAvailable { get; init; }
+
     public AudioSessionSnapshot WithState(AudioSessionStateKind state) => new()
     {
         InstanceId = InstanceId,
@@ -48,6 +58,30 @@ internal sealed class AudioSessionSnapshot
         ExecutablePath = ExecutablePath,
         ProcessName = ProcessName,
         FileDescription = FileDescription,
+        Volume = Volume,
+        Mute = Mute,
+        VolumeAvailable = VolumeAvailable,
+    };
+
+    /// <summary>
+    /// Applies a successfully read volume/mute. A successful read implies the
+    /// session really does expose volume control, so availability becomes true.
+    /// </summary>
+    public AudioSessionSnapshot WithVolume(float volume, bool mute) => new()
+    {
+        InstanceId = InstanceId,
+        SessionId = SessionId,
+        ProcessId = ProcessId,
+        State = State,
+        DeviceId = DeviceId,
+        IsSystemSounds = IsSystemSounds,
+        SessionDisplayName = SessionDisplayName,
+        ExecutablePath = ExecutablePath,
+        ProcessName = ProcessName,
+        FileDescription = FileDescription,
+        Volume = volume,
+        Mute = mute,
+        VolumeAvailable = true,
     };
 }
 

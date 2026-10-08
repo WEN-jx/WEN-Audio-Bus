@@ -38,15 +38,18 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | **Not Implemented**（计划 M3） |
+| 状态 | **Not Implemented**（计划 M4） |
 | 说明 | 托盘图标 + 紧凑 / 完整面板切换。 |
+| 备注 | Stage 0 曾把本项列为 M3；实际施工单把 M3 改为 App Volume & Mute，本项顺延为 M4。 |
 
 ## P-4 · Per-App Volume / Mute
 
 | 项 | 内容 |
 |---|---|
-| 状态 | **Not Implemented**（计划 M4） |
-| 说明 | 依赖 `ISimpleAudioVolume`（原生 Core Audio）。 |
+| 状态 | **Implemented in M3（单 Session 情形）** |
+| 已实现 | `ISimpleAudioVolume` 读写、UI Slider + Mute Button、双向同步、自有 EventContext 区分自身/外部改动、应用退出与重启的绑定管理 |
+| 未实现 | **多 Session 聚合**（M3 §3 明确排除，需产品决策）、**音量持久化**（M3 §16 明确排除） |
+| 备注 | 唯一写入类型为 `SessionVolumeControl`；未新建服务接口。 |
 
 ## P-5 · Output Routing（App 级输出设备切换）
 

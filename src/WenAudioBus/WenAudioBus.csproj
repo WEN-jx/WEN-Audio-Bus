@@ -12,13 +12,17 @@
     <RootNamespace>WenAudioBus</RootNamespace>
     <Product>WEN Audio Bus</Product>
     <AssemblyTitle>WEN Audio Bus</AssemblyTitle>
-    <Version>0.1.0</Version>
+    <Version>0.3.0</Version>
   </PropertyGroup>
 
   <!--
-    M1 scope: product shell only.
-    No WASAPI, no audio session, no volume/mute, no output routing,
-    no tray, no meter, no audio data path.
+    M3 scope: application discovery plus per-application volume and mute for the
+    single-session case, and nothing else.
+
+    Still absent by design: master (endpoint) volume, output device selection,
+    meters, audio capture/loopback, DSP/effects, and any kernel driver.
+    The audio surface is MMDeviceEnumerator + IAudioSessionManager2 +
+    IAudioSessionControl2 + ISimpleAudioVolume only.
   -->
 
 </Project>
