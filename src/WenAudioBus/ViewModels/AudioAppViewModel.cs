@@ -2,11 +2,12 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows.Media;
 using WenAudioBus.Core.Apps;
+using WenAudioBus.Platform;
 
 namespace WenAudioBus.ViewModels;
 
 /// <summary>
-/// Observable presentation row for one observed application.
+/// Observable presentation row for one observed application — one mixer channel.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -17,6 +18,10 @@ namespace WenAudioBus.ViewModels;
 /// <para>
 /// Contains no audio API surface. Volume/mute writes are delegated upward, so
 /// the View and ViewModel never touch Core Audio directly.
+/// </para>
+/// <para>
+/// The same instance backs both the compact panel and the full mixer, which is
+/// what keeps the two in lockstep.
 /// </para>
 /// </remarks>
 internal sealed class AudioAppViewModel : INotifyPropertyChanged
@@ -30,9 +35,13 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged
 
     private readonly Action<string?, float> _setVolume;
     private readonly Action<string?, bool> _setMute;
+    private readonly Action<bool>? _dragStateChanged;
 
     /// <summary>True while the model is being pushed into this row (prevents write-back).</summary>
     private bool _applyingModel;
+
+    /// <summary>True while the user holds this channel's slider (see ClickSlider).</summary>
+    private bool _userDraggingVolume;
 
     private string _displayName = "Unknown";
     private string _stateText = "Idle";
@@ -41,15 +50,23 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged
     private string _diagnosticText = string.Empty;
     private bool _isPlaying;
     private bool _volumeAvailable;
+    private bool _isMixerEligible;
     private string _controlNote = string.Empty;
     private float _volume = 1f;
     private bool _mute;
+    private ImageSource? _icon;
+    private bool _hasIcon;
 
-    public AudioAppViewModel(AudioAppSnapshot snapshot, Action<string?, float> setVolume, Action<string?, bool> setMute)
+    public AudioAppViewModel(
+        AudioAppSnapshot snapshot,
+        Action<string?, float> setVolume,
+        Action<string?, bool> setMute,
+        Action<bool>? dragStateChanged = null)
     {
         Key = snapshot.Key;
         _setVolume = setVolume;
         _setMute = setMute;
+        _dragStateChanged = dragStateChanged;
         Apply(snapshot);
     }
 
@@ -96,6 +113,35 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged
         private set => Set(ref _isPlaying, value);
     }
 
+    /// <summary>
+    /// True when the mixer may draw this application as a channel. Computed by
+    /// the model (see AudioAppRegistry.MixerDisplayWindow); the row only shows it.
+    /// </summary>
+    public bool IsMixerEligible
+    {
+        get => _isMixerEligible;
+        private set => Set(ref _isMixerEligible, value);
+    }
+
+    /// <summary>Application icon, or null when it could not be resolved.</summary>
+    public ImageSource? Icon
+    {
+        get => _icon;
+        private set => Set(ref _icon, value);
+    }
+
+    public bool HasIcon
+    {
+        get => _hasIcon;
+        private set => Set(ref _hasIcon, value);
+    }
+
+    /// <summary>
+    /// Stand-in shown when no icon could be resolved, so a channel always has a
+    /// visual anchor. Segoe MDL2 Assets E767 (speaker).
+    /// </summary>
+    public string IconGlyph => "\uE767";
+
     public bool VolumeAvailable
     {
         get => _volumeAvailable;
@@ -126,11 +172,21 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged
     public Brush VolumeBrush => _volumeAvailable ? EnabledBrush : DisabledBrush;
 
     /// <summary>Session volume in [0, 1]. Two-way bound to the slider.</summary>
+    /// <remarks>
+    /// A non-finite value is rejected outright rather than clamped: a slider can
+    /// hand back one when its geometry cannot be measured, and treating "no
+    /// reading" as 0 would silently mute the application in Windows.
+    /// </remarks>
     public float Volume
     {
         get => _volume;
         set
         {
+            if (!float.IsFinite(value))
+            {
+                return;
+            }
+
             var clamped = Clamp(value);
             if (Math.Abs(_volume - clamped) < 0.0005f)
             {
@@ -185,6 +241,43 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged
     /// </summary>
     public string MuteGlyph => _mute ? "\uE74F" : "\uE767";
 
+    /// <summary>
+    /// Tells the row the user has taken hold of its slider. While this is set,
+    /// model-driven volume updates are ignored so a background reconcile cannot
+    /// pull the thumb away from the pointer.
+    /// </summary>
+    /// <remarks>
+    /// The mixer is told as well: while any channel is being dragged, the
+    /// channel collections stop being re-ordered, because moving a channel
+    /// re-generates its container and would destroy the very slider under the
+    /// pointer. One flag each, no state machine.
+    /// </remarks>
+    public void BeginUserDrag()
+    {
+        if (_userDraggingVolume)
+        {
+            return;
+        }
+
+        _userDraggingVolume = true;
+        _dragStateChanged?.Invoke(true);
+    }
+
+    /// <summary>
+    /// Releases the interaction lock. Model updates apply normally again, and the
+    /// mixer is free to re-order the channels.
+    /// </summary>
+    public void EndUserDrag()
+    {
+        if (!_userDraggingVolume)
+        {
+            return;
+        }
+
+        _userDraggingVolume = false;
+        _dragStateChanged?.Invoke(false);
+    }
+
     /// <summary>Pushes a fresh model snapshot into this row without writing back to Windows.</summary>
     public void Apply(AudioAppSnapshot snapshot)
     {
@@ -193,6 +286,7 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged
         {
             DisplayName = snapshot.DisplayName;
             IsPlaying = snapshot.State == AppState.Playing;
+            IsMixerEligible = snapshot.IsMixerEligible;
 
             StateText = snapshot.State switch
             {
@@ -214,16 +308,27 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged
             // Filled dot for apps that are actually producing sound, hollow otherwise.
             Glyph = IsPlaying ? "\u25CF" : "\u25CB";
 
+            if (_icon is null && snapshot.ExecutablePath is { Length: > 0 } path)
+            {
+                Icon = AppIconProvider.Get(path);
+                HasIcon = _icon is not null;
+            }
+
             SessionInstanceId = snapshot.PrimarySessionInstanceId;
             VolumeAvailable = snapshot.VolumeAvailable;
             ControlNote = DescribeUnavailability(snapshot);
 
-            var volume = Clamp(snapshot.Volume);
-            if (Math.Abs(_volume - volume) >= 0.0005f)
+            // User interaction wins: while a drag is in flight the pointer owns
+            // the value, not the model.
+            if (!_userDraggingVolume)
             {
-                _volume = volume;
-                Raise(nameof(Volume));
-                Raise(nameof(VolumeText));
+                var volume = Clamp(snapshot.Volume);
+                if (Math.Abs(_volume - volume) >= 0.0005f)
+                {
+                    _volume = volume;
+                    Raise(nameof(Volume));
+                    Raise(nameof(VolumeText));
+                }
             }
 
             if (_mute != snapshot.Mute)

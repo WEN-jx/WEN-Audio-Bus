@@ -12,17 +12,28 @@
     <RootNamespace>WenAudioBus</RootNamespace>
     <Product>WEN Audio Bus</Product>
     <AssemblyTitle>WEN Audio Bus</AssemblyTitle>
-    <Version>0.3.0</Version>
+    <Version>0.4.0</Version>
+
+    <ApplicationIcon>Assets\wen.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- The tray icon is loaded from this file at the size the shell asks for,
+         so it stays crisp at every display scale. -->
+    <None Update="Assets\wen.ico" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <!--
-    M3 scope: application discovery plus per-application volume and mute for the
+    M4 scope: a resident tray mixer. Compact and full panels over the same
+    application model, with per-application volume and mute for the
     single-session case, and nothing else.
 
-    Still absent by design: master (endpoint) volume, output device selection,
-    meters, audio capture/loopback, DSP/effects, and any kernel driver.
-    The audio surface is MMDeviceEnumerator + IAudioSessionManager2 +
-    IAudioSessionControl2 + ISimpleAudioVolume only.
+    Still absent by design: multi-session aggregation, master (endpoint) volume,
+    output device selection, meters, gain above 100%, audio capture/loopback,
+    DSP/effects, persistence and any kernel driver. The audio surface remains
+    MMDeviceEnumerator + IAudioSessionManager2 + IAudioSessionControl2 +
+    ISimpleAudioVolume only.
   -->
 
 </Project>

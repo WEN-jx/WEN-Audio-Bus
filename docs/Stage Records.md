@@ -161,6 +161,69 @@
 
 ---
 
+## M4 — Tray + Compact / Full Vertical Mixer
+
+| 项 | 内容 |
+|---|---|
+| 目标 | 把 WEN 变成一个**安静常驻、Tray 唤起、类似 Windows 音量合成器的小型垂直 Mixer**：只优先展示真正有音频活动的 App，点击即可定位音量，按住即可拖动，X 只隐藏，Tray 才负责退出 |
+| 基线提交 | 提交信息 **`M4: establish tray and mixer UI`**（完整 Hash 记录于项目外的 M4 Report） |
+| 报告 | `WEN_Audio_Bus_M4_Report.txt`（项目外） |
+
+### 产出
+
+- **常驻外壳**：WEN 启动后**不显示任何窗口**，只在通知区域常驻（`Shell_NotifyIcon`，
+  零第三方库）。Tray 左键 → Compact Panel；右键 → `打开 WEN Audio Bus / 打开完整 Mixer / ──── / 退出`。
+- **X 只隐藏**（`OnClosing` 拦截 + `Hide()`），只有 Tray → 退出才结束进程；隐藏后音量控制继续有效。
+- **单一实例**：命名 Mutex + 激活事件；重复启动只唤起已有实例，
+  不会再起第二套 Discovery / Tray / Core Audio 控制器。
+- **Compact Panel**（默认 520×300，固定尺寸）：每 App 一个垂直通道，
+  顺序严格为 **Icon → Name → Volume % → Vertical Slider → Mute**；
+  名称单行省略 + Tooltip 全名；只显示有限的活跃通道（上限 6），超出时提示去完整 Mixer。
+- **Full Mixer**（默认 900×640）：同样的通道模板、同样的行对象，只是不限数量。
+- **Slider 交互**：点击轨道任意位置立即定位；按住连续拖动；
+  **鼠标滚轮不改变音量**（`OnMouseWheel` 有意不调用基类）。
+- **窗口位置**：`SetWindowPos` 物理像素定位 + Working Area 钳制，按光标所在显示器选择监视器。
+- **App Icon**：`SHGetFileInfo` → `BitmapSource` → `Freeze()`，**仅内存缓存**，取不到时统一回退字形。
+- 明确**不**做：多 Session 聚合、输出设备切换、Master Volume、Meter、Snapshot、Gain、任何 Data Plane。
+
+### Mixer Display Eligibility（§7–§9）
+
+「进程存在」与「当前存在有效音频输出」必须区分。本阶段只用 Windows 已经给出的信息
+（Session State + Session 生命周期）建立最小判定，**不引入 Meter、不引入 Loopback、不为筛选启动高频轮询**：
+
+| 生命周期 | 是否进入 Mixer |
+|---|---|
+| `Playing`（至少一个 Active Session） | 总是 |
+| `Inactive`（有 Session 但都不 Active） | 仅在最后一次被听到后的 **60 秒**内 |
+| `Idle` / `Exited`（无活动 Session） | 从不 |
+
+判定随时间老化，因此挂在**既有的 10 秒 reconcile 节拍**上重新求值（`ReconcilePassed`），
+不新增第二个 Timer、不触碰任何音频 API，且只在结论真正改变时通知 UI。
+
+> **诚实记录的局限**：这是"最近被听到"的近似，不是"此刻正在出声"的实时判定。
+> 真正的实时有效输出检测需要 Meter 或 Data Plane，**不在 M4 强行实现**，记为后续 Stage（见 `Proposals.md` P-3a）。
+
+### User Interaction Priority（§22）
+
+- 行对象持有 `_userDraggingVolume`：拖动期间忽略模型推来的音量，避免后台刷新把 Thumb 拽回去。
+- `MixerViewModel` 持有 `_userInteracting`：拖动期间**暂停通道集合的重排**，
+  因为移动一个通道会重新生成它的容器、销毁用户正握着的 Slider。行本身仍按 Key 原地更新，只有顺序等待。
+- 手势结束后一次 `Refresh()` 把顺序补回模型顺序。
+- `Volume` setter **拒绝非有限值**：几何不可测时返回 NaN 的滑块不得被当成"音量 0"写进 Windows。
+- 全部实现只有两个 bool，没有状态机。
+
+### 音频边界（本阶段强制）
+
+| 检查项 | 结果 |
+|---|---|
+| Master（端点）音量 / 输出设备切换 / 路由 | **未实现** |
+| Meter / Loopback / Capture / DSP / EQ / VST / Ring Buffer | **未实现** |
+| 虚拟音频驱动 / SysVAD / APO / IOCTL | **未实现（`archive\` 未改动）** |
+| Channel Gain 0–200% | **未实现**（记为未来 Data Plane 能力，UI 不显示无实际功能的控件） |
+| Real Audio Verification | **APPLICABLE 且已实测** —— 独立见证程序 + 真实鼠标手势验证双向同步 |
+
+---
+
 ## 阶段路线图（当前）
 
 | 阶段 | 名称 | 状态 |
@@ -169,7 +232,7 @@
 | M1 | Product Skeleton / Architecture Baseline | **DONE** |
 | M2 | App Discovery（只读音频会话发现） | **DONE** |
 | M3 | App Volume & Mute（按 App 音量 / 静音） | **DONE** |
-| M4 | Tray + Compact/Full Panel | NOT STARTED |
+| M4 | Tray + Compact / Full Vertical Mixer | **DONE** |
 | M5 | Output Routing（先做可行性验证） | NOT STARTED |
 | M6 | Snapshot / Hotplug / 低功耗 | NOT STARTED |
 

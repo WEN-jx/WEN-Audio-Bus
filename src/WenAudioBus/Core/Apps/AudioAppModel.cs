@@ -59,7 +59,8 @@ internal sealed record AudioAppSnapshot(
     VolumeControlAvailability VolumeAvailability,
     string? PrimarySessionInstanceId,
     float Volume,
-    bool Mute)
+    bool Mute,
+    bool IsMixerEligible)
 {
     public bool VolumeAvailable => VolumeAvailability == VolumeControlAvailability.Available;
 
@@ -83,9 +84,40 @@ internal sealed record AudioAppSnapshot(
 /// are never aggregated, averaged or guessed at — they are reported as
 /// unavailable and recorded.
 /// </para>
+/// <para>
+/// M4 adds Mixer Display Eligibility — see <see cref="MixerDisplayWindow"/>.
+/// It decides which applications a mixer panel may show. It changes no
+/// identity, no lifecycle and no control rule: an ineligible application stays
+/// in the model exactly as before, it is simply not drawn as a mixer channel.
+/// </para>
 /// </remarks>
 internal sealed class AudioAppRegistry : IDisposable
 {
+    /// <summary>
+    /// How long an application stays eligible for a mixer channel after it was
+    /// last heard.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Mixer Display Eligibility exists because "the process is running" and
+    /// "the process is producing sound" are not the same thing. An application
+    /// that merely owns a lingering, silent audio session must not occupy a
+    /// channel forever.
+    /// </para>
+    /// <para>
+    /// The rule is deliberately built only from state Windows already gives us
+    /// (session state and session lifetime). It uses no meter, no loopback, no
+    /// capture and no polling, so the product stays a Control Plane.
+    /// </para>
+    /// <list type="number">
+    /// <item>Playing (at least one Active session) — always eligible.</item>
+    /// <item>Inactive (live session, none Active) — eligible while it was heard
+    /// within this window.</item>
+    /// <item>Idle / Exited (no live session) — never eligible.</item>
+    /// </list>
+    /// </remarks>
+    public static readonly TimeSpan MixerDisplayWindow = TimeSpan.FromSeconds(60);
+
     private readonly AudioSessionDiscovery _discovery;
     private readonly Dictionary<string, MutableApp> _apps = new(StringComparer.Ordinal);
     private bool _disposed;
@@ -95,6 +127,7 @@ internal sealed class AudioAppRegistry : IDisposable
         _discovery = discovery ?? throw new ArgumentNullException(nameof(discovery));
         _discovery.SessionsChanged += OnSessionsChanged;
         _discovery.SessionVolumeChanged += OnSessionVolumeChanged;
+        _discovery.ReconcilePassed += OnReconcilePassed;
     }
 
     public event Action? Changed;
@@ -105,9 +138,45 @@ internal sealed class AudioAppRegistry : IDisposable
     public int MultiSessionAppCount
         => _apps.Values.Count(a => a.VolumeAvailability == VolumeControlAvailability.MultipleSessions);
 
+    /// <summary>Applications a mixer panel may currently draw as a channel.</summary>
+    public int EligibleAppCount => _apps.Values.Count(a => a.MixerEligible);
+
+    /// <summary>Known identities deliberately kept out of the mixer right now.</summary>
+    public int SuppressedAppCount => _apps.Count - EligibleAppCount;
+
     public void Start() => _discovery.Start();
 
     private void OnSessionsChanged(IReadOnlyList<AudioSessionSnapshot> sessions) => Sync(sessions);
+
+    /// <summary>
+    /// Re-examines mixer display eligibility on the existing reconcile tick.
+    /// </summary>
+    /// <remarks>
+    /// This is the one part of the model that ages without anything else
+    /// changing: an application can stop producing sound while its session set
+    /// stays identical, so <see cref="Sync"/> may not run for a long time. The
+    /// re-examination touches no audio API — it only compares timestamps that
+    /// are already in memory — and it notifies the UI only when the answer
+    /// actually changed.
+    /// </remarks>
+    private void OnReconcilePassed()
+    {
+        var now = DateTime.Now;
+        var changed = false;
+
+        foreach (var app in _apps.Values)
+        {
+            if (UpdateEligibility(app, now))
+            {
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            Changed?.Invoke();
+        }
+    }
 
     /// <summary>
     /// Targeted volume/mute update for a single session. No re-enumeration and
@@ -204,7 +273,20 @@ internal sealed class AudioAppRegistry : IDisposable
                 changed = true;
             }
 
+            // "Heard" means an Active session was observed. This timestamp is the
+            // only input the eligibility window needs; it is never persisted and
+            // never part of the identity.
+            if (state == AppState.Playing)
+            {
+                app.LastActiveUtc = now;
+            }
+
             if (ApplyControl(app, list))
+            {
+                changed = true;
+            }
+
+            if (UpdateEligibility(app, now))
             {
                 changed = true;
             }
@@ -231,12 +313,40 @@ internal sealed class AudioAppRegistry : IDisposable
             {
                 changed = true;
             }
+
+            if (UpdateEligibility(app, now))
+            {
+                changed = true;
+            }
         }
 
         if (changed)
         {
             Changed?.Invoke();
         }
+    }
+
+    /// <summary>
+    /// Applies <see cref="MixerDisplayWindow"/>. Returns true when the answer
+    /// changed, so the UI is told — including when the only thing that changed
+    /// was the passage of time.
+    /// </summary>
+    private static bool UpdateEligibility(MutableApp app, DateTime now)
+    {
+        var eligible = app.State switch
+        {
+            AppState.Playing => true,
+            AppState.Inactive => app.LastActiveUtc is { } last && now - last <= MixerDisplayWindow,
+            _ => false,
+        };
+
+        if (app.MixerEligible == eligible)
+        {
+            return false;
+        }
+
+        app.MixerEligible = eligible;
+        return true;
     }
 
     /// <summary>
@@ -299,7 +409,8 @@ internal sealed class AudioAppRegistry : IDisposable
                 app.VolumeAvailability,
                 app.PrimarySessionInstanceId,
                 app.Volume,
-                app.Mute))
+                app.Mute,
+                app.MixerEligible))
             .OrderBy(a => Rank(a.State))
             .ThenBy(a => a.DisplayName, StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -414,6 +525,7 @@ internal sealed class AudioAppRegistry : IDisposable
         _disposed = true;
         _discovery.SessionsChanged -= OnSessionsChanged;
         _discovery.SessionVolumeChanged -= OnSessionVolumeChanged;
+        _discovery.ReconcilePassed -= OnReconcilePassed;
         _discovery.Dispose();
     }
 
@@ -427,6 +539,11 @@ internal sealed class AudioAppRegistry : IDisposable
             FirstSeen = firstSeen;
             LastSeen = firstSeen;
             LastKnownProcessName = processName;
+
+            // An identity discovered mid-sound or mid-session gets the benefit of
+            // the doubt for one display window, so a panel opened right after
+            // launch is not empty. If it is never heard, it drops out on its own.
+            LastActiveUtc = firstSeen;
         }
 
         public string Key { get; }
@@ -439,6 +556,10 @@ internal sealed class AudioAppRegistry : IDisposable
         public string? LastKnownProcessName { get; set; }
         public DateTime FirstSeen { get; }
         public DateTime LastSeen { get; set; }
+
+        // M4 mixer display eligibility
+        public DateTime? LastActiveUtc { get; set; }
+        public bool MixerEligible { get; set; }
 
         // M3 control projection
         public VolumeControlAvailability VolumeAvailability { get; set; } = VolumeControlAvailability.NoLiveSession;

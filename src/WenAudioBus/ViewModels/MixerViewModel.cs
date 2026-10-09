@@ -8,13 +8,15 @@ using WenAudioBus.Core.Audio;
 namespace WenAudioBus.ViewModels;
 
 /// <summary>
-/// Observe + per-app volume/mute view model.
+/// The mixer view model. One instance is shared by the compact panel and the
+/// full mixer, so both are always looking at the same applications, the same
+/// rows and the same control objects.
 /// </summary>
 /// <remarks>
 /// <para>
-/// M3 scope: App discovery (inherited from M2) plus per-app volume and mute for
-/// the single-session case. There is still no output routing, no master volume,
-/// no meter, no audio capture and no audio processing.
+/// Scope is the Control Plane: per-application volume and mute through Windows
+/// Core Audio, and nothing else. No master volume, no output routing, no meter,
+/// no capture and no audio processing.
 /// </para>
 /// <para>
 /// Rows are updated <b>in place</b> and keyed by application identity. A row is
@@ -27,16 +29,38 @@ namespace WenAudioBus.ViewModels;
 /// <see cref="AudioSessionDiscovery"/>, which owns the COM control objects.
 /// </para>
 /// </remarks>
-internal sealed class MainWindowViewModel : INotifyPropertyChanged, IDisposable
+internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
 {
+    /// <summary>
+    /// How many channels the compact panel shows before it stops growing.
+    /// </summary>
+    /// <remarks>
+    /// A compact mixer keeps a fixed size no matter how many applications are
+    /// around; anything beyond this is reached from the full mixer.
+    /// </remarks>
+    public const int CompactChannelLimit = 6;
+
     private readonly AudioSessionDiscovery _discovery;
     private readonly AudioAppRegistry _registry;
     private bool _disposed;
 
+    /// <summary>
+    /// True while the user is holding a channel slider.
+    /// </summary>
+    /// <remarks>
+    /// Re-ordering a channel re-generates its container, and a re-generated
+    /// container means a brand new Slider — the one under the pointer is thrown
+    /// away mid-gesture and the drag is cut short. So while a gesture is in
+    /// flight the channel order is left exactly as it is; rows are still updated
+    /// in place, only the order waits. This is the entire "user interaction
+    /// priority" mechanism: one flag, no state machine.
+    /// </remarks>
+    private bool _userInteracting;
+
     /// <summary>Live rows keyed by application identity, so updates are in place.</summary>
     private readonly Dictionary<string, AudioAppViewModel> _rows = new(StringComparer.Ordinal);
 
-    public MainWindowViewModel(Dispatcher dispatcher)
+    public MixerViewModel(Dispatcher dispatcher)
     {
         _discovery = new AudioSessionDiscovery(dispatcher);
         _registry = new AudioAppRegistry(_discovery);
@@ -52,19 +76,30 @@ internal sealed class MainWindowViewModel : INotifyPropertyChanged, IDisposable
     public string StageText => ProductInfo.Stage;
 
     public string BoundaryText =>
-        "App volume and mute only. WEN observes which applications are using Windows Audio " +
-        "and controls the volume of an application that owns exactly one audio session. " +
-        "No master volume, no output routing, no meter, no audio capture, no audio processing.";
+        "A resident mixer over the Windows volume mixer. WEN shows the applications that are " +
+        "actually using Windows Audio and controls each one's volume and mute through Core Audio. " +
+        "It never changes the default device, the system master volume or the audio routing, and " +
+        "the audio path itself is untouched: no capture, no loopback, no processing.";
 
-    /// <summary>Applications currently producing sound.</summary>
-    public ObservableCollection<AudioAppViewModel> PlayingApps { get; } = [];
+    /// <summary>Applications with current audio activity, most active first. Unbounded.</summary>
+    public ObservableCollection<AudioAppViewModel> MixerChannels { get; } = [];
 
-    /// <summary>Known applications that are silent right now (Inactive / Idle / Exited).</summary>
+    /// <summary>The leading slice of <see cref="MixerChannels"/> the compact panel shows.</summary>
+    public ObservableCollection<AudioAppViewModel> CompactChannels { get; } = [];
+
+    /// <summary>Known identities deliberately kept out of the mixer right now.</summary>
     public ObservableCollection<AudioAppViewModel> OtherApps { get; } = [];
 
-    public bool HasPlayingApps => PlayingApps.Count > 0;
+    public bool HasMixerChannels => MixerChannels.Count > 0;
+
+    public bool HasCompactChannels => CompactChannels.Count > 0;
 
     public bool HasOtherApps => OtherApps.Count > 0;
+
+    /// <summary>True when more applications are active than the compact panel shows.</summary>
+    public bool CompactIsTruncated => MixerChannels.Count > CompactChannels.Count;
+
+    public string CompactEmptyText => "当前没有 App 正在输出声音";
 
     public string DiagnosticsText
     {
@@ -74,7 +109,7 @@ internal sealed class MainWindowViewModel : INotifyPropertyChanged, IDisposable
                 ? utc.ToLocalTime().ToString("HH:mm:ss")
                 : "none";
 
-            return $"render devices {_discovery.TrackedDeviceCount}   ·   live sessions {_discovery.TrackedSessionCount}   ·   known apps {_registry.KnownAppCount}   ·   multi-session apps {_registry.MultiSessionAppCount}"
+            return $"render devices {_discovery.TrackedDeviceCount}   ·   live sessions {_discovery.TrackedSessionCount}   ·   known apps {_registry.KnownAppCount}   ·   mixer channels {_registry.EligibleAppCount}   ·   suppressed {_registry.SuppressedAppCount}   ·   multi-session apps {_registry.MultiSessionAppCount}"
                  + Environment.NewLine
                  + $"reconcile {_discovery.ReconcileCount} @ {AudioSessionDiscovery.ReconcileInterval.TotalSeconds:0}s   ·   sessions added by event {_discovery.SessionsDiscoveredByEvent} / by reconcile {_discovery.SessionsDiscoveredByReconcile}   ·   last session event {lastEvent}"
                  + Environment.NewLine
@@ -114,6 +149,29 @@ internal sealed class MainWindowViewModel : INotifyPropertyChanged, IDisposable
     }
 
     /// <summary>
+    /// Called by a row when a slider gesture starts or ends.
+    /// </summary>
+    /// <remarks>
+    /// The lock is held for the whole gesture. When it is released, one pass puts
+    /// the channels back into model order — the model never stopped being
+    /// maintained, only its presentation waited.
+    /// </remarks>
+    private void OnRowDragStateChanged(bool dragging)
+    {
+        if (_userInteracting == dragging)
+        {
+            return;
+        }
+
+        _userInteracting = dragging;
+
+        if (!dragging)
+        {
+            Refresh();
+        }
+    }
+
+    /// <summary>
     /// Applies the current model to the collections.
     /// </summary>
     /// <remarks>
@@ -126,7 +184,7 @@ internal sealed class MainWindowViewModel : INotifyPropertyChanged, IDisposable
         var apps = _registry.Snapshot();
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        var playing = new List<AudioAppViewModel>();
+        var mixer = new List<AudioAppViewModel>();
         var other = new List<AudioAppViewModel>();
 
         foreach (var app in apps)
@@ -139,13 +197,13 @@ internal sealed class MainWindowViewModel : INotifyPropertyChanged, IDisposable
             }
             else
             {
-                row = new AudioAppViewModel(app, TrySetVolume, TrySetMute);
+                row = new AudioAppViewModel(app, TrySetVolume, TrySetMute, OnRowDragStateChanged);
                 _rows[app.Key] = row;
             }
 
-            if (app.State == AppState.Playing)
+            if (app.IsMixerEligible)
             {
-                playing.Add(row);
+                mixer.Add(row);
             }
             else
             {
@@ -164,15 +222,30 @@ internal sealed class MainWindowViewModel : INotifyPropertyChanged, IDisposable
 
             var dead = _rows[key];
             _rows.Remove(key);
-            PlayingApps.Remove(dead);
+            MixerChannels.Remove(dead);
+            CompactChannels.Remove(dead);
             OtherApps.Remove(dead);
         }
 
-        SyncCollection(PlayingApps, playing);
         SyncCollection(OtherApps, other);
 
-        Raise(nameof(HasPlayingApps));
+        // The channel order is only touched when no gesture is in flight. Moving a
+        // channel rebuilds its container, which would destroy the slider the user
+        // is holding; the rows themselves have already been updated above, so
+        // values stay live and only the order waits for the gesture to finish.
+        if (!_userInteracting)
+        {
+            SyncCollection(MixerChannels, mixer);
+
+            // The compact panel is the leading slice of the same rows: same objects,
+            // so an adjustment in either window is immediately visible in the other.
+            SyncCollection(CompactChannels, mixer.Take(CompactChannelLimit).ToList());
+        }
+
+        Raise(nameof(HasMixerChannels));
+        Raise(nameof(HasCompactChannels));
         Raise(nameof(HasOtherApps));
+        Raise(nameof(CompactIsTruncated));
         Raise(nameof(DiagnosticsText));
     }
 

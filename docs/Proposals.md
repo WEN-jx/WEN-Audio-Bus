@@ -29,18 +29,28 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | **Implemented in M2（只读部分）** |
-| 已实现 | Audio Session 枚举、App Identity、生命周期（Playing / Inactive / Idle / Exited）、Active First、事件驱动发现 |
-| 未实现 | **Icon 获取**（辅助信息，M2 未做）、**Package / MSIX Identity**（当前使用 Executable Identity，未来可扩展） |
+| 状态 | **Implemented in M2（只读部分）；M4 补齐 Icon** |
+| 已实现 | Audio Session 枚举、App Identity、生命周期（Playing / Inactive / Idle / Exited）、Active First、事件驱动发现；**App Icon（M4）** |
+| 未实现 | **Package / MSIX Identity**（当前使用 Executable Identity，未来可扩展） |
 | 备注 | 完全重新实现，未引用冻结资产 `archive\WENAudioEngine\`。 |
 
 ## P-3 · Tray + Compact/Full Panel
 
 | 项 | 内容 |
 |---|---|
-| 状态 | **Not Implemented**（计划 M4） |
-| 说明 | 托盘图标 + 紧凑 / 完整面板切换。 |
-| 备注 | Stage 0 曾把本项列为 M3；实际施工单把 M3 改为 App Volume & Mute，本项顺延为 M4。 |
+| 状态 | **Implemented in M4** |
+| 已实现 | 通知区域图标（裸 `Shell_NotifyIcon`）、左键显示 Compact、右键菜单（打开面板 / 打开完整 Mixer / 退出）、X = 隐藏、单实例、面板按物理像素夹取在 Working Area 内、高 DPI（PerMonitorV2） |
+| 未实现 | **开机自启**、**面板自由 Resize**（Compact 为固定尺寸，Full 可缩放）、**多显示器 DPI 混合的逐显示器重排**（当前按光标所在显示器一次定位） |
+| 备注 | Compact 与 Full 共用同一个 `MixerViewModel` 与同一批行对象；Tray 菜单不堆设置项。 |
+
+## P-3a · Mixer Display Eligibility（谁该出现在 Mixer 里）
+
+| 项 | 内容 |
+|---|---|
+| 状态 | **Implemented in M4** |
+| 已实现 | Playing 恒可显示；Inactive 在最近被听到 60s 内可显示；Idle / Exited 永不显示。只用 Session 状态与生命周期，无 Meter / Loopback / Capture / 新增计时器。 |
+| 未实现 | **「当前是否真的有有效音频输出」的实时判定**（例如一个正在播放但输出为静音的 App 仍会被判为 Playing）。这需要 Meter 或 Data Plane，M4 §10 明确不强行实现。 |
+| 备注 | 这是 M4 有意留下的边界，不是缺陷；详见 M4 报告中的边界说明。 |
 
 ## P-4 · Per-App Volume / Mute
 
@@ -50,6 +60,14 @@
 | 已实现 | `ISimpleAudioVolume` 读写、UI Slider + Mute Button、双向同步、自有 EventContext 区分自身/外部改动、应用退出与重启的绑定管理 |
 | 未实现 | **多 Session 聚合**（M3 §3 明确排除，需产品决策）、**音量持久化**（M3 §16 明确排除） |
 | 备注 | 唯一写入类型为 `SessionVolumeControl`；未新建服务接口。 |
+
+## P-4a · Channel Gain 0–200%
+
+| 项 | 内容 |
+|---|---|
+| 状态 | **Future / 属 Data Plane**（M4 §24 明确不在 M4 实现，也不得用其他方式模拟） |
+| 说明 | 真正的 100%→200% 需要音频流处理（DSP / 采样 / Buffer / Latency / Clipping / Audio Clock，可能需要 Process Loopback 或虚拟路由），与 Control Plane 不是同一条路。 |
+| M4 现状 | UI **不显示**任何没有实际功能的 Gain 控件；`ISimpleAudioVolume` 只提供 0–100%。 |
 
 ## P-5 · Output Routing（App 级输出设备切换）
 

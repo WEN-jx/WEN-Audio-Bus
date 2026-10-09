@@ -50,6 +50,19 @@ internal sealed class AudioSessionDiscovery : IDisposable
     /// </summary>
     public event Action<string, float, bool>? SessionVolumeChanged;
 
+    /// <summary>
+    /// Raised (on the dispatcher thread) after every reconcile pass, whether or
+    /// not anything changed.
+    /// </summary>
+    /// <remarks>
+    /// A perfectly stable session set can still need re-examining: an
+    /// application that has gone quiet keeps its session, so nothing about the
+    /// session set changes while it slowly stops deserving a mixer channel. This
+    /// exposes the existing low-frequency reconcile tick for that re-examination,
+    /// so no second timer and no extra audio work are introduced.
+    /// </remarks>
+    public event Action? ReconcilePassed;
+
     // ---- Diagnostics (used by the stage reports; not part of the product model) ----
 
     public int TrackedSessionCount => _sessions.Count;
@@ -205,6 +218,8 @@ internal sealed class AudioSessionDiscovery : IDisposable
         {
             RaiseChanged();
         }
+
+        ReconcilePassed?.Invoke();
     }
 
     private TrackedSession? FindTracked(IAudioSessionControl2 control)
