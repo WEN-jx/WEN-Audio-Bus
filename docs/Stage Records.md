@@ -330,6 +330,7 @@
 | 依据 | 用户裁决 **C-4 = `exclude`**；宪法 §4.1.1 排除表；宪法 §5 红线 |
 | 前置基线 | `24812dc`（M7 收尾，工作区干净） |
 | 修正提交 | **`d32e665`**，信息 `M8: correct stale session-volume comment`（1 文件 +4/−2） |
+| 报告提交 | **`1284988`**，信息 `docs: add M8 stage report`（2 文件 +234/−2） |
 | 报告 | `docs\stage-reports\M8_Scope_Closure.md`（13 节，**仓库内**） |
 | 结论 | **PASS** —— 代码零残留、零占位、零实验开关；**未新增任何功能代码** |
 

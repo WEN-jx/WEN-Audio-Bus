@@ -3,7 +3,7 @@
 > **Stage:** M8 — V1 范围收口：正式排除 App Output Device
 > **授权依据:** 《WEN Audio Bus — V1 连续完成施工总指令（M6.5 → M14）》§四 M8 阶段目标 + 用户裁决 **C-4**
 > **前置基线:** `24812dc`（M7 报告哈希回填，分支 `main`）
-> **产出提交:** `d32e665`（注释修正） / 报告提交见 §11
+> **产出提交:** `d32e665`（注释修正） / `1284988`（报告）
 > **日期:** 2026-10-12
 > **性质:** **审计 + 范围收口。除一处过时注释修正外，未改动任何代码。**
 > **结论:** **PASS** —— 代码中**不存在**任何 App 级输出设备切换的实现、接口声明、实验开关或误导性 UI；V1 范围正式收口。
@@ -172,7 +172,7 @@ dotnet build src/WenAudioBus/WenAudioBus.csproj -c Release -o "E:\WorkBuddy Ai\2
 |---|---|
 | 分支 | `main` |
 | 修正提交 | **`d32e665`**，信息 `M8: correct stale session-volume comment`（1 文件 +4/−2） |
-| 报告提交 | **见提交后回填**，信息 `docs: add M8 stage report`（报告 + `Stage Records.md`） |
+| 报告提交 | **`1284988`**，信息 `docs: add M8 stage report`（2 文件 +234/−2：报告 + `Stage Records.md`） |
 | 提交后 `git status --short` / `git diff` / `git diff --cached` | **全部为空** |
 | 是否新增功能代码 | **否**（仅 1 处注释修正） |
 | 是否推送远端 | **否** |
