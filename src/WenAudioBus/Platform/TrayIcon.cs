@@ -26,8 +26,10 @@ internal sealed class TrayIcon : IDisposable
     private const int CallbackMessage = WmApp + 1;
 
     private const int WmMouseMove = 0x0200;
+    private const int WmLButtonDown = 0x0201;
     private const int WmLButtonUp = 0x0202;
     private const int WmLButtonDblClk = 0x0203;
+    private const int WmRButtonDown = 0x0204;
     private const int WmRButtonUp = 0x0205;
 
     private const uint NimAdd = 0;
@@ -61,6 +63,17 @@ internal sealed class TrayIcon : IDisposable
 
     /// <summary>Raised on a right click on the tray icon.</summary>
     public event Action? RightClick;
+
+    /// <summary>
+    /// Raised when a mouse button goes down on the tray icon.
+    /// </summary>
+    /// <remarks>
+    /// Separate from the click events on purpose. The shell takes activation
+    /// when the tray is pressed, which makes any open panel lose focus; a
+    /// listener that hides on focus loss needs to know that the user is
+    /// actually reaching for the tray rather than clicking somewhere else.
+    /// </remarks>
+    public event Action? PointerDown;
 
     /// <summary>True once the shell has accepted the icon.</summary>
     public bool IsInstalled => _installed;
@@ -208,6 +221,12 @@ internal sealed class TrayIcon : IDisposable
 
         switch ((int)lParam)
         {
+            case WmLButtonDown:
+            case WmRButtonDown:
+                PointerDown?.Invoke();
+                handled = true;
+                break;
+
             case WmLButtonUp:
             case WmLButtonDblClk:
                 LeftClick?.Invoke();

@@ -1,0 +1,233 @@
+using System.Text.Json.Serialization;
+
+namespace WenAudioBus.Core.Settings;
+
+/// <summary>Which window the user was last working in.</summary>
+internal enum UiMode
+{
+    Compact,
+    Full,
+}
+
+/// <summary>How the settings file came back on this run.</summary>
+internal enum SettingsLoadState
+{
+    /// <summary>No file yet: defaults are in use and a fresh file will be written.</summary>
+    Created,
+
+    /// <summary>Loaded and accepted.</summary>
+    Loaded,
+
+    /// <summary>The primary file was unusable and the backup was used instead.</summary>
+    RecoveredFromBackup,
+
+    /// <summary>Neither file was usable: defaults are in use.</summary>
+    Invalid,
+
+    /// <summary>The file is from a newer WEN. It is left untouched and never overwritten.</summary>
+    NewerVersion,
+}
+
+/// <summary>
+/// The persisted settings snapshot.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Deliberately a plain data object: it holds what survives a restart and
+/// nothing else. No process ids, no audio session ids, no COM objects, no
+/// device handles, no engine state — none of those mean anything in the next
+/// process, and persisting them would make the file actively misleading.
+/// </para>
+/// <para>
+/// Application identity is the M2 stable key (executable identity, see
+/// <c>AudioAppRegistry.BuildKey</c>). The stored name is for human readers of
+/// the file only; it is never used to match anything.
+/// </para>
+/// </remarks>
+internal sealed class WenSettings
+{
+    /// <summary>Format version of the file itself.</summary>
+    public const int CurrentVersion = 1;
+
+    /// <summary>Upper bound on stored applications, purely to keep the file sane.</summary>
+    /// <remarks>
+    /// Nothing is ever pruned automatically — an application that has not been
+    /// seen for months keeps its setting, exactly like its identity is kept in
+    /// the model. This is a guard against a pathological file, not an eviction
+    /// policy.
+    /// </remarks>
+    public const int MaxStoredApps = 2000;
+
+    public int Version { get; set; } = CurrentVersion;
+
+    /// <summary>Whether WEN registers itself to start when the user signs in.</summary>
+    public bool StartupEnabled { get; set; } = true;
+
+    /// <summary>Last window the user worked in. Recorded, never auto-opened.</summary>
+    public UiMode LastUiMode { get; set; } = UiMode.Compact;
+
+    /// <summary>Last full-mixer rectangle, in physical pixels. Null until it has been used.</summary>
+    public WindowGeometry? FullWindow { get; set; }
+
+    /// <summary>When the file was last written, for diagnostics.</summary>
+    public DateTime? SavedUtc { get; set; }
+
+    public List<AppSetting> Apps { get; set; } = [];
+
+    // ---- Runtime-only, never serialised ----
+
+    /// <summary>How this instance was obtained. Diagnostics only.</summary>
+    [JsonIgnore]
+    public SettingsLoadState LoadState { get; set; } = SettingsLoadState.Created;
+
+    /// <summary>One-line reason when the file could not be used as-is.</summary>
+    [JsonIgnore]
+    public string? LoadNote { get; set; }
+
+    /// <summary>True when writing the file back is allowed (false for a newer-version file).</summary>
+    [JsonIgnore]
+    public bool CanSave { get; set; } = true;
+
+    public AppSetting? Find(string key)
+    {
+        foreach (var entry in Apps)
+        {
+            if (string.Equals(entry.Key, key, StringComparison.Ordinal))
+            {
+                return entry;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Drops anything the file should never have carried and clamps what is out
+    /// of range. A single bad entry must not cost the whole file.
+    /// </summary>
+    public void Sanitize()
+    {
+        if (!Enum.IsDefined(LastUiMode))
+        {
+            LastUiMode = UiMode.Compact;
+        }
+
+        FullWindow = WindowGeometry.Sanitized(FullWindow);
+
+        if (Apps is null)
+        {
+            Apps = [];
+            return;
+        }
+
+        var kept = new List<AppSetting>(Apps.Count);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var entry in Apps)
+        {
+            if (entry is null)
+            {
+                continue;
+            }
+
+            var key = entry.Key?.Trim();
+            if (string.IsNullOrEmpty(key) || !seen.Add(key))
+            {
+                continue;
+            }
+
+            entry.Key = key;
+            entry.Volume = ClampVolume(entry.Volume);
+
+            // A name is only ever displayed, so anything odd is simply dropped.
+            if (string.IsNullOrWhiteSpace(entry.Name))
+            {
+                entry.Name = null;
+            }
+            else if (entry.Name.Length > 128)
+            {
+                entry.Name = entry.Name[..128];
+            }
+
+            kept.Add(entry);
+
+            if (kept.Count >= MaxStoredApps)
+            {
+                break;
+            }
+        }
+
+        Apps = kept;
+    }
+
+    /// <summary>Clamps to [0, 1]; a non-finite value becomes the neutral 1.0.</summary>
+    /// <remarks>
+    /// Note the difference from <c>SessionVolumeControl.Sanitize</c>, which maps a
+    /// non-finite value to 0 because it is about to write to Windows. Here the
+    /// value came off disk, and a file we cannot trust should not be allowed to
+    /// silence an application — so an unreadable number falls back to full volume.
+    /// </remarks>
+    public static float ClampVolume(float value)
+    {
+        if (float.IsNaN(value) || float.IsInfinity(value))
+        {
+            return 1f;
+        }
+
+        return value < 0f ? 0f : value > 1f ? 1f : value;
+    }
+}
+
+/// <summary>Saved volume / mute for one application identity.</summary>
+internal sealed class AppSetting
+{
+    /// <summary>M2 stable application key (executable identity).</summary>
+    public string Key { get; set; } = string.Empty;
+
+    /// <summary>Last known display name. For humans reading the file; not identity.</summary>
+    public string? Name { get; set; }
+
+    /// <summary>Session volume in [0, 1].</summary>
+    public float Volume { get; set; } = 1f;
+
+    public bool Mute { get; set; }
+}
+
+/// <summary>A window rectangle in physical pixels.</summary>
+internal sealed class WindowGeometry
+{
+    public int X { get; set; }
+
+    public int Y { get; set; }
+
+    public int Width { get; set; }
+
+    public int Height { get; set; }
+
+    /// <summary>Smallest rectangle worth restoring; anything below is discarded.</summary>
+    private const int MinSize = 200;
+
+    /// <summary>Largest rectangle worth restoring, so a corrupt file cannot ask for a 40000px window.</summary>
+    private const int MaxSize = 20000;
+
+    public static WindowGeometry? Sanitized(WindowGeometry? geometry)
+    {
+        if (geometry is null)
+        {
+            return null;
+        }
+
+        if (geometry.Width < MinSize || geometry.Height < MinSize
+            || geometry.Width > MaxSize || geometry.Height > MaxSize)
+        {
+            return null;
+        }
+
+        if (Math.Abs(geometry.X) > MaxSize || Math.Abs(geometry.Y) > MaxSize)
+        {
+            return null;
+        }
+
+        return geometry;
+    }
+}

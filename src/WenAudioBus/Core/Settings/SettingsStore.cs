@@ -1,0 +1,408 @@
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Windows.Threading;
+
+namespace WenAudioBus.Core.Settings;
+
+/// <summary>
+/// Reads and writes the settings snapshot.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The whole point of this type is that nothing it does can stop WEN from
+/// running. Loading never throws: a missing, empty, truncated, malformed or
+/// newer-versioned file all resolve to "carry on with defaults". Saving never
+/// throws either — a failure is counted and reported, not propagated.
+/// </para>
+/// <para>
+/// Writes are atomic: the new content goes to a temporary file first and only
+/// replaces the real one once it is fully on disk, so an interrupted write
+/// cannot leave a half-written settings file behind. The previous good file is
+/// kept as <c>settings.backup.json</c>.
+/// </para>
+/// <para>
+/// Writes are also coalesced. Dragging a volume slider produces a change per
+/// pixel; writing the file each time would be pointless work, so changes mark
+/// the store dirty and a short one-shot timer does the actual write once the
+/// user stops moving. Anything still pending is flushed synchronously on exit.
+/// </para>
+/// </remarks>
+internal sealed class SettingsStore : IDisposable
+{
+    /// <summary>Fixed location for the settings snapshot.</summary>
+    public const string DirectoryPath = @"E:\WEN Audio Bus Data";
+
+    public const string FileName = "settings.json";
+
+    public const string BackupFileName = "settings.backup.json";
+
+    /// <summary>How long after the last change the file is written.</summary>
+    private static readonly TimeSpan SaveDelay = TimeSpan.FromSeconds(1.5);
+
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        WriteIndented = true,
+        Converters = { new JsonStringEnumConverter() },
+    };
+
+    /// <summary>UTF-8 with no byte-order mark, so the file is plain readable text.</summary>
+    private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
+
+    private readonly DispatcherTimer _timer;
+    private bool _dirty;
+    private bool _disposed;
+
+    private SettingsStore(Dispatcher dispatcher, WenSettings settings)
+    {
+        Settings = settings;
+
+        // A one-shot coalescing timer. It is not a polling loop: it is armed by
+        // a change and disarmed by the write it triggers.
+        _timer = new DispatcherTimer(DispatcherPriority.Background, dispatcher)
+        {
+            Interval = SaveDelay,
+        };
+
+        _timer.Tick += (_, _) =>
+        {
+            _timer.Stop();
+            Flush();
+        };
+    }
+
+    public WenSettings Settings { get; }
+
+    /// <summary>Full path of the settings file (for diagnostics and tests).</summary>
+    public static string SettingsPath => Path.Combine(DirectoryPath, FileName);
+
+    public static string BackupPath => Path.Combine(DirectoryPath, BackupFileName);
+
+    // ---- Diagnostics (surfaced in the full mixer; also used by the stage report) ----
+
+    public int SaveCount { get; private set; }
+
+    public int SaveFailureCount { get; private set; }
+
+    public string? LastSaveError { get; private set; }
+
+    /// <summary>Wall-clock cost of the most recent write, in milliseconds.</summary>
+    public double LastSaveMilliseconds { get; private set; }
+
+    public int RecordedAppCount => Settings.Apps.Count;
+
+    public bool IsDirty => _dirty;
+
+    /// <summary>
+    /// Loads the settings, falling back to defaults for anything unusable.
+    /// This method does not throw.
+    /// </summary>
+    public static SettingsStore Load(Dispatcher dispatcher)
+    {
+        var settings = Read(out var needsWrite);
+        var store = new SettingsStore(dispatcher, settings)
+        {
+            _dirty = needsWrite,
+        };
+
+        return store;
+    }
+
+    private static WenSettings Read(out bool needsWrite)
+    {
+        needsWrite = false;
+        var settings = new WenSettings();
+
+        var primary = SettingsPath;
+        var backup = BackupPath;
+
+        if (!File.Exists(primary))
+        {
+            // Missing file: defaults, and a valid file is created so the user has
+            // something readable to inspect from the very first run.
+            settings.LoadState = SettingsLoadState.Created;
+            settings.LoadNote = "no settings file yet";
+            needsWrite = true;
+            return settings;
+        }
+
+        if (TryRead(primary, settings, out var note))
+        {
+            // A newer-versioned file is left exactly as it is.
+            settings.LoadState = settings.CanSave ? SettingsLoadState.Loaded : SettingsLoadState.NewerVersion;
+            settings.LoadNote = note;
+            return settings;
+        }
+
+        // The primary file is unusable. Try the backup before giving up, but make
+        // sure a failed recovery cannot also destroy the backup.
+        var primaryNote = note;
+
+        if (File.Exists(backup))
+        {
+            var recovered = new WenSettings();
+            if (TryRead(backup, recovered, out _))
+            {
+                recovered.LoadState = SettingsLoadState.RecoveredFromBackup;
+                recovered.LoadNote = "primary unusable (" + primaryNote + "); recovered from backup";
+                needsWrite = true;
+                return recovered;
+            }
+        }
+
+        settings.LoadState = SettingsLoadState.Invalid;
+        settings.LoadNote = primaryNote;
+        needsWrite = true;
+        return settings;
+    }
+
+    /// <summary>
+    /// Reads one file into <paramref name="target"/>. Returns false with a
+    /// one-line reason when the file cannot be used as-is.
+    /// </summary>
+    private static bool TryRead(string path, WenSettings target, out string note)
+    {
+        note = string.Empty;
+
+        try
+        {
+            var text = File.ReadAllText(path, Encoding.UTF8);
+
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                note = "file is empty";
+                return false;
+            }
+
+            var parsed = JsonSerializer.Deserialize<WenSettings>(text, Json);
+            if (parsed is null)
+            {
+                note = "file contains no settings object";
+                return false;
+            }
+
+            if (parsed.Version > WenSettings.CurrentVersion)
+            {
+                // Written by a newer WEN. Do not guess at it and do not overwrite
+                // it — that would silently destroy the newer settings.
+                target.Version = parsed.Version;
+                target.CanSave = false;
+                note = $"file version {parsed.Version} is newer than {WenSettings.CurrentVersion}";
+                return true;
+            }
+
+            target.Version = WenSettings.CurrentVersion;
+            target.StartupEnabled = parsed.StartupEnabled;
+            target.LastUiMode = parsed.LastUiMode;
+            target.FullWindow = parsed.FullWindow;
+            target.SavedUtc = parsed.SavedUtc;
+            target.Apps = parsed.Apps ?? [];
+            target.Sanitize();
+
+            note = $"version {parsed.Version}, {target.Apps.Count} app(s)";
+            return true;
+        }
+        catch (JsonException ex)
+        {
+            note = "malformed json: " + ex.Message;
+            return false;
+        }
+        catch (Exception ex)
+        {
+            note = ex.GetType().Name + ": " + ex.Message;
+            return false;
+        }
+    }
+
+    /// <summary>Records one application's current volume and mute.</summary>
+    /// <remarks>
+    /// Called with the value the model currently observes, which — because the
+    /// restore path declines to record a session it has just written — is either
+    /// the user's own adjustment or the value WEN restored earlier.
+    /// </remarks>
+    public void NoteApp(string key, string? name, float volume, bool mute)
+    {
+        if (_disposed || !Settings.CanSave || string.IsNullOrEmpty(key))
+        {
+            return;
+        }
+
+        var entry = Settings.Find(key);
+
+        if (entry is null)
+        {
+            entry = new AppSetting { Key = key };
+            Settings.Apps.Add(entry);
+        }
+
+        var clamped = WenSettings.ClampVolume(volume);
+        var unchanged = Math.Abs(entry.Volume - clamped) < 0.0005f
+                        && entry.Mute == mute
+                        && string.Equals(entry.Name, name, StringComparison.Ordinal);
+
+        if (unchanged)
+        {
+            return;
+        }
+
+        entry.Volume = clamped;
+        entry.Mute = mute;
+        entry.Name = name;
+
+        MarkDirty();
+    }
+
+    public void NoteStartup(bool enabled)
+    {
+        if (_disposed || !Settings.CanSave || Settings.StartupEnabled == enabled)
+        {
+            return;
+        }
+
+        Settings.StartupEnabled = enabled;
+        MarkDirty();
+    }
+
+    public void NoteUiMode(UiMode mode)
+    {
+        if (_disposed || !Settings.CanSave || Settings.LastUiMode == mode)
+        {
+            return;
+        }
+
+        Settings.LastUiMode = mode;
+        MarkDirty();
+    }
+
+    public void NoteFullWindow(WindowGeometry geometry)
+    {
+        if (_disposed || !Settings.CanSave)
+        {
+            return;
+        }
+
+        var current = Settings.FullWindow;
+        if (current is not null
+            && current.X == geometry.X
+            && current.Y == geometry.Y
+            && current.Width == geometry.Width
+            && current.Height == geometry.Height)
+        {
+            return;
+        }
+
+        Settings.FullWindow = geometry;
+        MarkDirty();
+    }
+
+    /// <summary>Marks the store dirty and (re)arms the coalescing write.</summary>
+    private void MarkDirty()
+    {
+        _dirty = true;
+        _timer.Stop();
+        _timer.Start();
+    }
+
+    /// <summary>
+    /// Writes the file now if anything is pending. Synchronous and bounded: the
+    /// payload is a few kilobytes written to a temporary file and then swapped
+    /// in, so there is nothing to wait indefinitely for.
+    /// </summary>
+    public bool Flush()
+    {
+        _timer.Stop();
+
+        if (!_dirty || !Settings.CanSave)
+        {
+            return true;
+        }
+
+        Settings.SavedUtc = DateTime.UtcNow;
+
+        var stopwatch = Stopwatch.StartNew();
+        var ok = TryWrite(out var error);
+        stopwatch.Stop();
+
+        LastSaveMilliseconds = stopwatch.Elapsed.TotalMilliseconds;
+
+        if (ok)
+        {
+            _dirty = false;
+            SaveCount++;
+            return true;
+        }
+
+        SaveFailureCount++;
+        LastSaveError = error;
+        return false;
+    }
+
+    private bool TryWrite(out string? error)
+    {
+        error = null;
+        var temporary = SettingsPath + ".tmp";
+
+        try
+        {
+            Directory.CreateDirectory(DirectoryPath);
+
+            var json = JsonSerializer.Serialize(Settings, Json);
+
+            // 1. Full content to a temporary file.
+            File.WriteAllText(temporary, json, Utf8NoBom);
+
+            // 2. Swap it in, keeping the previous good file as the backup.
+            if (File.Exists(SettingsPath))
+            {
+                try
+                {
+                    File.Replace(temporary, SettingsPath, BackupPath, ignoreMetadataErrors: true);
+                }
+                catch (Exception)
+                {
+                    // Replace can be unavailable on some filesystems; a copy plus
+                    // delete gets the same end state.
+                    File.Copy(temporary, SettingsPath, overwrite: true);
+                    File.Delete(temporary);
+                }
+            }
+            else
+            {
+                File.Move(temporary, SettingsPath);
+            }
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = ex.GetType().Name + ": " + ex.Message;
+
+            // Do not leave a stray temporary file behind on failure.
+            try
+            {
+                if (File.Exists(temporary))
+                {
+                    File.Delete(temporary);
+                }
+            }
+            catch
+            {
+            }
+
+            return false;
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _timer.Stop();
+        _disposed = true;
+    }
+}

@@ -8,7 +8,7 @@ internal static class ProductInfo
 {
     public const string Name = "WEN Audio Bus";
 
-    public const string Version = "0.4.0";
+    public const string Version = "0.5.0";
 
-    public const string Stage = "M4 - Tray + Compact / Full Vertical Mixer";
+    public const string Stage = "M5 - Snapshot, Startup and Panel Interaction";
 }

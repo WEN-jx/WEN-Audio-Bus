@@ -4,6 +4,7 @@ using System.Windows.Threading;
 using WenAudioBus.Core;
 using WenAudioBus.Core.Apps;
 using WenAudioBus.Core.Audio;
+using WenAudioBus.Core.Settings;
 
 namespace WenAudioBus.ViewModels;
 
@@ -42,6 +43,8 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
 
     private readonly AudioSessionDiscovery _discovery;
     private readonly AudioAppRegistry _registry;
+    private readonly SettingsStore _settings;
+    private readonly SnapshotRestore _restore;
     private bool _disposed;
 
     /// <summary>
@@ -60,11 +63,21 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     /// <summary>Live rows keyed by application identity, so updates are in place.</summary>
     private readonly Dictionary<string, AudioAppViewModel> _rows = new(StringComparer.Ordinal);
 
-    public MixerViewModel(Dispatcher dispatcher)
+    private string _startupStatus = "unknown";
+
+    public MixerViewModel(Dispatcher dispatcher, SettingsStore settings)
     {
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+
         _discovery = new AudioSessionDiscovery(dispatcher);
         _registry = new AudioAppRegistry(_discovery);
         _registry.Changed += Refresh;
+
+        // The restore coordinator sees the same model the UI does. It is
+        // subscribed after Refresh so the rows are already up to date when it
+        // decides whether an application still needs its saved value applied.
+        _restore = new SnapshotRestore(_registry, settings, TrySetVolume, TrySetMute);
+        _registry.Changed += _restore.OnModelChanged;
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -109,11 +122,37 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
                 ? utc.ToLocalTime().ToString("HH:mm:ss")
                 : "none";
 
+            var load = _settings.Settings;
+
             return $"render devices {_discovery.TrackedDeviceCount}   ·   live sessions {_discovery.TrackedSessionCount}   ·   known apps {_registry.KnownAppCount}   ·   mixer channels {_registry.EligibleAppCount}   ·   suppressed {_registry.SuppressedAppCount}   ·   multi-session apps {_registry.MultiSessionAppCount}"
                  + Environment.NewLine
                  + $"reconcile {_discovery.ReconcileCount} @ {AudioSessionDiscovery.ReconcileInterval.TotalSeconds:0}s   ·   sessions added by event {_discovery.SessionsDiscoveredByEvent} / by reconcile {_discovery.SessionsDiscoveredByReconcile}   ·   last session event {lastEvent}"
                  + Environment.NewLine
-                 + $"volume changes  self {_discovery.SelfOriginatedVolumeChanges} / external {_discovery.ExternalVolumeChanges}   ·   enumeration passes {_discovery.EnumerationPassCount}";
+                 + $"volume changes  self {_discovery.SelfOriginatedVolumeChanges} / external {_discovery.ExternalVolumeChanges}   ·   enumeration passes {_discovery.EnumerationPassCount}"
+                 + Environment.NewLine
+                 + $"settings {load.LoadState}   ·   stored apps {_settings.RecordedAppCount}   ·   writes {_settings.SaveCount} (failed {_settings.SaveFailureCount}, last {_settings.LastSaveMilliseconds:0.0} ms)   ·   startup {StartupStatus}"
+                 + Environment.NewLine
+                 + $"restored sessions {_restore.RestoredSessionCount}   ·   restore failures {_restore.RestoreFailureCount}   ·   waiting for app {_restore.WaitingCount}   ·   multi-session skipped {_restore.MultiSessionSkipCount}   ·   last ui mode {load.LastUiMode}";
+        }
+    }
+
+    /// <summary>
+    /// Startup-registration state, owned by the composition root (which is the
+    /// only place that touches the Startup folder). Surfaced here so the mixer
+    /// and the acceptance harness can read it.
+    /// </summary>
+    public string StartupStatus
+    {
+        get => _startupStatus;
+        set
+        {
+            if (string.Equals(_startupStatus, value, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _startupStatus = value;
+            Raise(nameof(DiagnosticsText));
         }
     }
 
@@ -127,25 +166,30 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     /// Writes a session volume. Called by a row when the user moves its slider.
     /// The instance id is the row's own bound session, never a freshly scanned one.
     /// </summary>
-    public void TrySetVolume(string? instanceId, float level)
+    /// <remarks>
+    /// Returns whether the write reached Windows. The rows ignore the result —
+    /// they are just driving a slider — but the snapshot restore needs it, so
+    /// that a failed restore is retried instead of being recorded as done.
+    /// </remarks>
+    public bool TrySetVolume(string? instanceId, float level)
     {
         if (string.IsNullOrEmpty(instanceId))
         {
-            return;
+            return false;
         }
 
-        _discovery.TrySetSessionVolume(instanceId, level);
+        return _discovery.TrySetSessionVolume(instanceId, level);
     }
 
     /// <summary>Writes a session mute state. Called by a row's mute toggle.</summary>
-    public void TrySetMute(string? instanceId, bool mute)
+    public bool TrySetMute(string? instanceId, bool mute)
     {
         if (string.IsNullOrEmpty(instanceId))
         {
-            return;
+            return false;
         }
 
-        _discovery.TrySetSessionMute(instanceId, mute);
+        return _discovery.TrySetSessionMute(instanceId, mute);
     }
 
     /// <summary>
@@ -197,7 +241,14 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
             }
             else
             {
-                row = new AudioAppViewModel(app, TrySetVolume, TrySetMute, OnRowDragStateChanged);
+                // The row only drives a slider, so it does not care whether the
+                // write reached Windows; the restore coordinator is the one that
+                // needs the result, and it calls these directly.
+                row = new AudioAppViewModel(
+                    app,
+                    (id, level) => TrySetVolume(id, level),
+                    (id, mute) => TrySetMute(id, mute),
+                    OnRowDragStateChanged);
                 _rows[app.Key] = row;
             }
 
@@ -291,6 +342,7 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
 
         _disposed = true;
         _registry.Changed -= Refresh;
+        _registry.Changed -= _restore.OnModelChanged;
         _registry.Dispose();
         _rows.Clear();
     }

@@ -1,7 +1,9 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Threading;
 using WenAudioBus.Core;
+using WenAudioBus.Core.Settings;
 using WenAudioBus.Platform;
 using WenAudioBus.ViewModels;
 using WenAudioBus.Views;
@@ -13,14 +15,41 @@ namespace WenAudioBus;
 /// lifetime: the windows are created once, hidden and shown rather than closed,
 /// and the process ends only when the tray's Exit command says so.
 /// </summary>
+/// <remarks>
+/// <para>
+/// Startup order matters and is deliberate: settings are read <b>before</b>
+/// audio discovery starts, so the saved values are already in hand when the
+/// first sessions appear. WEN then stays quiet in the notification area — a
+/// sign-in launch must never put a window on screen.
+/// </para>
+/// </remarks>
 public partial class App : Application
 {
+    /// <summary>
+    /// How long the compact panel waits before honouring a focus loss.
+    /// </summary>
+    /// <remarks>
+    /// Clicking away should hide the panel, but so does clicking the tray icon —
+    /// and the tray click is itself a show/hide toggle. The shell takes
+    /// activation when the tray is pressed, so hiding immediately on focus loss
+    /// would hide the panel and then let the toggle show it again, and the
+    /// toggle would never appear to turn off. Waiting a moment lets the tray
+    /// press arrive first and cancel the hide; the delay is far below the
+    /// threshold at which a person would notice the panel lingering.
+    /// </remarks>
+    private const int CompactHideDelayMilliseconds = 120;
+
     private SingleInstance? _instance;
+    private SettingsStore? _settings;
     private MixerViewModel? _viewModel;
     private TrayIcon? _tray;
     private ContextMenu? _trayMenu;
+    private MenuItem? _startupMenuItem;
     private CompactWindow? _compact;
     private MixerWindow? _mixer;
+    private DispatcherTimer? _compactHideTimer;
+    private string? _startupError;
+    private bool _mixerGeometryRestored;
 
     /// <summary>
     /// True while the process is genuinely ending. Window closing handlers check
@@ -28,12 +57,28 @@ public partial class App : Application
     /// </summary>
     internal static bool IsShuttingDown { get; private set; }
 
+    /// <summary>Asks the resident instance to bring up the full mixer.</summary>
+    /// <remarks>
+    /// Used by the compact panel's own button. Routed through the dispatcher so
+    /// the click finishes first — opening the mixer takes focus away from the
+    /// panel, and re-entering the window while its own event handler is still
+    /// running is needless risk.
+    /// </remarks>
+    internal static void RequestFullMixer()
+    {
+        if (Current is App app)
+        {
+            app.Dispatcher.BeginInvoke(new Action(app.ShowMixer));
+        }
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
 
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
+        // 1. Only one WEN may be resident.
         _instance = SingleInstance.Acquire();
 
         if (!_instance.IsPrimary)
@@ -48,15 +93,45 @@ public partial class App : Application
             return;
         }
 
-        _viewModel = new MixerViewModel(Dispatcher);
+        // 2. Settings, before anything touches audio, so a session that appears
+        //    during the very first enumeration can be restored straight away.
+        _settings = SettingsStore.Load(Dispatcher);
+
+        // 3. Startup registration, driven by the stored preference.
+        ApplyStartupRegistration();
+
+        // 4. Model. The restore coordinator is wired inside, against the same
+        //    registry the UI uses — there is no second discovery anywhere.
+        _viewModel = new MixerViewModel(Dispatcher, _settings);
         _viewModel.Start();
 
         // Both windows share one view model, so they share the rows, the control
-        // objects and the ordering. There is no second discovery anywhere.
+        // objects and the ordering.
         _compact = new CompactWindow { DataContext = _viewModel };
         _mixer = new MixerWindow { DataContext = _viewModel };
 
+        // Clicking away hides the panel; clicking the tray toggles it. See
+        // CompactHideDelayMilliseconds for why the two have to be reconciled.
+        _compactHideTimer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(CompactHideDelayMilliseconds),
+        };
+
+        _compactHideTimer.Tick += (_, _) =>
+        {
+            _compactHideTimer.Stop();
+            HideCompact();
+        };
+
+        _compact.Deactivated += (_, _) => OnCompactDeactivated();
+
+        // The full mixer remembers where the user left it.
+        _mixer.LocationChanged += (_, _) => CaptureMixerGeometry();
+        _mixer.SizeChanged += (_, _) => CaptureMixerGeometry();
+
+        // 5. Tray.
         _tray = new TrayIcon(ProductInfo.Name);
+        _tray.PointerDown += CancelPendingCompactHide;
         _tray.LeftClick += ToggleCompact;
         _tray.RightClick += ShowTrayMenu;
 
@@ -69,13 +144,98 @@ public partial class App : Application
 
         _instance.Activated += () => Dispatcher.BeginInvoke(new Action(ShowCompact));
 
+        UpdateStartupStatus();
+
+        // 6. Persist whatever the load produced (a first-run default file, or a
+        //    recovery) so the user always has a readable settings file.
+        _settings.Flush();
+
         // Start quiet: WEN is resident in the notification area and shows nothing
-        // until the tray asks for the panel. Launching WEN again is the other way
-        // in — the second launch activates this instance and the panel appears.
+        // until the tray asks for the panel. A sign-in launch must not put a
+        // window on screen, even if the full mixer was the last thing used.
     }
+
+    // -----------------------------------------------------------------
+    // Startup registration
+    // -----------------------------------------------------------------
+
+    private void ApplyStartupRegistration()
+    {
+        if (_settings is null)
+        {
+            return;
+        }
+
+        if (!_settings.Settings.CanSave)
+        {
+            // The settings file belongs to a newer WEN; do not act on its behalf.
+            _startupError = "settings file is from a newer version; startup left untouched";
+            return;
+        }
+
+        if (_settings.Settings.StartupEnabled)
+        {
+            if (!StartupRegistration.IsEnabled() && !StartupRegistration.Enable(out var error))
+            {
+                // Never claim it worked. The failure is recorded and surfaced.
+                _startupError = error;
+            }
+        }
+        else if (StartupRegistration.IsEnabled() && !StartupRegistration.Disable(out var error))
+        {
+            _startupError = error;
+        }
+    }
+
+    private void ToggleStartup(MenuItem item)
+    {
+        var enable = item.IsChecked;
+        string? error;
+
+        var ok = enable
+            ? StartupRegistration.Enable(out error)
+            : StartupRegistration.Disable(out error);
+
+        if (ok)
+        {
+            _startupError = null;
+            _settings?.NoteStartup(enable);
+        }
+        else
+        {
+            _startupError = error;
+
+            // Show what is actually true, not what was asked for.
+            item.IsChecked = StartupRegistration.IsEnabled();
+        }
+
+        UpdateStartupStatus();
+    }
+
+    private void UpdateStartupStatus()
+    {
+        if (_viewModel is null)
+        {
+            return;
+        }
+
+        if (_startupError is not null)
+        {
+            _viewModel.StartupStatus = "error: " + _startupError;
+            return;
+        }
+
+        _viewModel.StartupStatus = StartupRegistration.IsEnabled() ? "on" : "off";
+    }
+
+    // -----------------------------------------------------------------
+    // Compact panel
+    // -----------------------------------------------------------------
 
     private void ToggleCompact()
     {
+        CancelPendingCompactHide();
+
         if (_compact is null)
         {
             return;
@@ -83,15 +243,32 @@ public partial class App : Application
 
         if (_compact.IsVisible)
         {
-            _compact.Hide();
+            HideCompact();
             return;
         }
 
         ShowCompact();
     }
 
+    private void OnCompactDeactivated()
+    {
+        if (IsShuttingDown || _compact is null || !_compact.IsVisible)
+        {
+            return;
+        }
+
+        // Arm the one-shot hide. A tray press in the meantime cancels it, which
+        // is what keeps "click the tray to close the panel" working.
+        _compactHideTimer?.Stop();
+        _compactHideTimer?.Start();
+    }
+
+    private void CancelPendingCompactHide() => _compactHideTimer?.Stop();
+
     private void ShowCompact()
     {
+        CancelPendingCompactHide();
+
         if (_compact is null)
         {
             return;
@@ -114,13 +291,41 @@ public partial class App : Application
         // the panel up reliably.
         _compact.Topmost = true;
         _compact.Topmost = false;
+
+        _settings?.NoteUiMode(UiMode.Compact);
     }
+
+    private void HideCompact()
+    {
+        _compactHideTimer?.Stop();
+        _compact?.Hide();
+    }
+
+    // -----------------------------------------------------------------
+    // Full mixer
+    // -----------------------------------------------------------------
 
     private void ShowMixer()
     {
         if (_mixer is null)
         {
             return;
+        }
+
+        if (!_mixerGeometryRestored)
+        {
+            _mixerGeometryRestored = true;
+
+            // The window centres itself on its first show, and centring recomputes
+            // the position, which would silently discard a remembered rectangle.
+            // Switch to a manual position before the first show when there is one
+            // to honour; a first run keeps the centred default.
+            if (_settings?.Settings.FullWindow is not null)
+            {
+                _mixer.WindowStartupLocation = WindowStartupLocation.Manual;
+            }
+
+            RestoreMixerGeometry();
         }
 
         _mixer.Show();
@@ -131,7 +336,47 @@ public partial class App : Application
         }
 
         _mixer.Activate();
+
+        _settings?.NoteUiMode(UiMode.Full);
     }
+
+    private void RestoreMixerGeometry()
+    {
+        if (_mixer is null || _settings?.Settings.FullWindow is not { } saved)
+        {
+            return;
+        }
+
+        // Rejected when the remembered rectangle no longer overlaps a working
+        // area (for example a monitor that has been unplugged). The window then
+        // keeps its declared default instead of landing somewhere odd.
+        WindowPlacement.TryApplyPhysicalRect(_mixer, saved.X, saved.Y, saved.Width, saved.Height);
+    }
+
+    private void CaptureMixerGeometry()
+    {
+        if (_mixer is null || _settings is null || !_mixer.IsVisible)
+        {
+            return;
+        }
+
+        if (!WindowPlacement.TryCapturePhysicalRect(_mixer, out var x, out var y, out var width, out var height))
+        {
+            return;
+        }
+
+        _settings.NoteFullWindow(new WindowGeometry
+        {
+            X = x,
+            Y = y,
+            Width = width,
+            Height = height,
+        });
+    }
+
+    // -----------------------------------------------------------------
+    // Tray menu
+    // -----------------------------------------------------------------
 
     private void ShowTrayMenu()
     {
@@ -141,6 +386,13 @@ public partial class App : Application
         }
 
         _trayMenu ??= BuildTrayMenu();
+
+        if (_startupMenuItem is not null)
+        {
+            // Reflect reality every time the menu opens, in case the shortcut
+            // was added or removed outside WEN.
+            _startupMenuItem.IsChecked = StartupRegistration.IsEnabled();
+        }
 
         // A WPF menu opened from a tray click only dismisses correctly when our
         // process owns the foreground.
@@ -157,6 +409,18 @@ public partial class App : Application
         menu.Items.Add(MenuItem("打开 WEN Audio Bus", ShowCompact));
         menu.Items.Add(MenuItem("打开完整 Mixer", ShowMixer));
         menu.Items.Add(new Separator());
+
+        _startupMenuItem = new MenuItem
+        {
+            Header = "开机自启",
+            IsCheckable = true,
+            IsChecked = StartupRegistration.IsEnabled(),
+        };
+
+        _startupMenuItem.Click += (_, _) => ToggleStartup(_startupMenuItem);
+
+        menu.Items.Add(_startupMenuItem);
+        menu.Items.Add(new Separator());
         menu.Items.Add(MenuItem("退出", ExitApplication));
 
         return menu;
@@ -172,6 +436,10 @@ public partial class App : Application
     private void ExitApplication()
     {
         IsShuttingDown = true;
+
+        CaptureMixerGeometry();
+        _settings?.Flush();
+
         Shutdown();
     }
 
@@ -179,13 +447,25 @@ public partial class App : Application
     {
         IsShuttingDown = true;
 
+        _compactHideTimer?.Stop();
+        _compactHideTimer = null;
+
+        CaptureMixerGeometry();
+
+        // Bounded and synchronous: one small file. Nothing here can hang the exit.
+        _settings?.Flush();
+
         _tray?.Dispose();
         _tray = null;
 
         _trayMenu = null;
+        _startupMenuItem = null;
 
         _viewModel?.Dispose();
         _viewModel = null;
+
+        _settings?.Dispose();
+        _settings = null;
 
         _instance?.Dispose();
         _instance = null;

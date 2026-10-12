@@ -12,7 +12,7 @@
     <RootNamespace>WenAudioBus</RootNamespace>
     <Product>WEN Audio Bus</Product>
     <AssemblyTitle>WEN Audio Bus</AssemblyTitle>
-    <Version>0.4.0</Version>
+    <Version>0.5.0</Version>
 
     <ApplicationIcon>Assets\wen.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -25,15 +25,16 @@
   </ItemGroup>
 
   <!--
-    M4 scope: a resident tray mixer. Compact and full panels over the same
-    application model, with per-application volume and mute for the
-    single-session case, and nothing else.
+    M5 scope: settings snapshot, per-user startup and panel interaction on top
+    of the M4 resident mixer. Per-application volume and mute for the
+    single-session case, persisted to a plain JSON file and restored when the
+    application's session appears again.
 
     Still absent by design: multi-session aggregation, master (endpoint) volume,
     output device selection, meters, gain above 100%, audio capture/loopback,
-    DSP/effects, persistence and any kernel driver. The audio surface remains
+    DSP/effects and any kernel driver. The audio surface remains
     MMDeviceEnumerator + IAudioSessionManager2 + IAudioSessionControl2 +
-    ISimpleAudioVolume only.
+    ISimpleAudioVolume only, and persistence never touches the audio path.
   -->
 
 </Project>

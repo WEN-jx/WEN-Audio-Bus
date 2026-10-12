@@ -136,6 +136,39 @@
         </Setter>
     </Style>
 
+    <!-- ================= compact panel link button ================= -->
+
+    <!--
+        The small "open the full mixer" affordance on the compact panel. Kept
+        flat and quiet so it reads as a way out of the panel rather than as
+        another control competing with the channels.
+    -->
+    <Style x:Key="CompactLinkButton" TargetType="Button">
+        <Setter Property="Padding" Value="9,2" />
+        <Setter Property="FontSize" Value="10.5" />
+        <Setter Property="Foreground" Value="#FF8E97A6" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Chrome" CornerRadius="4"
+                            Background="#FF262A32"
+                            BorderBrush="#FF3A4048" BorderThickness="1"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                            <Setter Property="Foreground" Value="#FFDCDCDC" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- ================= one mixer channel ================= -->
 
     <!--

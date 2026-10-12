@@ -7,9 +7,17 @@ namespace WenAudioBus.Views;
 /// The compact mixer panel.
 /// </summary>
 /// <remarks>
+/// <para>
 /// Closing it hides it. That is the whole point of the window: WEN stays
 /// resident in the tray and keeps controlling volume, and only the tray's Exit
 /// command ends the process.
+/// </para>
+/// <para>
+/// The panel also disappears when the user clicks somewhere else. That is
+/// handled by the composition root, which owns both the panel and the tray icon
+/// and is therefore the only place that can tell "clicked away" apart from
+/// "pressed the tray icon".
+/// </para>
 /// </remarks>
 public partial class CompactWindow : Window
 {
@@ -25,4 +33,10 @@ public partial class CompactWindow : Window
 
         base.OnClosing(e);
     }
+
+    /// <summary>
+    /// Opens the full mixer. The panel does not do this itself — it asks the
+    /// composition root, which owns the window.
+    /// </summary>
+    private void OnOpenFullMixer(object sender, RoutedEventArgs e) => App.RequestFullMixer();
 }

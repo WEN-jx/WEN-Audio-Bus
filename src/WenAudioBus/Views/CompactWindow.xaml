@@ -51,11 +51,19 @@
             </TextBlock.Style>
         </TextBlock>
 
-        <TextBlock Grid.Row="1"
-                   Margin="0,6,0,0"
-                   Text="更多 App 请在完整 Mixer 中查看"
-                   FontSize="10.5" Foreground="#FF7A7A7A"
-                   HorizontalAlignment="Center"
-                   Visibility="{Binding CompactIsTruncated, Converter={StaticResource BoolToVis}}" />
+        <Grid Grid.Row="1" Margin="0,6,0,0">
+            <TextBlock Text="更多 App 请在完整 Mixer 中查看"
+                       FontSize="10.5" Foreground="#FF7A7A7A"
+                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                       Visibility="{Binding CompactIsTruncated, Converter={StaticResource BoolToVis}}" />
+
+            <!-- The second way into the full mixer, next to the tray menu. -->
+            <Button x:Name="OpenFullMixerButton"
+                    Style="{StaticResource CompactLinkButton}"
+                    Content="完整 Mixer"
+                    HorizontalAlignment="Right" VerticalAlignment="Center"
+                    Click="OnOpenFullMixer"
+                    ToolTip="打开完整 Mixer（显示全部符合规则的应用）" />
+        </Grid>
     </Grid>
 </Window>

@@ -112,6 +112,93 @@ internal static class WindowPlacement
             && rect.right <= work.right && rect.bottom <= work.bottom;
     }
 
+    /// <summary>
+    /// Reads the window's rectangle in physical pixels, for saving between runs.
+    /// </summary>
+    public static bool TryCapturePhysicalRect(Window window, out int x, out int y, out int width, out int height)
+    {
+        x = y = width = height = 0;
+
+        var handle = new WindowInteropHelper(window).Handle;
+        if (handle == IntPtr.Zero || !GetWindowRect(handle, out var rect))
+        {
+            return false;
+        }
+
+        width = rect.right - rect.left;
+        height = rect.bottom - rect.top;
+
+        if (width <= 0 || height <= 0)
+        {
+            return false;
+        }
+
+        x = rect.left;
+        y = rect.top;
+        return true;
+    }
+
+    /// <summary>
+    /// Puts a remembered rectangle back on screen, clamped into the working area.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A remembered rectangle is only honoured when it still overlaps a real
+    /// working area. A window remembered on a monitor that has since been
+    /// unplugged is rejected outright — clamping it onto whatever monitor is
+    /// nearby would silently move the window somewhere the user never put it,
+    /// so the caller falls back to the default position instead.
+    /// </para>
+    /// <para>
+    /// Everything is applied in physical pixels, exactly like
+    /// <see cref="PlaceNearCursor"/>, so the result is correct even when the
+    /// monitors run at different display scales.
+    /// </para>
+    /// </remarks>
+    public static bool TryApplyPhysicalRect(Window window, int x, int y, int width, int height)
+    {
+        if (width <= 0 || height <= 0)
+        {
+            return false;
+        }
+
+        var monitor = MonitorFromPoint(new Point { X = x, Y = y }, MonitorDefaultToNearest);
+
+        var info = new MonitorInfo { cbSize = Marshal.SizeOf<MonitorInfo>() };
+        if (!GetMonitorInfo(monitor, ref info))
+        {
+            return false;
+        }
+
+        var work = info.rcWork;
+
+        if (x + width <= work.left || x >= work.right || y + height <= work.top || y >= work.bottom)
+        {
+            return false;
+        }
+
+        var scale = GetMonitorDpi(monitor) / 96.0;
+
+        // Never restore a window larger than the working area it lands on.
+        var w = Math.Min(width, work.right - work.left);
+        var h = Math.Min(height, work.bottom - work.top);
+
+        var px = Math.Clamp(x, work.left, Math.Max(work.left, work.right - w));
+        var py = Math.Clamp(y, work.top, Math.Max(work.top, work.bottom - h));
+
+        window.Left = px / scale;
+        window.Top = py / scale;
+        window.Width = w / scale;
+        window.Height = h / scale;
+
+        var handle = new WindowInteropHelper(window).EnsureHandle();
+
+        SetWindowPos(handle, IntPtr.Zero, px, py, w, h,
+            SwpNoZOrder | SwpNoActivate | SwpNoOwnerZOrder);
+
+        return true;
+    }
+
     private static uint GetMonitorDpi(IntPtr monitor)
     {
         try
