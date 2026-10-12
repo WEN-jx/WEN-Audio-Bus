@@ -362,6 +362,7 @@
 | 前置基线 | `b44b3a6`（M8 报告哈希回填，工作区干净） |
 | 代码提交 | **`d04a2b4`**，信息 `M9: follow the default output device`（5 文件 +542/−64） |
 | 报告提交 | **`d55ee96`**，信息 `docs: add M9 stage report`（3 文件 +350/−9） |
+| 哈希回填 | **`be73652`**，信息 `docs: record M9 commit hashes`（2 文件 +6/−5） |
 | 报告 | `docs\stage-reports\M9_Device_Safety.md`（13 节，**仓库内**） |
 | 结论 | **BUILD PASS + STATIC REVIEW PASS**；**运行期 NOT VERIFIED** |
 
