@@ -9,16 +9,22 @@ namespace WenAudioBus.Core.Audio;
 // M3 adds per-session VOLUME / MUTE (ISimpleAudioVolume) — still Control Plane.
 // M7 adds the ENDPOINT (system master) volume / mute of the current default
 // render device (IAudioEndpointVolume + IAudioEndpointVolumeCallback).
+// M9 adds the minimum device safety behaviour: IMMNotificationClient, used only
+// to notice that the default output device changed or went away so the endpoint
+// volume control can be re-acquired. This is NOT a device lifecycle manager —
+// there is no device list, no device selection and no hot-plug handling.
 //
 // Endpoint volume and session volume are two different surfaces and are never
 // mixed: the endpoint is the device, the session is one application on it.
-// See docs/Product Constitution.md §4.3.
+// See docs/Product Constitution.md §4.3, and §4.4 for the M9 scope.
 //
 // Interfaces that must appear in a vtable for layout reasons but are never
 // called are declared with IntPtr placeholders.
 //
 // Actual Core Audio surface used:
-//   IMMDeviceEnumerator.EnumAudioEndpoints / GetDefaultAudioEndpoint
+//   IMMDeviceEnumerator.EnumAudioEndpoints / GetDefaultAudioEndpoint /
+//     RegisterEndpointNotificationCallback /
+//     UnregisterEndpointNotificationCallback
 //   IMMDeviceCollection.GetCount / Item
 //   IMMDevice.GetId / Activate
 //   IAudioSessionManager2.GetSessionEnumerator /
@@ -38,9 +44,11 @@ namespace WenAudioBus.Core.Audio;
 //     RegisterControlChangeNotify /
 //     UnregisterControlChangeNotify                      (M7)
 //   IAudioEndpointVolumeCallback.OnNotify                (M7, implemented)
+//   IMMNotificationClient.OnDefaultDeviceChanged /
+//     OnDeviceStateChanged / OnDeviceRemoved             (M9, implemented)
 //
 // Deliberately absent: IAudioClient, IAudioRenderClient, IAudioCaptureClient,
-// IChannelAudioVolume, IAudioMeterInformation, IMMNotificationClient,
+// IChannelAudioVolume, IAudioMeterInformation,
 // IPolicyConfig, IAudioPolicyConfigFactory,
 // ActivateAudioInterfaceAsync / process loopback.
 // ---------------------------------------------------------------------------
@@ -79,6 +87,17 @@ internal enum DeviceState
     All = 0xF,
 }
 
+/// <summary>
+/// Device role. Only <see cref="eConsole"/> is used: that is the role the
+/// taskbar volume slider and the hardware volume keys act on.
+/// </summary>
+internal enum ERole
+{
+    eConsole = 0,
+    eMultimedia = 1,
+    eCommunications = 2,
+}
+
 internal static class CoreAudioGuids
 {
     public static readonly Guid MMDeviceEnumerator =
@@ -107,10 +126,13 @@ internal static class ClsCtx
 internal interface IMMDeviceEnumerator
 {
     void EnumAudioEndpoints(EDataFlow dataFlow, DeviceState dwStateMask, out IMMDeviceCollection ppDevices);
-    void GetDefaultAudioEndpoint(EDataFlow dataFlow, int role, out IMMDevice ppEndpoint);
+    void GetDefaultAudioEndpoint(EDataFlow dataFlow, ERole role, out IMMDevice ppEndpoint);
     void GetDevice([MarshalAs(UnmanagedType.LPWStr)] string pwstrId, out IMMDevice ppDevice);
-    void RegisterEndpointNotificationCallback(IntPtr pClient);
-    void UnregisterEndpointNotificationCallback(IntPtr pClient);
+
+    // M9: was an IntPtr placeholder through M2–M7. Now the real interface, so
+    // the endpoint volume control can be told when the default device changes.
+    void RegisterEndpointNotificationCallback(IMMNotificationClient pClient);
+    void UnregisterEndpointNotificationCallback(IMMNotificationClient pClient);
 }
 
 [ComImport]
@@ -343,4 +365,49 @@ internal struct AudioVolumeNotificationData
 
     /// <summary>Number of channels in the trailing array.</summary>
     public uint ChannelCount;
+}
+
+// ---------------------------------------------------------------------------
+// M9 — minimum device safety behaviour
+// ---------------------------------------------------------------------------
+
+/// <summary>
+/// <c>PROPERTYKEY</c>: a property set GUID plus an index. Only needed so the
+/// notification client's vtable has the right shape; the value is never read.
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct PropertyKey
+{
+    public Guid FormatId;
+    public uint PropertyId;
+}
+
+/// <summary>
+/// Device notifications from the audio service. WEN uses this for exactly one
+/// purpose: noticing that the <b>default output device</b> changed or went away,
+/// so the endpoint volume control can be re-acquired. Nothing here manages
+/// devices — no device list, no device selection, no hot-plug handling.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The full five-slot vtable is declared because the CLR maps a [ComImport]
+/// interface by slot position. Only <c>OnDefaultDeviceChanged</c>,
+/// <c>OnDeviceStateChanged</c> and <c>OnDeviceRemoved</c> do anything; the other
+/// two satisfy the layout and are no-ops.
+/// </para>
+/// <para>
+/// <c>OnDefaultDeviceChanged</c> and <c>OnDeviceAdded</c>/<c>Removed</c> may pass
+/// a NULL device id, which marshals to null.
+/// </para>
+/// </remarks>
+[ComImport]
+[Guid("7991EEC9-7E89-4D85-8390-6C703CEC60C0")]
+[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IMMNotificationClient
+{
+    void OnDeviceStateChanged([MarshalAs(UnmanagedType.LPWStr)] string pwstrDeviceId, DeviceState dwNewState);
+    void OnDeviceAdded([MarshalAs(UnmanagedType.LPWStr)] string pwstrDeviceId);
+    void OnDeviceRemoved([MarshalAs(UnmanagedType.LPWStr)] string pwstrDeviceId);
+    void OnDefaultDeviceChanged(EDataFlow flow, ERole role, [MarshalAs(UnmanagedType.LPWStr)] string pwstrDefaultDeviceId);
+    void OnPropertyValueChanged([MarshalAs(UnmanagedType.LPWStr)] string pwstrDeviceId, PropertyKey key);
 }

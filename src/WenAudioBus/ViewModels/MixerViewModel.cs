@@ -150,6 +150,8 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
                  + Environment.NewLine
                  + $"master volume  {MasterStateText}   ·   notifications self {_master?.SelfOriginatedChanges ?? 0} / external {_master?.ExternalChanges ?? 0}"
                  + Environment.NewLine
+                 + $"master device  {MasterDeviceText}"
+                 + Environment.NewLine
                  + $"settings {load.LoadState}   ·   stored apps {_settings.RecordedAppCount}   ·   writes {_settings.SaveCount} (failed {_settings.SaveFailureCount}, last {_settings.LastSaveMilliseconds:0.0} ms)   ·   startup {StartupStatus}"
                  + Environment.NewLine
                  + $"restored sessions {_restore.RestoredSessionCount}   ·   restore failures {_restore.RestoreFailureCount}   ·   waiting for app {_restore.WaitingCount}   ·   multi-session skipped {_restore.MultiSessionSkipCount}   ·   last ui mode {load.LastUiMode}";
@@ -162,6 +164,15 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         : _master.IsAvailable
             ? "available"
             : "unavailable (" + (_master.LastError ?? "unknown") + ")";
+
+    /// <summary>
+    /// Which output device the master volume control is following, and how often
+    /// it has had to re-resolve it. Diagnostics only: this is what shows that the
+    /// M9 follow-the-default-device behaviour actually ran.
+    /// </summary>
+    private string MasterDeviceText => _master is null
+        ? "not started"
+        : $"follows {(_master.DeviceId is { Length: > 0 } id ? id : "none")}   ·   device notifications {(_master.NotificationsSubscribed ? "subscribed" : "not subscribed")}   ·   resolves {_master.ResolveCount}   ·   device changes {_master.DefaultDeviceChanges}";
 
     /// <summary>
     /// Startup-registration state, owned by the composition root (which is the

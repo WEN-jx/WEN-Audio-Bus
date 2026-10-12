@@ -12,7 +12,7 @@
     <RootNamespace>WenAudioBus</RootNamespace>
     <Product>WEN Audio Bus</Product>
     <AssemblyTitle>WEN Audio Bus</AssemblyTitle>
-    <Version>0.6.0</Version>
+    <Version>0.7.0</Version>
 
     <ApplicationIcon>Assets\wen.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -25,8 +25,14 @@
   </ItemGroup>
 
   <!--
-    M7 scope: the system master volume of the current default output device, on
-    top of the M5 settings snapshot, per-user startup and panel interaction.
+    M9 scope: the minimum device safety behaviour on top of M7's system master
+    volume. An IMMNotificationClient notices that the default output device
+    changed or that the followed device went away, and the endpoint volume
+    control is re-acquired so it keeps pointing at the device Windows means.
+
+    This is NOT a device lifecycle manager: no device list, no device selection,
+    no hot-plug handling. Choosing a default device is not a V1 capability
+    (docs/Product Constitution.md §4.1.1, §4.4).
 
     Endpoint volume and session volume are separate surfaces with separate
     interfaces and are never mixed: the endpoint is the device, the session is
@@ -36,8 +42,8 @@
     and per-app routing, meters, gain above 100%, full device hot-plug handling,
     audio capture/loopback, DSP/effects and any kernel driver. The audio surface
     remains MMDeviceEnumerator + IAudioSessionManager2 + IAudioSessionControl2 +
-    ISimpleAudioVolume + IAudioEndpointVolume only, and persistence never touches
-    the audio path.
+    ISimpleAudioVolume + IAudioEndpointVolume + IMMNotificationClient only, and
+    persistence never touches the audio path.
   -->
 
 </Project>
