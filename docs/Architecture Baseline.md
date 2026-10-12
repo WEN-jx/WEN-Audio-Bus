@@ -1,9 +1,10 @@
 # WEN Audio Bus — Architecture Baseline（架构基线）
 
-> **Status: ESTABLISHED（M1 建立；M2 增补只读发现层；M3 增补控制层；M4 增补常驻外壳与 Mixer UI 层；M5 增补设置与自启层；M6.5 同步 V1 范围）**
-> 基线日期：M1（2026-10-08），最近修订：**M6.5（2026-10-12）**
+> **Status: ESTABLISHED（M1 建立；M2 增补只读发现层；M3 增补控制层；M4 增补常驻外壳与 Mixer UI 层；M5 增补设置与自启层；M6.5 同步 V1 范围；M7 增补端点主音量层）**
+> 基线日期：M1（2026-10-08），最近修订：**M7（2026-10-12）**
 > 适用范围：V1（Control Plane）
 > V1 范围以 `Product Constitution.md` §4.1 / §4.1.1 为准（M6.5 裁决后：**不含**输出设备选择、Meter、完整设备热插拔）。
+> ⚠️ **M7 的运行期验收尚未执行（环境阻塞，见 `docs\stage-reports\M7_Master_Volume.md` §10）。**
 
 ---
 
@@ -47,21 +48,23 @@ Core               ← V1 目前仅含 ProductInfo（产品标识）
 - View 不得直接引用 Service / Core 之外的音频能力。
 - **任何 Windows 音频 API 调用只允许出现在 Service / Core 层，且必须由 ViewModel 通过接口调用。**
 
-### 2.2 当前实际存在的类型（M4）
+### 2.2 当前实际存在的类型（M7）
 
 | 层 | 文件 | 类型 | 职责 |
 |---|---|---|---|
 | Core | `Core\ProductInfo.cs` | `ProductInfo` | 产品名称 / 版本 / 阶段（唯一事实来源） |
-| Core / Audio | `Core\Audio\CoreAudioInterop.cs` | COM 接口声明 | **唯一**的 Windows Core Audio 互操作层（发现 + `ISimpleAudioVolume`） |
+| Core / Audio | `Core\Audio\CoreAudioInterop.cs` | COM 接口声明 | **唯一**的 Windows Core Audio 互操作层（发现 + `ISimpleAudioVolume` + **M7 `IAudioEndpointVolume` / `IAudioEndpointVolumeCallback`**） |
 | Core / Audio | `Core\Audio\AudioSessionSnapshot.cs` | `AudioSessionSnapshot` / `ProcessFacts` | Session **观察**快照（不可变）+ 进程事实解析 |
-| Core / Audio | `Core\Audio\AudioSessionDiscovery.cs` | `AudioSessionDiscovery` | Session 发现 + 事件订阅 + 低频兜底 + **控制入口**（写入委托给 `SessionVolumeControl`）；M4 增加 `ReconcilePassed`（每轮兜底后必发，供时间型判定复用该 tick） |
-| Core / Audio | `Core\Audio\SessionVolumeControl.cs` | `SessionVolumeControl` | **唯一的写入点**：`ISimpleAudioVolume` 读写音量 / 静音，携带 WEN 自有 EventContext |
+| Core / Audio | `Core\Audio\AudioSessionDiscovery.cs` | `AudioSessionDiscovery` | Session 发现 + 事件订阅 + 低频兜底 + **控制入口**（写入委托给 `SessionVolumeControl`）；M4 增加 `ReconcilePassed`（每轮兜底后必发，供时间型判定复用该 tick）；**M7 仅新增 `Enumerator` 只读属性（供端点控制器借用），既有逻辑零改动** |
+| Core / Audio | `Core\Audio\SessionVolumeControl.cs` | `SessionVolumeControl` | **Session 音量的唯一写入点**：`ISimpleAudioVolume` 读写音量 / 静音，携带 WEN 自有 EventContext |
+| Core / Audio | `Core\Audio\EndpointVolumeControl.cs` | `EndpointVolumeControl` | **M7**：**端点（系统主音量）音量的唯一写入点**：`IAudioEndpointVolume` 读写 + 回调订阅 + `Release` |
+| Core / Audio | `Core\Audio\MasterVolumeController.cs` | `MasterVolumeController` | **M7**：跟随**当前默认输出端点**（`eRender` / `eConsole`），经 `IMMDevice::Activate` 取得端点音量，注册变更回调并 marshal 回 UI 线程，双向同步，设备不可用时安全降级 |
 | Core / Apps | `Core\Apps\AudioAppModel.cs` | `AppState` / `VolumeControlAvailability` / `AudioAppSnapshot` / `AudioAppRegistry` | App Identity、生命周期、Active First、**§3 单 Session 控制规则**、**M4 Mixer Display Eligibility** |
 | Platform | `Platform\TrayIcon.cs` | `TrayIcon` | 通知区域图标（裸 `Shell_NotifyIcon` + 隐藏消息窗口） |
 | Platform | `Platform\WindowPlacement.cs` | `WindowPlacement` | 面板按物理像素定位并夹取在 Working Area 内 |
 | Platform | `Platform\AppIconProvider.cs` | `AppIconProvider` | App 图标解析 + **仅内存**缓存 |
 | Platform | `Platform\SingleInstance.cs` | `SingleInstance` | 单实例（Mutex + 激活事件） |
-| Controls | `Controls\ClickSlider.cs` | `ClickSlider` | 垂直音量滑块：点击定位 / 按住拖动 / 滚轮无效 |
+| Controls | `Controls\ClickSlider.cs` | `ClickSlider` | 音量滑块：点击定位 / 按住拖动 / 滚轮无效；**M7 增加水平形态**（主音量），垂直路径逻辑不变 |
 | ViewModel | `ViewModels\AudioAppViewModel.cs` | `AudioAppViewModel` | 单行（单通道）呈现投影（**可变 + 原地更新**，音量/静音写入向上委托，持有用户拖动锁） |
 | ViewModel | `ViewModels\MixerViewModel.cs` | `MixerViewModel` | **Compact 与 Full 共用的唯一视图模型**：按 Key 原地更新行、`CompactChannelLimit = 6` |
 | View | `Views\CompactWindow.xaml(.cs)` | `CompactWindow` | 小型常驻 Mixer 面板（固定 520×300，`ResizeMode=NoResize`）；关闭 = 隐藏 |
@@ -72,6 +75,8 @@ Core               ← V1 目前仅含 ProductInfo（产品标识）
 | Core / Settings | `Core\Settings\SettingsStore.cs` | `SettingsStore` | **M5**：读取 / 原子写 / 合并写 / 备份 / 诊断计数（唯一设置 IO 点） |
 | Core / Settings | `Core\Settings\SnapshotRestore.cs` | `SnapshotRestore` | **M5**：会话出现时的音量 / 静音一次性恢复协调 |
 | Platform | `Platform\StartupRegistration.cs` | `StartupRegistration` | **M5**：用户 Startup 快捷方式（手写 `IShellLinkW` + `IPersistFile`）的建立 / 检测 / 移除 |
+| ViewModel | `ViewModels\MasterVolumeViewModel.cs` | `MasterVolumeViewModel` | **M7**：主音量行（端点音量 / 静音双向绑定 + 拖动守卫），**与 App 通道行是不同的类型** |
+| ViewModel | `ViewModels\IMixerDragSink.cs` | `IMixerDragSink` | **M7**：滑块拖动守卫接口；`AudioAppViewModel` 与 `MasterVolumeViewModel` 共同实现，`ClickSlider` 按接口查找 |
 
 > 说明：M2/M3 的 Service 职责由 `Core\Audio\AudioSessionDiscovery` 承担，因此**没有**单独建立
 > `Services\` 目录 —— 依「能简单解决就不要复杂解决」原则，不为目录形式而建层。
@@ -146,7 +151,7 @@ TrayIcon ──Exit──►   │  MixerViewModel（唯一实例）   │──
 | Mixer Display Eligibility | **Implemented（M4）** | 见 §2.5；不用 Meter / Loopback / Capture |
 | **音量持久化 / Snapshot** | **Implemented（M5）** | `E:\WEN Audio Bus Data\settings.json`；原子写 + 合并写 + 备份；App 缺席不删设置 |
 | **开机自启 / 安静启动** | **Implemented（M5）** | 用户 Startup 快捷方式；登录后只驻留托盘、不弹窗 |
-| **Master（端点）音量** | **Planned（M7）** | 计划用官方公开接口 `IAudioEndpointVolume`；见宪法 §4.3 |
+| **Master（端点）音量** | **Implemented（M7）** | 官方公开接口 `IAudioEndpointVolume`，经 `IMMDevice::Activate` 取得；作用于**当前默认输出设备**（`eConsole`）；双向同步用官方回调，**未新增计时器**；见宪法 §4.3。**⚠️ 运行期未验证** |
 | **设备安全行为（最小）** | **Planned（M9）** | 只做默认设备有效性检查与最小刷新；见宪法 §4.4 |
 | **WEN Audio Platform 接入边界** | **Planned（M10）** | 前置：正式接口规范 + 真实实现；见宪法 §9 |
 | 多 Session 聚合 / 呈现 | **Not Implemented — 需产品决策** | M3 §3 明确不在本阶段解决；`System Sounds` 在多设备机器上永远命中此限制 |

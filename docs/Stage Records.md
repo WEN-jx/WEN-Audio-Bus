@@ -284,7 +284,45 @@
 
 ---
 
-## 阶段路线图（M6.5 修订）
+## M7 — Master Volume（系统主音量 / 静音）
+
+| 项 | 内容 |
+|---|---|
+| 目标 | 实现**当前默认输出设备**的系统主音量与系统静音：读写、双向同步、设备不可用时安全降级、简单 UI 控件 |
+| 前置基线 | `7d0ab1e`（M6.5 报告提交，工作区干净） |
+| 产品提交 | **`9da0562`**，信息 `M7: add system master volume control`（13 文件 +1162/−35：9 修改 + 4 新增） |
+| 报告 | `docs\stage-reports\M7_Master_Volume.md`（13 节，**仓库内**） |
+| 验收 | **BUILD PASS（0 警告 0 错误）**；**全部运行期 / 功能项 = NOT VERIFIED**（环境阻塞，见下） |
+
+### 产出
+
+- **`IAudioEndpointVolume` + `IAudioEndpointVolumeCallback`**（均为**官方公开**接口）加入唯一的 COM 互操作层，18 槽位完整声明。
+- **`EndpointVolumeControl`**：端点音量**唯一写入点**，镜像 M3 `SessionVolumeControl` 的设计（`TryRead` / `TrySetVolume` / `TrySetMute` / `Release` / `Clamp01`），复用同一 `WenEventContext`。
+- **`MasterVolumeController`**：跟随当前默认端点（`GetDefaultAudioEndpoint(eRender, eConsole)`），经 `IMMDevice::Activate` 取得端点音量，注册官方变更回调，事件 marshal 回 UI 线程，设备不可用时安全降级。**借用** discovery 的 enumerator，不新建第二个。
+- **`MasterVolumeViewModel` + `IMixerDragSink`**：主音量行与 App 通道行**是不同类型**；`ClickSlider` 改为按接口查找拖动守卫并支持水平形态。
+- **UI**：完整 Mixer 增加**独立的「系统主音量」分区**，与 App 通道视觉分离。
+- 版本 `0.5.0 → 0.6.0`。
+- 明确**不**做：App 输出设备切换、Meter、Loopback、DSP、完整设备热插拔、切换默认设备、主音量持久化、**新增计时器**。
+
+### 关键决策
+
+1. **端点与 Session 彻底分离**：两套接口、两个写入类型、两个 UI 位置，互不代写（宪法 §4.3）。
+2. **双向同步用官方回调，不新增计时器、不做轮询**（施工单禁止「不必要的后台轮询」）。
+3. **角色取 `eConsole`** —— 任务栏滑块与音量键作用的正是该角色。
+4. **读不到 ≠ 0**：端点读取失败返回「读失败」而非 0，避免把「读不到」变成整机静音。
+5. **主音量 UI 放在完整 Mixer，紧凑面板本阶段不加** —— 紧凑面板是 M4/M5 已验证的固定尺寸布局，避免破坏；**作为 M11 的产品决策点上报**。
+
+### ⚠️ 运行期验收未执行（环境阻塞）
+
+- 本机存在登录自启拉起的 **dev 构建 WEN 实例（pid 21860，0.5.0）**，持有 `bin\Release\...\WENAudioBus.exe` 写锁与单实例互斥体。
+- 因此**标准构建无法写盘**（MSB3027/MSB3021；C# 编译本身 0 错误），且任何新构建启动即退出。
+- **用户裁决：保持不动，只做静态验收。** 故本阶段未结束该进程、未改 `Startup\WEN Audio Bus.lnk`。
+- 构建改到项目外 `m7build\` 完成（0 警告 0 错误）。
+- **影响**：M8 不受影响；M9 / M11 运行期验收受阻；**M12 / M13 / M14 根本性受阻，V1 在解决前无法封版**。
+
+---
+
+## 阶段路线图（M7 修订）
 
 | 阶段 | 名称 | 状态 |
 |---|---|---|
@@ -296,7 +334,7 @@
 | M5 | Snapshot + Startup + Panel Interaction | **DONE** |
 | M6 | V1 Architecture & Platform Compatibility Audit | **DONE** |
 | M6.5 | 文档与范围基线同步 | **DONE** |
-| M7 | Master Volume（系统主音量 / 静音） | 计划中 |
+| M7 | Master Volume（系统主音量 / 静音） | **DONE**（BUILD PASS；**运行期 NOT VERIFIED**） |
 | M8 | V1 范围收口（正式排除 App Output Device） | 计划中 |
 | M9 | 设备相关安全行为（最小必要，非完整生命周期） | 计划中 |
 | M10 | WEN Audio Platform 集成（前置：正式接口规范 + 真实实现） | 计划中 |
