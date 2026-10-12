@@ -406,7 +406,65 @@
 
 ---
 
-## 阶段路线图（M9 修订）
+## M10 — WEN Audio Platform 集成（前置核查）
+
+| 项 | 内容 |
+|---|---|
+| 目标 | 核查 Platform 是否已具备开展真实集成的**正式接口规范 / SDK / 可运行服务 / 真实通信条件** |
+| 依据 | 宪法 §9.1–§9.5；用户 2026-10-12 约束**第三条**（不得发明协议、不得改 Platform、缺接口或环境则标 BLOCKED、不得以 Mock/内部 Adapter 冒充集成） |
+| 前置基线 | `cb5b008`（M9 收尾，工作区干净） |
+| 代码提交 | **无**（本阶段不产生 Audio Bus 代码改动） |
+| 文档提交 | 见本节末行（提交后回填） |
+| 报告 | `docs\stage-reports\M10_Platform_Integration_Review.md`（13 节，**仓库内**） |
+| 结论 | **BLOCKED** —— `Integration Point Not Defined` + `Runtime Environment Unavailable` |
+
+### 核查结果（四项）
+
+| # | 核查项 | 结果 | 证据 |
+|---|---|---|---|
+| Q1 | 正式接口规范 | ✅ **已具备** | `docs/Spec/` 7 份（api-reference / data-model / event-protocol / task-protocol / error-codes / state-machines / schema）+ `docs/ADR/` 10 份 + `handoff/` 3 份 |
+| Q2 | SDK 与可运行服务 | ✅ **已具备** | `src/WEN.Audio.SDK/`（`PlatformClient`/`PipeTransport`）；`WEN.Audio.Platform.Host.exe`（已构建）；8 源码工程 + 9 测试工程 + 5 工具 |
+| Q3 | 真实通信条件 | ❌ **本机不可用** | 见下 |
+| Q4 | Audio Bus 集成点 | ❌ **不存在** | 见下 |
+
+### Q3 实测（三条独立证据）
+
+1. 新 Host 启动即退出：`[Host] Another instance is already running. Exiting.`
+2. 官方参考客户端 `tools\ThirdPartyClient --search=door` → `System.IO.IOException: Pipe is broken.`（栈顶为官方 `WEN.Audio.SDK.PipeTransport.SendAsync`）
+3. 自建单行 JSON-RPC 客户端：管道**可连接**（对照实验证明探测有效），但 25 秒**零响应**
+
+**根因（内核级确认）**：`GetNamedPipeServerProcessId` → 管道服务端为 `WEN-Audio-Platform\tests\Integration\bin\Debug\net10.0-windows\testhost.exe`；`CreateMutexW("Local\WEN.Audio.Platform.Host")` → `ERROR_ALREADY_EXISTS`。即 **Platform 自身遗留的挂起集成测试进程占用了单实例互斥体与管道**（该目录下存在 `testhost_*.dmp` 挂起转储）。核查期间其 PID 变化（7616 → 27436），说明相关测试活动仍在反复启动 Host。
+
+**未采取任何处置**：该进程非本项目产物，用户约束第一条只保护 PID 21860，**未授权结束其他进程** → 如实报告，不擅自处理。
+
+### Q4 判定（决定性）
+
+| 契约维度 | 数量 | 是否含 Audio Bus |
+|---|---|---|
+| `ApplicationKind` | 7 | ❌（SoundCleaner/SoundLibrary/Daw/Plugin/VideoEditor/ThirdParty/Tool） |
+| `Capability` | 15 | ❌（全部面向文件资产） |
+| 协议方法 | 26 | ❌（连接 5 / 资产 10 / 事件 2 / 任务 8 / 操作 1） |
+| `EventType` | 19 | ❌（全部面向资产/目录/库/操作/任务） |
+
+全仓检索 `AudioBus` / `Audio Bus` / `WENAudioBus` / `Mixer` / `音量` = **0 命中**；`Volume` 的命中语义为**存储卷**（`LocationState.OfflineVolume`）。`README.md` 的首批与规划接入方清单中**无 WEN Audio Bus**。
+
+> **Platform 1.0 的契约域 = 音频资产（文件）；Audio Bus 的域 = 运行中的应用及其音量。二者正交（宪法 §9.2）。契约中 Audio Bus 不是当事人。**
+
+### 与 M6 结论的差异（必须讲清）
+
+M6 判定 `Platform Contract Not Available`（无接口级规范 / SDK / 可运行实现）。M10 实测：**这两个前置条件现已满足**，但集成仍无法开展 —— 原因从「Platform 没准备好」变为「**Platform 1.0 没有给 Audio Bus 留位置**」。**属产品方向问题，须用户裁定。**
+
+### 本阶段未做的事（约束合规）
+
+未发明任何协议 / 方法 / 字段 / 事件；未修改 Platform 项目（**零写入**）；未创建任何 `Core\Platform\` 适配层或 Mock 客户端；未结束任何进程（含 pid 21860 与占用 Platform 资源的 `testhost.exe`）。探针数据目录位于 `E:\Temp\`，退出前已删除。
+
+### 顺带发现（仅记录，不修改）
+
+`docs/Spec/api-reference.md` 任务域标题标「（7）」但表格实为 **8** 行；全文方法总数为 **26**，与同文件「25 API」及分节标题之和（25）不一致。`README.md` 亦同时出现「25 API」与「26 个协议方法」。
+
+---
+
+## 阶段路线图（M10 修订）
 
 | 阶段 | 名称 | 状态 |
 |---|---|---|
@@ -421,7 +479,7 @@
 | M7 | Master Volume（系统主音量 / 静音） | **DONE**（BUILD PASS；**运行期 NOT VERIFIED**） |
 | M8 | V1 范围收口（正式排除 App Output Device） | **DONE** |
 | M9 | 设备相关安全行为（最小必要，非完整生命周期） | **DONE**（BUILD PASS + STATIC REVIEW PASS；**运行期 NOT VERIFIED**） |
-| M10 | WEN Audio Platform 集成（前置：正式接口规范 + 真实实现） | 计划中 |
+| M10 | WEN Audio Platform 集成（前置核查） | **BLOCKED**（`Integration Point Not Defined` + `Runtime Environment Unavailable`） |
 | M11 | Snapshot / Startup / UI 整合 | 计划中 |
 | M12 | V1 全面回归测试 | 计划中 |
 | M13 | V1 发布准备 | 计划中 |
@@ -430,6 +488,8 @@
 ### V1 范围（按 M6.5 裁决确定）
 
 **在范围内**：App 发现 / 名称 / 图标、Per-App Volume、Per-App Mute、**Master Volume**、Tray、Compact / Full Panel、Snapshot、基本的设备安全行为、WEN Audio Platform 接入边界。
+
+> **Platform 接入边界项的状态（M10 核查后）**：边界**已定义**（宪法 §9 / 架构基线 §6），但 **Platform 1.0 契约中不存在 Audio Bus 的集成点**，故该项**当前无可实施内容**，标记 **BLOCKED**，**不产生 V1 功能**。宪法 §9.3 明确 Audio Bus 不得依赖 Platform 才能启动，因此**不构成 V1 封版的额外阻塞**。是否接入须由用户裁定（见 M10 报告 §13.1）。
 
 **明确不在 V1 范围**：输出设备选择 / App 级输出路由（V2+）、Meter（V2）、完整设备热插拔（V2+）、Channel Gain > 100%、多 Session 聚合、Data Plane 全部内容、虚拟声卡、驱动。
 

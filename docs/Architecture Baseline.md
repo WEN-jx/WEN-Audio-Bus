@@ -1,10 +1,11 @@
 # WEN Audio Bus — Architecture Baseline（架构基线）
 
-> **Status: ESTABLISHED（M1 建立；M2 增补只读发现层；M3 增补控制层；M4 增补常驻外壳与 Mixer UI 层；M5 增补设置与自启层；M6.5 同步 V1 范围；M7 增补端点主音量层；M8 范围收口；M9 增补设备安全行为）**
-> 基线日期：M1（2026-10-08），最近修订：**M9（2026-10-12）**
+> **Status: ESTABLISHED（M1 建立；M2 增补只读发现层；M3 增补控制层；M4 增补常驻外壳与 Mixer UI 层；M5 增补设置与自启层；M6.5 同步 V1 范围；M7 增补端点主音量层；M8 范围收口；M9 增补设备安全行为；M10 更新 Platform 边界状态）**
+> 基线日期：M1（2026-10-08），最近修订：**M10（2026-10-12）**
 > 适用范围：V1（Control Plane）
 > V1 范围以 `Product Constitution.md` §4.1 / §4.1.1 为准（M6.5 裁决后：**不含**输出设备选择、Meter、完整设备热插拔）。
-> ⚠️ **M7 与 M9 的运行期验收尚未执行（环境阻塞，见 `docs\stage-reports\M7_Master_Volume.md` §10 与 `docs\stage-reports\M9_Device_Safety.md` §9）。**
+> ⚠️ **M7 与 M9 的运行期验收尚未执行（环境阻塞，见 `docs\stage-reports\M7_Master_Volume.md` §10 与 `docs\stage-reports\M9_Device_Safety.md` §10）。**
+> ⚠️ **Platform 集成 = BLOCKED（`Integration Point Not Defined`），见 §6.3 与 `docs\stage-reports\M10_Platform_Integration_Review.md`。**
 
 ---
 
@@ -204,6 +205,21 @@ Core\Platform\       ← 仅被组合根（App）与诊断行引用；不得被 
 5. 不得修改 WEN Audio Platform 或其他 WEN 产品。
 6. **集成前提**：正式接口级规范 + 真实可运行实现，**两者缺一不可**；仅概念级契约不足以开展真实集成。
 
-### 6.3 当前状态（M6 审计结论）
+### 6.3 当前状态（M10 核查结论，取代 M6 结论）
 
-`Platform Contract Not Available` —— 仅有决策级 1.0 契约（Asset ID=UUIDv7、Content ID=`sha256:`、Named Pipe + JSON-RPC 2.0、SQLite WAL Event Sourcing、Task State Machine、三独立版本号），**无接口级规范 / SDK / 可运行实现**。因此 M10 的真实集成项在具备前置条件前标记 **BLOCKED**。
+**M6 结论（已失效）**：`Platform Contract Not Available` —— 仅有决策级 1.0 契约，无接口级规范 / SDK / 可运行实现。
+
+**M10 实测结论（当前有效）**：
+
+| 维度 | M6 | M10 实测 |
+|---|---|---|
+| 正式接口规范 | ❌ 无 | ✅ **有**：`docs/Spec/` 7 份 + `docs/ADR/` 10 份 + `handoff/` 3 份 |
+| SDK / 可运行实现 | ❌ 无 | ✅ **有**：`src/WEN.Audio.SDK/` + `WEN.Audio.Platform.Host.exe`（已构建）+ 9 个测试工程 |
+| 通信条件 | 无法判断 | ❌ **本机不可用**：管道 `\\.\pipe\WEN.Audio.Platform.v1` 与单实例互斥体 `Local\WEN.Audio.Platform.Host` 被 Platform 自身遗留的挂起测试进程（`tests\Integration` 的 `testhost.exe`）占用；新 Host 实测 `Another instance is already running`；官方 SDK 客户端实测 `Pipe is broken` |
+| **Audio Bus 集成点** | 未评估 | ❌ **不存在**：`ApplicationKind`（7）/ `Capability`（15）/ 协议方法（26）/ `EventType`（19）**均无** Audio Bus 位置；全仓 `AudioBus` / `Mixer` / `音量` **零命中** |
+
+**判定 = `Integration Point Not Defined` + `Runtime Environment Unavailable`（BLOCKED）。**
+
+> 关键：M6 判定的两个前置条件（正式规范、真实实现）**现已满足**，但集成仍无法开展 —— 原因从「Platform 没准备好」变为「**Platform 1.0 契约中 Audio Bus 不是当事人**」。这是**产品方向问题**，须由用户裁定，**不得自行发明接口、不得 App→Asset 映射、不得以 Mock 或内部 Adapter 冒充集成**。
+>
+> 详见 `docs/stage-reports/M10_Platform_Integration_Review.md`。**V1 不因此阻塞**：宪法 §9.3 明确 Audio Bus 不得依赖 Platform 才能启动。
