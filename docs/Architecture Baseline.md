@@ -1,8 +1,9 @@
 # WEN Audio Bus — Architecture Baseline（架构基线）
 
-> **Status: ESTABLISHED（M1 建立；M2 增补只读发现层；M3 增补控制层；M4 增补常驻外壳与 Mixer UI 层）**
-> 基线日期：M1（2026-10-08），最近修订：M4
+> **Status: ESTABLISHED（M1 建立；M2 增补只读发现层；M3 增补控制层；M4 增补常驻外壳与 Mixer UI 层；M5 增补设置与自启层；M6.5 同步 V1 范围）**
+> 基线日期：M1（2026-10-08），最近修订：**M6.5（2026-10-12）**
 > 适用范围：V1（Control Plane）
+> V1 范围以 `Product Constitution.md` §4.1 / §4.1.1 为准（M6.5 裁决后：**不含**输出设备选择、Meter、完整设备热插拔）。
 
 ---
 
@@ -66,7 +67,11 @@ Core               ← V1 目前仅含 ProductInfo（产品标识）
 | View | `Views\CompactWindow.xaml(.cs)` | `CompactWindow` | 小型常驻 Mixer 面板（固定 520×300，`ResizeMode=NoResize`）；关闭 = 隐藏 |
 | View | `Views\MixerWindow.xaml(.cs)` | `MixerWindow` | 完整 Mixer（900×640，可缩放）；关闭 = 隐藏 |
 | Theme | `Themes\MixerTheme.xaml` | 资源字典 | 两窗口共用的通道模板与滑块样式（`MixerChannelTemplate`） |
-| App | `App.xaml(.cs)` | `App` | 组合根：单实例、常驻生命周期、Tray 菜单、两个窗口共用同一个 ViewModel |
+| App | `App.xaml(.cs)` | `App` | 组合根：单实例、常驻生命周期、Tray 菜单、两个窗口共用同一个 ViewModel；M5 增加启动顺序（设置 → 自启 → 模型）与失焦隐藏 |
+| Core / Settings | `Core\Settings\WenSettings.cs` | `WenSettings` / `AppSetting` / `WindowGeometry` | **M5**：纯数据对象（快照结构 + 清洗 + 钳制） |
+| Core / Settings | `Core\Settings\SettingsStore.cs` | `SettingsStore` | **M5**：读取 / 原子写 / 合并写 / 备份 / 诊断计数（唯一设置 IO 点） |
+| Core / Settings | `Core\Settings\SnapshotRestore.cs` | `SnapshotRestore` | **M5**：会话出现时的音量 / 静音一次性恢复协调 |
+| Platform | `Platform\StartupRegistration.cs` | `StartupRegistration` | **M5**：用户 Startup 快捷方式（手写 `IShellLinkW` + `IPersistFile`）的建立 / 检测 / 移除 |
 
 > 说明：M2/M3 的 Service 职责由 `Core\Audio\AudioSessionDiscovery` 承担，因此**没有**单独建立
 > `Services\` 目录 —— 依「能简单解决就不要复杂解决」原则，不为目录形式而建层。
@@ -139,13 +144,16 @@ TrayIcon ──Exit──►   │  MixerViewModel（唯一实例）   │──
 | Per-App Volume / Mute | **Implemented（M3）** | 单 Session 情形；多 Session 不聚合（见下） |
 | Tray 常驻 / Compact / Full Mixer | **Implemented（M4）** | 裸 `Shell_NotifyIcon`；两窗口共用同一 ViewModel |
 | Mixer Display Eligibility | **Implemented（M4）** | 见 §2.5；不用 Meter / Loopback / Capture |
+| **音量持久化 / Snapshot** | **Implemented（M5）** | `E:\WEN Audio Bus Data\settings.json`；原子写 + 合并写 + 备份；App 缺席不删设置 |
+| **开机自启 / 安静启动** | **Implemented（M5）** | 用户 Startup 快捷方式；登录后只驻留托盘、不弹窗 |
+| **Master（端点）音量** | **Planned（M7）** | 计划用官方公开接口 `IAudioEndpointVolume`；见宪法 §4.3 |
+| **设备安全行为（最小）** | **Planned（M9）** | 只做默认设备有效性检查与最小刷新；见宪法 §4.4 |
+| **WEN Audio Platform 接入边界** | **Planned（M10）** | 前置：正式接口规范 + 真实实现；见宪法 §9 |
 | 多 Session 聚合 / 呈现 | **Not Implemented — 需产品决策** | M3 §3 明确不在本阶段解决；`System Sounds` 在多设备机器上永远命中此限制 |
-| Channel Gain 0–200% | **Not Implemented（M4 明确禁止模拟）** | 属未来 Data Plane；M4 只提供 0–100% |
-| 音量持久化 / Snapshot / Profile | **Not Implemented** | M4 §16；无 SQLite、无配置文件 |
-| Master（端点）音量 | **Not Implemented（明确禁止）** | M3 §17 |
-| 输出设备选择 | **Not Implemented** | M3 §18 |
-| Meter | **Not Implemented（明确禁止）** | M3 §19 |
-| App 级输出设备切换 | **Future / 待可行性验证** | 依赖未公开接口 `IPolicyConfig` / `IAudioPolicyConfigFactory`，是 V1 唯一技术不确定点 |
+| Channel Gain 0–200% | **Not Implemented（明确禁止模拟）** | 属未来 Data Plane；V1 只提供 0–100% |
+| **输出设备选择 / App 级输出路由** | **不属于 V1（用户裁决 C-4 = exclude）** | Windows 无公开受支持 API；不得使用 `IPolicyConfig` / `IAudioPolicyConfigFactory`；见宪法 §4.1.1 |
+| **Meter（电平显示）** | **不属于 V1（用户裁决 C-1 = later，归 V2）** | 需 Meter / Data Plane 能力；见宪法 §4.1.1 |
+| **完整设备热插拔（Device Hotplug）** | **不属于 V1（用户裁决 C-2 = defer）** | V1 只做宪法 §4.4 的最小安全行为 |
 | 虚拟音频驱动 | **Not Implemented（且非默认架构）** | 见产品宪法第 5 条 |
 
 ## 5. 架构红线
@@ -160,3 +168,35 @@ TrayIcon ──Exit──►   │  MixerViewModel（唯一实例）   │──
 - **不得为 Compact 与 Full 各建一套 Discovery / Model / Controller（M4 建立）。**
 - **不得为「谁在发声」引入 Meter / Loopback / Capture / 高频轮询（M4 建立）。**
 - **不得新增第二个计时器来做时间型判定**：复用既有 10s 兜底 tick（M4 建立）。
+- **不得混用端点音量与 Session 音量**（M6.5 建立）：Master Volume 走 `IAudioEndpointVolume`，App Volume 走 `ISimpleAudioVolume`，两个写入点各自独立、互不代写。
+- **不得依赖未公开音频接口**（M6.5 建立）：禁止 `IPolicyConfig` / `IAudioPolicyConfigFactory` 及任何未公开路由接口。
+- **不得引入 Meter / 电平采集**（M6.5 建立）：属 V2。
+- **不得为 Platform 引入复杂抽象**（M6.5 建立）：无 DI / EventBus / MessageBus / Plugin Framework；Platform 代码**不进 `Core\Audio`**。
+
+## 6. WEN Audio Platform 接入边界（M6.5 建立）
+
+> 详见 `Product Constitution.md` §9。架构层面的约束如下。
+
+### 6.1 位置与依赖方向
+
+```
+UI → ViewModel → Core\Audio（现有，完全不动）
+                     ▲
+Core\Platform\       ← 仅被组合根（App）与诊断行引用；不得被 Core\Audio 引用
+```
+
+- Platform 相关代码**必须与 `Core\Audio` 解耦**，不得污染音频控制面。
+- Platform **不存在时**：使用空实现（零开销），**不创建任何后台活动**。
+
+### 6.2 硬约束
+
+1. **Audio Bus 不得依赖 Platform 才能启动。**
+2. **不得将 App Identity 映射为 Asset ID**（两个正交体系）。
+3. 不得把 PID / Audio Session ID 作为长期身份（M2 已满足）。
+4. Platform 缺失 / 版本不兼容 / 超时 / 数据格式异常 → **安全降级**，绝不崩溃、绝不阻塞启动。
+5. 不得修改 WEN Audio Platform 或其他 WEN 产品。
+6. **集成前提**：正式接口级规范 + 真实可运行实现，**两者缺一不可**；仅概念级契约不足以开展真实集成。
+
+### 6.3 当前状态（M6 审计结论）
+
+`Platform Contract Not Available` —— 仅有决策级 1.0 契约（Asset ID=UUIDv7、Content ID=`sha256:`、Named Pipe + JSON-RPC 2.0、SQLite WAL Event Sourcing、Task State Machine、三独立版本号），**无接口级规范 / SDK / 可运行实现**。因此 M10 的真实集成项在具备前置条件前标记 **BLOCKED**。

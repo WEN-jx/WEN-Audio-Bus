@@ -1,7 +1,8 @@
 # WEN Audio Bus — Stage Records（阶段记录）
 
 > 本文件记录各阶段的**目标、产出、结论与基线提交**。
-> 每个阶段正式报告（27 / 28 / 32 节）保存在**项目目录之外**的审计工作区，不污染项目仓库。
+> **报告存放约定（M6.5 修订）**：M0–M4 的正式报告（27 / 28 / 32 节）保存在**项目目录之外**的审计工作区；
+> **自 M5 起，阶段报告改为放在仓库内 `docs\stage-reports\`**（M5_Final_Report.md、M6_Architecture_Audit.md、…）。
 
 ---
 
@@ -224,7 +225,63 @@
 
 ---
 
-## 阶段路线图（当前）
+## M5 — Snapshot + Startup + Panel Interaction
+
+| 项 | 内容 |
+|---|---|
+| 目标 | 让 WEN「设好，就不用管了」：配置快照 + 自动恢复 + 开机自启 + 安静常驻 + 紧凑面板交互 |
+| 产品提交 | **`8051256337c91302f94e89bf5698d9d9c2f5c4b0`**，信息 `M5: implement snapshot and startup workflow`（13 文件 +1585/−28） |
+| 文档提交 | **`388791b8752573e008fb3935849849e3b2af422b`**，信息 `docs: add M5 final stage report`（1 文件 +876） |
+| 报告 | `docs\stage-reports\M5_Final_Report.md`（16 节 + 附，876 行，**仓库内**） |
+| 验收 | **160 PASS / 0 FAIL**（launch 12 / interact 18 / restore 21 / fallback 46 / multi 10 / geometry 6 / startup 17 / cycles 9 / growth 6 / soak 30 分钟 15） |
+
+### 产出
+
+- **JSON Snapshot**：`E:\WEN Audio Bus Data\settings.json`（+ 一份备份），UTF-8 无 BOM，原子写（临时文件 → `File.Replace`），合并写（1.5 s 一次性定时器），关闭时同步有界 flush，更新版本文件**永不覆盖**。
+- **恢复**：以 **session instance id** 为键的一次性恢复；App 缺席**不删设置**；多 Session 安全跳过。
+- **开机自启**：用户 Startup 文件夹 + `IShellLinkW` 手写 COM；无管理员权限、无注册表、无服务；失败如实上报。
+- **安静启动**：登录自启后只驻留托盘，**不弹出任何窗口**。
+- **面板交互**：失焦隐藏（120 ms 一次性定时器，无全局鼠标轮询）、点托盘切换、两个进入完整 Mixer 的入口、关闭只隐藏。
+- 明确**不**做：Master Volume、输出设备切换、Meter、多 Session 聚合、Gain、任何 Data Plane。
+
+### 已知未验证（M5 报告 §16.1）
+
+多显示器混合 DPI；真实 Windows 登录周期（仅一次观察性证据）；真实可闻音频输出；热插拔；>30 分钟稳定性；跨 Windows 版本兼容性。
+
+---
+
+## M6 — V1 Architecture & Platform Compatibility Audit
+
+| 项 | 内容 |
+|---|---|
+| 目标 | 在不改代码的前提下审计 M0–M5 架构，确认 V1 最终架构方向，完成 Platform 兼容性设计 |
+| 性质 | **只读审计 + 兼容性设计，未修改任何代码** |
+| 报告 | `docs\stage-reports\M6_Architecture_Audit.md`（15 节 + 附 A/B，603 行，**仓库内**） |
+| 基线 | `388791b`（审计前后 Git 工作区均为空） |
+
+### 关键结论
+
+1. **现有架构健康**：单一 COM 互操作层 + 单一写入点；COM 生命周期规范；全库 0 个 `TODO`/`FIXME`/未实现异常。
+2. **M7 Master Volume 可行**：`IAudioEndpointVolume` 为官方公开接口，经 `IMMDevice::Activate` 获取（该方法已在互操作层声明）。
+3. **App Output Device 最高风险**：Windows **无公开 API**，只能依赖未公开 `IPolicyConfig` / `IAudioPolicyConfigFactory`。
+4. **Device Lifecycle**：`IMMNotificationClient` 为官方公开接口；最小必要 = `OnDefaultDeviceChanged` + `OnDeviceStateChanged`。
+5. **Platform 判定 `Platform Contract Not Available`**：仅有决策级 1.0 契约，无接口级规范 / SDK / 可运行实现。
+6. **发现 4 项宪法 vs 总施工单冲突（C-1～C-4）**，已提交用户裁决（裁决结果见 M6.5）。
+
+---
+
+## M6.5 — 文档与范围基线同步
+
+| 项 | 内容 |
+|---|---|
+| 目标 | 把 M6 审计结论与用户四项裁决写入文档，消除历史文件冲突 |
+| 用户裁决 | **C-1 Meter → `later`（不进入 V1）**；**C-4 App Output Device → `exclude`（不进入 V1）**；**C-2 完整 Device Lifecycle → `defer`**；**C-3 WEN Audio Platform → `integrate`（纳入 V1，但须有正式接口规范与真实实现）** |
+| 产出 | 更新 `Product Constitution.md`（新增 §2.1 产品原则、§4.1.1 V1 排除项、§4.3 端点/Session 音量区分、§4.4 设备安全行为、§9 Platform 原则）、`Architecture Baseline.md`、`Proposals.md`、`README.md`、本文件 |
+| 提交 | 见下「路线图」；提交信息 `M6.5: synchronize V1 scope and architecture baseline` |
+
+---
+
+## 阶段路线图（M6.5 修订）
 
 | 阶段 | 名称 | 状态 |
 |---|---|---|
@@ -233,9 +290,25 @@
 | M2 | App Discovery（只读音频会话发现） | **DONE** |
 | M3 | App Volume & Mute（按 App 音量 / 静音） | **DONE** |
 | M4 | Tray + Compact / Full Vertical Mixer | **DONE** |
-| M5 | Output Routing（先做可行性验证） | NOT STARTED |
-| M6 | Snapshot / Hotplug / 低功耗 | NOT STARTED |
+| M5 | Snapshot + Startup + Panel Interaction | **DONE** |
+| M6 | V1 Architecture & Platform Compatibility Audit | **DONE** |
+| M6.5 | 文档与范围基线同步 | **DONE** |
+| M7 | Master Volume（系统主音量 / 静音） | 计划中 |
+| M8 | V1 范围收口（正式排除 App Output Device） | 计划中 |
+| M9 | 设备相关安全行为（最小必要，非完整生命周期） | 计划中 |
+| M10 | WEN Audio Platform 集成（前置：正式接口规范 + 真实实现） | 计划中 |
+| M11 | Snapshot / Startup / UI 整合 | 计划中 |
+| M12 | V1 全面回归测试 | 计划中 |
+| M13 | V1 发布准备 | 计划中 |
+| M14 | V1 最终验收与封版 | 计划中 |
 
-> **路线图变更说明**：Stage 0 当时建议的顺序为 `M3 Tray+Panel → M4 Per-App Volume/Mute`。
-> 实际施工按上层下发的 M3 施工单调整为 **M3 = App Volume & Mute**，Tray + Panel 顺延为 M4。
-> 变更原因：先让 WEN 具备「真正有用的控制能力」，再补外壳形态。
+### V1 范围（按 M6.5 裁决确定）
+
+**在范围内**：App 发现 / 名称 / 图标、Per-App Volume、Per-App Mute、**Master Volume**、Tray、Compact / Full Panel、Snapshot、基本的设备安全行为、WEN Audio Platform 接入边界。
+
+**明确不在 V1 范围**：输出设备选择 / App 级输出路由（V2+）、Meter（V2）、完整设备热插拔（V2+）、Channel Gain > 100%、多 Session 聚合、Data Plane 全部内容、虚拟声卡、驱动。
+
+> **路线图变更说明（历史）**：Stage 0 当时建议 `M3 Tray+Panel → M4 Per-App Volume/Mute`；
+> 实际按施工单调整为 **M3 = App Volume & Mute**、Tray+Panel 顺延 M4。
+> 早期文件曾把 **M5 记为 Output Routing、M6 记为 Snapshot/Hotplug**；实际施工为
+> **M5 = Snapshot + Startup**、**M6 = Architecture Audit**，本表已按实际修订。
