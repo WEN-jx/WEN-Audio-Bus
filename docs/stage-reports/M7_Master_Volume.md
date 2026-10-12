@@ -3,7 +3,7 @@
 > **Stage:** M7 — Master Volume（系统主音量 / 系统静音）
 > **授权依据:** 《WEN Audio Bus — V1 连续完成施工总指令（M6.5 → M14）》§四 M7 阶段目标
 > **前置基线:** `7d0ab1e`（M6.5 报告提交，分支 `main`）
-> **产出提交:** 见 §11
+> **产出提交:** `9da0562`（产品） / `420cf2f`（报告）
 > **日期:** 2026-10-12
 > **性质:** **实现阶段。新增 4 个文件、修改 9 个文件；未修改任何冻结资产，未修改其他 WEN 产品。**
 > **结论:** **BUILD PASS / 静态审计 PASS**；**全部运行期与功能验收项 = NOT VERIFIED**（环境阻塞，见 §10）。
@@ -279,8 +279,8 @@ M7 开工时已就此向用户提出选择。**用户裁决：保持不动，只
 | 项 | 值 |
 |---|---|
 | 分支 | `main` |
-| 产品提交 | **`<见提交后回填>`**，信息 `M7: add system master volume control`（9 修改 + 4 新增） |
-| 文档提交 | **`<见提交后回填>`**，信息 `docs: add M7 stage report`（报告 + `Stage Records.md` + `Architecture Baseline.md`） |
+| 产品提交 | **`9da0562`**，信息 `M7: add system master volume control`（13 文件 +1162/−35：9 修改 + 4 新增） |
+| 文档提交 | **`420cf2f`**，信息 `docs: add M7 stage report`（3 文件 +378/−10：报告 + `Stage Records.md` + `Architecture Baseline.md`） |
 | 提交后 `git status --short` / `git diff` / `git diff --cached` | **全部为空** |
 | 是否修改 M5 / M6.5 既有提交 | **否** |
 | 是否推送远端 | **否** |
