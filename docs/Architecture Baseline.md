@@ -1,7 +1,7 @@
 # WEN Audio Bus — Architecture Baseline（架构基线）
 
-> **Status: ESTABLISHED（M1 建立；M2 增补只读发现层；M3 增补控制层；M4 增补常驻外壳与 Mixer UI 层；M5 增补设置与自启层；M6.5 同步 V1 范围；M7 增补端点主音量层；M8 范围收口；M9 增补设备安全行为；M10 更新 Platform 边界状态）**
-> 基线日期：M1（2026-10-08），最近修订：**M10（2026-10-12）**
+> **Status: ESTABLISHED（M1 建立；M2 增补只读发现层；M3 增补控制层；M4 增补常驻外壳与 Mixer UI 层；M5 增补设置与自启层；M6.5 同步 V1 范围；M7 增补端点主音量层；M8 范围收口；M9 增补设备安全行为；M10 更新 Platform 边界状态；M11 审查 Snapshot 与主音量关系）**
+> 基线日期：M1（2026-10-08），最近修订：**M11（2026-10-12）**
 > 适用范围：V1（Control Plane）
 > V1 范围以 `Product Constitution.md` §4.1 / §4.1.1 为准（M6.5 裁决后：**不含**输出设备选择、Meter、完整设备热插拔）。
 > ⚠️ **M7 与 M9 的运行期验收尚未执行（环境阻塞，见 `docs\stage-reports\M7_Master_Volume.md` §10 与 `docs\stage-reports\M9_Device_Safety.md` §10）。**
@@ -152,7 +152,7 @@ TrayIcon ──Exit──►   │  MixerViewModel（唯一实例）   │──
 | Mixer Display Eligibility | **Implemented（M4）** | 见 §2.5；不用 Meter / Loopback / Capture |
 | **音量持久化 / Snapshot** | **Implemented（M5）** | `E:\WEN Audio Bus Data\settings.json`；原子写 + 合并写 + 备份；App 缺席不删设置 |
 | **开机自启 / 安静启动** | **Implemented（M5）** | 用户 Startup 快捷方式；登录后只驻留托盘、不弹窗 |
-| **Master（端点）音量** | **Implemented（M7）** | 官方公开接口 `IAudioEndpointVolume`，经 `IMMDevice::Activate` 取得；作用于**当前默认输出设备**（`eConsole`）；双向同步用官方回调，**未新增计时器**；见宪法 §4.3。**⚠️ 运行期未验证** |
+| **Master（端点）音量** | **Implemented（M7）** | 官方公开接口 `IAudioEndpointVolume`，经 `IMMDevice::Activate` 取得；作用于**当前默认输出设备**（`eConsole`）；双向同步用官方回调，**未新增计时器**；见宪法 §4.3。**不进入 Snapshot（M11 建议）**。**⚠️ 运行期未验证** |
 | **设备安全行为（最小）** | **Implemented（M9）** | 官方公开接口 `IMMNotificationClient`（`RegisterEndpointNotificationCallback`），只订阅默认输出设备变化与被跟随设备消失；重取端点控件；写入失败即降级并重取一次；**未新增计时器**；见宪法 §4.4。**⚠️ 运行期未验证** |
 | **WEN Audio Platform 接入边界** | **Planned（M10）** | 前置：正式接口规范 + 真实实现；见宪法 §9 |
 | 多 Session 聚合 / 呈现 | **Not Implemented — 需产品决策** | M3 §3 明确不在本阶段解决；`System Sounds` 在多设备机器上永远命中此限制 |

@@ -464,7 +464,75 @@ M6 判定 `Platform Contract Not Available`（无接口级规范 / SDK / 可运�
 
 ---
 
-## 阶段路线图（M10 修订）
+## M11 — Snapshot / Startup / UI 整合（审查 + 决策建议）
+
+| 项 | 内容 |
+|---|---|
+| 目标 | 审查 M5 Snapshot 与 M7 Master Volume 的关系，回答四个指定问题并给出决策建议 |
+| 依据 | 宪法 §2.1 / §4.3 / §4.1.1 / §6；用户 2026-10-12 约束**第四条**（恢复规则不明确 → 先出决策建议、**暂停实现**、不得自行假设） |
+| 前置基线 | `c8f93de`（M10 收尾，工作区干净） |
+| 代码提交 | **无**（约束第四条要求暂停实现） |
+| 文档提交 | 见本节末行（提交后回填） |
+| 报告 | `docs\stage-reports\M11_Snapshot_Master_Volume_Review.md`（13 节，**仓库内**） |
+| 结论 | **STATIC REVIEW PASS**；建议 **Master Volume 不进入 V1 Snapshot**；**恢复规则不明确 → 实现暂停** |
+
+### 审查结果：M5 Snapshot 与 M7 Master Volume **零耦合**
+
+| 检查项 | 结果 |
+|---|---|
+| `Core\Settings\` 中出现 `Master` / `Endpoint` / `_master` | **0 命中** |
+| `WenSettings` 持久化字段 | `Version` / `StartupEnabled` / `LastUiMode` / `FullWindow` / `SavedUtc` / `Apps[]`（`Key`=**M2 稳定 App Key** / `Name` / `Volume` / `Mute`） |
+| `SnapshotRestore` 写入委托 | `MixerViewModel.TrySetVolume` → `_discovery.TrySetSessionVolume`（**严格 Session 级**） |
+
+**M7/M9 未把任何端点（设备）概念带进设置层。**
+
+### 核心发现：两种"恢复"缺少同一个前提
+
+| | M5 Session 恢复 | 假想的主音量恢复 |
+|---|---|---|
+| 身份键 | M2 稳定 App Key | **不存在** |
+| **"一次性"触发器** | **有**：`_restoredSessions` 以 **session instance id** 为键；应用重启 = 全新 session = 该恢复的时刻 | **没有**：端点无 session instance 对应物，**不存在**"设备全新开始"的事件 |
+| 用户优先 | 首次写入后**永不重申** | **无法保证** |
+
+> `SnapshotRestore` 的注释明确："**'Once' is what keeps WEN from fighting the user.**" 主音量缺少这个锚点 —— 这是 Q4 风险的根源。
+
+### 四个问题的回答
+
+| # | 问题 | 结论 |
+|---|---|---|
+| Q1 | 是否应进入 Snapshot | **建议不进入**。理由：① 无可用身份键（App Key ≠ 设备 id）；② 无"一次性"触发器；③ 宪法 §4.3 要求端点/Session 分离 |
+| Q2 | 存系统主音量还是设备音量 | **两者都不可安全保存**。存标量 → 设备一变就作用到错误设备；存设备音量 → 需新身份域（device id）+ schema 变更 |
+| Q3 | 默认设备变化后如何恢复 | **规则不明确**。R1 启动无条件恢复=不安全；R2 同设备再默认=判据未定义；R3 永不恢复=等价于不进入 |
+| Q4 | 是否覆盖用户刚改的音量 | **会**。可用触发点只有"应用启动"与"默认设备变更"（M9 新增路径），两者都不是"设备全新开始"的语义 |
+
+### 待决问题 Q5：紧凑面板是否加主音量入口
+
+**建议不加**（M7 §5.6 遗留决策点）。理由：紧凑面板职责是「看到正在发声的 App → 调音量」；尺寸固定 520×300 且 `NoResize`；整机音量已有 Windows 托盘图标与媒体键。若加入，最小方案为一条横向主音量条（复用 M7 样式，不新增 COM 面）。**本阶段不实现。**
+
+### 决策请求（D-1…D-5）
+
+| # | 建议 |
+|---|---|
+| D-1 | Master Volume **不进入** V1 Snapshot |
+| D-2 | 若进入，只能是 **per-device**（需新身份域） |
+| D-3 | 恢复规则：**R3（永不恢复）= 等价于不进入** |
+| D-4 | 知情：任何恢复都会覆盖用户刚改的音量 |
+| D-5 | 紧凑面板**不加**主音量入口 |
+
+> D-1 与 D-3 高度耦合：选「不进入」自动解决 D-2/D-3/D-4。**建议先裁定 D-1。**
+
+### 未得出结论的核查（如实记录）
+
+尝试用只读注册表核实「Windows 自身是否已按端点持久化音量」→ **未能定位到音量电平**（`{9855c4cd-...}` 属性解码为 `41 00 00 00 01 ...`，非电平值；端点键下无 0–100 / 0.0–1.0 候选）。**该点标记 NOT VERIFIED，不作为论据。**
+
+### 本阶段未做的事
+
+**零代码改动**（约束第四条：暂停实现）；未改 schema / 未新增持久化字段 / 未改 UI / 未新增计时器；未自行选定任何恢复规则。注册表仅只读。
+
+---
+
+
+## 阶段路线图（M11 修订）
 
 | 阶段 | 名称 | 状态 |
 |---|---|---|
@@ -480,7 +548,7 @@ M6 判定 `Platform Contract Not Available`（无接口级规范 / SDK / 可运�
 | M8 | V1 范围收口（正式排除 App Output Device） | **DONE** |
 | M9 | 设备相关安全行为（最小必要，非完整生命周期） | **DONE**（BUILD PASS + STATIC REVIEW PASS；**运行期 NOT VERIFIED**） |
 | M10 | WEN Audio Platform 集成（前置核查） | **BLOCKED**（`Integration Point Not Defined` + `Runtime Environment Unavailable`） |
-| M11 | Snapshot / Startup / UI 整合 | 计划中 |
+| M11 | Snapshot / Startup / UI 整合 | **DONE**（STATIC REVIEW PASS；建议主音量不进 Snapshot；**实现已按约束暂停**） |
 | M12 | V1 全面回归测试 | 计划中 |
 | M13 | V1 发布准备 | 计划中 |
 | M14 | V1 最终验收与封版 | 计划中 |
