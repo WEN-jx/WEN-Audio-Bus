@@ -361,7 +361,7 @@
 | 依据 | 宪法 **§4.4 设备安全行为**（四项保证 + 四项禁止）；用户 2026-10-12 约束**第二条**（先静态审查，只有**明确且属 V1 最低安全要求**的缺口才允许修改） |
 | 前置基线 | `b44b3a6`（M8 报告哈希回填，工作区干净） |
 | 代码提交 | **`d04a2b4`**，信息 `M9: follow the default output device`（5 文件 +542/−64） |
-| 报告提交 | 见本节末行（提交后回填） |
+| 报告提交 | **`d55ee96`**，信息 `docs: add M9 stage report`（3 文件 +350/−9） |
 | 报告 | `docs\stage-reports\M9_Device_Safety.md`（13 节，**仓库内**） |
 | 结论 | **BUILD PASS + STATIC REVIEW PASS**；**运行期 NOT VERIFIED** |
 

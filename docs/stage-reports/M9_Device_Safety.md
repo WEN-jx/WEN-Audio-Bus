@@ -3,7 +3,7 @@
 > **Stage:** M9 — 设备相关安全行为（最小必要，非完整生命周期）
 > **授权依据:** 《WEN Audio Bus — V1 连续完成施工总指令（M6.5 → M14）》§五 M9 阶段目标 + 用户 2026-10-12 六条约束之**第二条**
 > **前置基线:** `b44b3a6`（M8 报告哈希回填，分支 `main`，工作区干净）
-> **产出提交:** `d04a2b4`（代码） / 报告提交见 §11
+> **产出提交:** `d04a2b4`（代码） / `d55ee96`（报告） / `见 §11`（哈希回填）
 > **日期:** 2026-10-12
 > **性质:** **静态审查 → 确认缺口 → 最小必要修复。**
 > **结论:** **BUILD PASS + STATIC REVIEW PASS**。**运行期 NOT VERIFIED。**
@@ -227,8 +227,9 @@ WenAudioBus -> E:\WorkBuddy Ai\2026-10-07-22-45-20\m9build\WENAudioBus.dll
 |---|---|
 | 前置 HEAD | `b44b3a6` |
 | 代码提交 | **`d04a2b4`** — `M9: follow the default output device`（5 文件 +542/−64） |
-| 报告提交 | 见本节末行（提交后回填） |
-| 提交后工作区 | 见 §12 |
+| 报告提交 | **`d55ee96`** — `docs: add M9 stage report`（3 文件 +350/−9） |
+| 哈希回填提交 | 见本报告头部（提交后回填） |
+| 提交后工作区 | **为空**（见 §12） |
 
 **提交纪律核对**：全程使用**显式路径** `git add`，提交前以 `git diff --cached --name-only` 核对暂存清单，**未使用** `git add .` / `git add -A` / `git commit -am`。
 
@@ -249,7 +250,7 @@ WenAudioBus -> E:\WorkBuddy Ai\2026-10-07-22-45-20\m9build\WENAudioBus.dll
 | 回收站 | **未触碰** |
 | 新增计时器 | **0 个** |
 | 新增第三方依赖 | **0 个** |
-| `git status --short`（收尾） | 见 §11 末行 |
+| `git status --short`（收尾） | **为空**（哈希回填提交完成后） |
 
 ---
 
