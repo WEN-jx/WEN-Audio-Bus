@@ -24,7 +24,7 @@ namespace WenAudioBus.ViewModels;
 /// what keeps the two in lockstep.
 /// </para>
 /// </remarks>
-internal sealed class AudioAppViewModel : INotifyPropertyChanged
+internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
 {
     private static readonly Brush PlayingBrush = Freeze("#FF6FCF97");
     private static readonly Brush InactiveBrush = Freeze("#FFD9A441");

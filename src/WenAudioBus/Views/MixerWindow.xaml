@@ -1,6 +1,7 @@
 <Window x:Class="WenAudioBus.Views.MixerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:WenAudioBus.Controls"
         Title="WEN Audio Bus"
         AutomationProperties.AutomationId="WenFullMixer"
         Width="900" Height="640"
@@ -48,6 +49,7 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -72,8 +74,72 @@
                        TextWrapping="Wrap" LineHeight="17" />
         </Border>
 
+        <!--
+            System master volume: the volume of the current default output
+            device. Deliberately its own bordered section, above the channels and
+            visually distinct from them, because it is an endpoint value and not
+            one application's value. The two must never read as the same thing.
+        -->
+        <Border Grid.Row="2" Margin="0,14,0,0" Padding="12,10" CornerRadius="6"
+                Background="#FF232830" BorderBrush="#FF323A46" BorderThickness="1"
+                DataContext="{Binding MasterRow}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <TextBlock Grid.Column="0" Text="&#xE767;"
+                           FontFamily="Segoe MDL2 Assets" FontSize="15"
+                           Foreground="{Binding VolumeBrush}"
+                           VerticalAlignment="Center" Margin="0,0,10,0" />
+
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Title}" FontSize="12.5" FontWeight="SemiBold"
+                               Foreground="#FFDCDCDC" />
+                    <TextBlock Text="{Binding ControlNote}" FontSize="10" Foreground="#FF7A8490"
+                               TextTrimming="CharacterEllipsis" Margin="0,1,0,0">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Visible" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasControlNote}" Value="False">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </StackPanel>
+
+                <controls:ClickSlider Grid.Column="2" Width="200" Margin="14,0,12,0"
+                                      Style="{StaticResource MasterVolumeSlider}"
+                                      VerticalAlignment="Center"
+                                      Value="{Binding Volume, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                      IsEnabled="{Binding VolumeAvailable}"
+                                      ToolTip="系统主音量（当前默认输出设备，0–100%）" />
+
+                <TextBlock Grid.Column="3" Text="{Binding VolumeText}"
+                           Width="42" TextAlignment="Right"
+                           FontSize="12" Foreground="{Binding VolumeBrush}"
+                           VerticalAlignment="Center" />
+
+                <ToggleButton Grid.Column="4" Margin="10,0,0,0"
+                              Style="{StaticResource MixerMuteButton}"
+                              VerticalAlignment="Center"
+                              IsChecked="{Binding Mute, Mode=TwoWay}"
+                              IsEnabled="{Binding VolumeAvailable}"
+                              Content="{Binding MuteGlyph}"
+                              Foreground="{Binding VolumeBrush}"
+                              ToolTip="系统静音 / 取消静音" />
+            </Grid>
+        </Border>
+
         <!-- Mixer channels -->
-        <ScrollViewer Grid.Row="2" Margin="0,16,0,0" VerticalScrollBarVisibility="Auto">
+        <ScrollViewer Grid.Row="3" Margin="0,16,0,0" VerticalScrollBarVisibility="Auto">
             <StackPanel>
                 <TextBlock Text="当前音频活动" FontSize="13" FontWeight="SemiBold" Foreground="#FFCFCFCF" />
 
@@ -121,14 +187,14 @@
         </ScrollViewer>
 
         <!-- Discovery / control diagnostics (not part of the product model) -->
-        <Border Grid.Row="3" Margin="0,14,0,0" Padding="10,8" CornerRadius="6"
+        <Border Grid.Row="4" Margin="0,14,0,0" Padding="10,8" CornerRadius="6"
                 Background="#FF20252C" BorderBrush="#FF2C333C" BorderThickness="1">
             <TextBlock Text="{Binding DiagnosticsText}"
                        FontSize="10.5" Foreground="#FF7A8490"
                        TextWrapping="Wrap" LineHeight="16" />
         </Border>
 
-        <TextBlock Grid.Row="4" Margin="0,8,0,0"
+        <TextBlock Grid.Row="5" Margin="0,8,0,0"
                    Text="关闭窗口只是隐藏；WEN 仍在后台运行，请从托盘图标退出。"
                    FontSize="10.5" Foreground="#FF6A6A6A" />
     </Grid>

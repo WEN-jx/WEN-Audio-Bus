@@ -8,7 +8,7 @@ internal static class ProductInfo
 {
     public const string Name = "WEN Audio Bus";
 
-    public const string Version = "0.5.0";
+    public const string Version = "0.6.0";
 
-    public const string Stage = "M5 - Snapshot, Startup and Panel Interaction";
+    public const string Stage = "M7 - Master Volume";
 }

@@ -67,6 +67,19 @@ internal sealed class AudioSessionDiscovery : IDisposable
 
     public int TrackedSessionCount => _sessions.Count;
     public int TrackedDeviceCount => _devices.Count;
+
+    /// <summary>
+    /// The shared device enumerator, exposed so the endpoint (master) volume
+    /// controller can reach the default output device without opening a second
+    /// enumerator of its own. Null until <see cref="Start"/> has run.
+    /// </summary>
+    /// <remarks>
+    /// Borrowed, not transferred: the enumerator stays owned by this instance
+    /// and is released by <see cref="Dispose"/>. Discovery itself is unchanged
+    /// by M7 — this property is the whole of the diff.
+    /// </remarks>
+    internal IMMDeviceEnumerator? Enumerator => _enumerator;
+
     public int SessionsDiscoveredByEvent { get; private set; }
     public int SessionsDiscoveredByReconcile { get; private set; }
     public int ReconcileCount { get; private set; }

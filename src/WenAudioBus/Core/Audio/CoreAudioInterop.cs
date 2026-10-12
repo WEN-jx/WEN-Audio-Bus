@@ -7,12 +7,18 @@ namespace WenAudioBus.Core.Audio;
 //
 // M2 added READ-ONLY audio session discovery.
 // M3 adds per-session VOLUME / MUTE (ISimpleAudioVolume) — still Control Plane.
+// M7 adds the ENDPOINT (system master) volume / mute of the current default
+// render device (IAudioEndpointVolume + IAudioEndpointVolumeCallback).
+//
+// Endpoint volume and session volume are two different surfaces and are never
+// mixed: the endpoint is the device, the session is one application on it.
+// See docs/Product Constitution.md §4.3.
 //
 // Interfaces that must appear in a vtable for layout reasons but are never
 // called are declared with IntPtr placeholders.
 //
 // Actual Core Audio surface used:
-//   IMMDeviceEnumerator.EnumAudioEndpoints
+//   IMMDeviceEnumerator.EnumAudioEndpoints / GetDefaultAudioEndpoint
 //   IMMDeviceCollection.GetCount / Item
 //   IMMDevice.GetId / Activate
 //   IAudioSessionManager2.GetSessionEnumerator /
@@ -27,10 +33,15 @@ namespace WenAudioBus.Core.Audio;
 //     OnSessionDisconnected / OnSimpleVolumeChanged      (implemented)
 //   ISimpleAudioVolume.GetMasterVolume / SetMasterVolume /
 //     GetMute / SetMute                                  (M3)
+//   IAudioEndpointVolume.GetMasterVolumeLevelScalar /
+//     SetMasterVolumeLevelScalar / GetMute / SetMute /
+//     RegisterControlChangeNotify /
+//     UnregisterControlChangeNotify                      (M7)
+//   IAudioEndpointVolumeCallback.OnNotify                (M7, implemented)
 //
 // Deliberately absent: IAudioClient, IAudioRenderClient, IAudioCaptureClient,
-// IAudioEndpointVolume, IChannelAudioVolume, IAudioMeterInformation,
-// IMMNotificationClient, IPolicyConfig,
+// IChannelAudioVolume, IAudioMeterInformation, IMMNotificationClient,
+// IPolicyConfig, IAudioPolicyConfigFactory,
 // ActivateAudioInterfaceAsync / process loopback.
 // ---------------------------------------------------------------------------
 
@@ -75,6 +86,10 @@ internal static class CoreAudioGuids
 
     public static readonly Guid IAudioSessionManager2 =
         new("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F");
+
+    /// <summary>Official, public endpoint (system master) volume interface.</summary>
+    public static readonly Guid IAudioEndpointVolume =
+        new("5CDF2C82-841E-4546-9722-0CF74078229A");
 }
 
 internal static class ClsCtx
@@ -225,7 +240,8 @@ internal interface IAudioSessionEvents
 /// <summary>
 /// Per-session volume and mute. Obtained by QueryInterface on the session
 /// control object; it is the session-scoped control surface, NOT the endpoint
-/// (system master) volume, which WEN deliberately does not touch.
+/// (system master) volume, which has its own separate interface —
+/// <see cref="IAudioEndpointVolume"/> (M7).
 /// </summary>
 [ComImport]
 [Guid("87CE5498-68D6-44E5-9215-6DA47EF883D8")]
@@ -236,4 +252,95 @@ internal interface ISimpleAudioVolume
     void GetMasterVolume(out float level);
     void SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid eventContext);
     void GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
+}
+
+// ---------------------------------------------------------------------------
+// M7 — endpoint (system master) volume / mute of one output device
+// ---------------------------------------------------------------------------
+
+/// <summary>
+/// The volume / mute surface of one audio ENDPOINT (an output device), which is
+/// what the Windows taskbar slider and the media keys drive.
+/// </summary>
+/// <remarks>
+/// <para>
+/// This is not the same thing as <see cref="ISimpleAudioVolume"/>: that one is
+/// scoped to a single application's session, this one to the whole device.
+/// WEN keeps them apart on purpose — see docs/Product Constitution.md §4.3.
+/// </para>
+/// <para>
+/// The full slot list is declared in vtable order because the CLR maps a
+/// [ComImport] interface by slot position. Only the scalar volume, mute and
+/// control-change-notification slots are ever called; the rest exist so the
+/// layout stays correct and are never invoked.
+/// </para>
+/// </remarks>
+[ComImport]
+[Guid("5CDF2C82-841E-4546-9722-0CF74078229A")]
+[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IAudioEndpointVolume
+{
+    void RegisterControlChangeNotify(IAudioEndpointVolumeCallback pNotify);
+    void UnregisterControlChangeNotify(IAudioEndpointVolumeCallback pNotify);
+    void GetChannelCount(out uint pnChannelCount);
+    void SetMasterVolumeLevel(float fLevelDB, ref Guid pguidEventContext);
+    void SetMasterVolumeLevelScalar(float fLevel, ref Guid pguidEventContext);
+    void GetMasterVolumeLevel(out float pfLevelDB);
+    void GetMasterVolumeLevelScalar(out float pfLevel);
+    void SetChannelVolumeLevel(uint nChannel, float fLevelDB, ref Guid pguidEventContext);
+    void SetChannelVolumeLevelScalar(uint nChannel, float fLevel, ref Guid pguidEventContext);
+    void GetChannelVolumeLevel(uint nChannel, out float pfLevelDB);
+    void GetChannelVolumeLevelScalar(uint nChannel, out float pfLevel);
+    void SetMute([MarshalAs(UnmanagedType.Bool)] bool bMute, ref Guid pguidEventContext);
+    void GetMute([MarshalAs(UnmanagedType.Bool)] out bool pbMute);
+    void GetVolumeStepInfo(out uint pnStep, out uint pnStepCount);
+    void VolumeStepUp(ref Guid pguidEventContext);
+    void VolumeStepDown(ref Guid pguidEventContext);
+    void QueryHardwareSupport(out uint pdwHardwareSupportMask);
+    void GetVolumeRange(out float pfMin, out float pfMax, out float pfIncrement);
+}
+
+/// <summary>
+/// Endpoint volume change notification. Windows calls this whenever the
+/// endpoint volume or mute changes — including for WEN's own writes, which is
+/// how the two directions of the sync are reconciled (the event context says
+/// who wrote it, so no event bus or polling is needed).
+/// </summary>
+/// <remarks>
+/// <c>OnNotify</c> returns an HRESULT, so it is declared with
+/// <see cref="PreserveSigAttribute"/>: a throwing callback would be turned into
+/// a failed HRESULT by the runtime, but returning S_OK explicitly is clearer and
+/// keeps a managed exception from escaping into the audio service.
+/// </remarks>
+[ComImport]
+[Guid("657804FA-D6AD-4496-8A60-352752AF4F89")]
+[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IAudioEndpointVolumeCallback
+{
+    [PreserveSig] int OnNotify(IntPtr pNotify);
+}
+
+/// <summary>
+/// The leading, fixed part of <c>AUDIO_VOLUME_NOTIFICATION_DATA</c>.
+/// </summary>
+/// <remarks>
+/// The native struct ends with a variable-length <c>float afChannelVolumes[]</c>
+/// which WEN does not read: the scalar master volume and the mute flag are all
+/// the Control Plane needs. Reading only the fixed prefix is safe — the buffer
+/// Windows passes is at least this large.
+/// </remarks>
+[StructLayout(LayoutKind.Sequential)]
+internal struct AudioVolumeNotificationData
+{
+    /// <summary>GUID the writer supplied; GUID_NULL when it supplied none.</summary>
+    public Guid EventContext;
+
+    /// <summary>Win32 BOOL, i.e. four bytes.</summary>
+    [MarshalAs(UnmanagedType.Bool)] public bool Muted;
+
+    /// <summary>Scalar master volume in [0, 1].</summary>
+    public float MasterVolume;
+
+    /// <summary>Number of channels in the trailing array.</summary>
+    public uint ChannelCount;
 }

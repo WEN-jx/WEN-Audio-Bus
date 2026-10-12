@@ -63,6 +63,21 @@
         </Setter>
     </Style>
 
+    <!-- Same fill, horizontal: the part of the master rail left of the thumb. -->
+    <Style x:Key="MixerSliderFillHorizontal" TargetType="RepeatButton">
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RepeatButton">
+                    <Border Height="6" CornerRadius="3"
+                            VerticalAlignment="Center"
+                            Background="{StaticResource AccentBrush}" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <Style x:Key="VerticalVolumeSlider" TargetType="controls:ClickSlider">
         <Setter Property="Orientation" Value="Vertical" />
         <Setter Property="Minimum" Value="0" />
@@ -87,6 +102,53 @@
                                Width="14" HorizontalAlignment="Center">
                             <Track.DecreaseRepeatButton>
                                 <RepeatButton Style="{StaticResource MixerSliderFill}"
+                                              Command="Slider.DecreaseLarge" />
+                            </Track.DecreaseRepeatButton>
+                            <Track.Thumb>
+                                <Thumb Style="{StaticResource MixerSliderThumb}" />
+                            </Track.Thumb>
+                            <Track.IncreaseRepeatButton>
+                                <RepeatButton Style="{StaticResource MixerSliderRail}"
+                                              Command="Slider.IncreaseLarge" />
+                            </Track.IncreaseRepeatButton>
+                        </Track>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ================= horizontal master volume slider ================= -->
+
+    <!--
+        The system master volume uses the same interaction rules as a channel
+        slider (click to position, hold to drag, wheel ignored) but reads
+        horizontally, because it is one value for the whole machine rather than
+        one of a row of channels.
+    -->
+    <Style x:Key="MasterVolumeSlider" TargetType="controls:ClickSlider">
+        <Setter Property="Orientation" Value="Horizontal" />
+        <Setter Property="Minimum" Value="0" />
+        <Setter Property="Maximum" Value="1" />
+        <Setter Property="SmallChange" Value="0.01" />
+        <Setter Property="LargeChange" Value="0.1" />
+        <Setter Property="IsMoveToPointEnabled" Value="False" />
+        <Setter Property="IsSnapToTickEnabled" Value="False" />
+        <Setter Property="Height" Value="18" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="controls:ClickSlider">
+                    <Grid Background="Transparent">
+                        <Border Height="6" CornerRadius="3"
+                                VerticalAlignment="Center" HorizontalAlignment="Stretch"
+                                Background="{StaticResource RailBrush}" />
+
+                        <!-- PART_Track is the name the control looks up to turn a
+                             pointer position into a value. -->
+                        <Track x:Name="PART_Track" Orientation="Horizontal"
+                               Height="14" VerticalAlignment="Center">
+                            <Track.DecreaseRepeatButton>
+                                <RepeatButton Style="{StaticResource MixerSliderFillHorizontal}"
                                               Command="Slider.DecreaseLarge" />
                             </Track.DecreaseRepeatButton>
                             <Track.Thumb>

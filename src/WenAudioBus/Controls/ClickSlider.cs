@@ -7,9 +7,9 @@ using WenAudioBus.ViewModels;
 namespace WenAudioBus.Controls;
 
 /// <summary>
-/// A vertical volume slider with the interaction model M4 requires: a click
-/// anywhere on the track jumps the value to that point, and holding the button
-/// keeps the value following the pointer.
+/// A volume slider with the interaction model M4 requires: a click anywhere on
+/// the track jumps the value to that point, and holding the button keeps the
+/// value following the pointer.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -17,12 +17,17 @@ namespace WenAudioBus.Controls;
 /// clicked, so the click-to-position behaviour is implemented here.
 /// </para>
 /// <para>
-/// The mouse wheel deliberately does nothing: a mixer channel must not change
-/// volume while the user is scrolling the panel.
+/// Vertical is the mixer channel form and horizontal is the system master volume
+/// form; both use the same interaction rules, so there is one control rather
+/// than two that drift apart.
+/// </para>
+/// <para>
+/// The mouse wheel deliberately does nothing: a channel — and the master volume
+/// — must not change while the user is scrolling the panel.
 /// </para>
 /// <para>
 /// While a gesture is in progress the row is told about it
-/// (<see cref="AudioAppViewModel.BeginUserDrag"/>), so a background model update
+/// (<see cref="IMixerDragSink.BeginUserDrag"/>), so a background model update
 /// cannot yank the thumb back to an older value. This is the whole of the
 /// "user interaction priority" rule — one flag, no state machine.
 /// </para>
@@ -100,10 +105,10 @@ internal sealed class ClickSlider : Slider
             ReleaseMouseCapture();
         }
 
-        (DataContext as AudioAppViewModel)?.EndUserDrag();
+        (DataContext as IMixerDragSink)?.EndUserDrag();
     }
 
-    private void BeginUserDrag() => (DataContext as AudioAppViewModel)?.BeginUserDrag();
+    private void BeginUserDrag() => (DataContext as IMixerDragSink)?.BeginUserDrag();
 
     /// <summary>
     /// Converts a pointer position on the slider into a value, using the track
@@ -120,7 +125,49 @@ internal sealed class ClickSlider : Slider
         var track = Template?.FindName("PART_Track", this) as Track;
         var thumb = track?.Thumb;
 
-        if (track is null || thumb is null || track.ActualHeight <= 0 || thumb.ActualHeight <= 0)
+        if (track is null || thumb is null)
+        {
+            return Value;
+        }
+
+        return Orientation == Orientation.Horizontal
+            ? HorizontalValueFromPoint(point, track, thumb)
+            : VerticalValueFromPoint(point, track, thumb);
+    }
+
+    /// <summary>Minimum on the left, maximum on the right.</summary>
+    private double HorizontalValueFromPoint(Point point, Track track, Thumb thumb)
+    {
+        if (track.ActualWidth <= 0 || thumb.ActualWidth <= 0)
+        {
+            return Value;
+        }
+
+        var left = track.TranslatePoint(new Point(0, 0), this).X;
+        var usable = track.ActualWidth - thumb.ActualWidth;
+
+        if (!double.IsFinite(left) || usable <= 0)
+        {
+            return Value;
+        }
+
+        var offset = point.X - left - thumb.ActualWidth / 2.0;
+        var ratio = offset / usable;
+
+        if (!double.IsFinite(ratio))
+        {
+            return Value;
+        }
+
+        ratio = Math.Clamp(ratio, 0.0, 1.0);
+
+        return Minimum + ratio * (Maximum - Minimum);
+    }
+
+    /// <summary>Minimum at the bottom, maximum at the top.</summary>
+    private double VerticalValueFromPoint(Point point, Track track, Thumb thumb)
+    {
+        if (track.ActualHeight <= 0 || thumb.ActualHeight <= 0)
         {
             return Value;
         }

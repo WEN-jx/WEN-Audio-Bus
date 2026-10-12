@@ -16,8 +16,9 @@ namespace WenAudioBus.ViewModels;
 /// <remarks>
 /// <para>
 /// Scope is the Control Plane: per-application volume and mute through Windows
-/// Core Audio, and nothing else. No master volume, no output routing, no meter,
-/// no capture and no audio processing.
+/// Core Audio, plus the system master volume of the current default output
+/// device (M7). No output routing, no device selection, no meter, no capture and
+/// no audio processing.
 /// </para>
 /// <para>
 /// Rows are updated <b>in place</b> and keyed by application identity. A row is
@@ -41,10 +42,18 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     /// </remarks>
     public const int CompactChannelLimit = 6;
 
+    private readonly Dispatcher _dispatcher;
     private readonly AudioSessionDiscovery _discovery;
     private readonly AudioAppRegistry _registry;
     private readonly SettingsStore _settings;
     private readonly SnapshotRestore _restore;
+
+    /// <summary>Endpoint (system master) volume. Created in <see cref="Start"/>.</summary>
+    private MasterVolumeController? _master;
+
+    /// <summary>The master volume row, or null before <see cref="Start"/>.</summary>
+    private MasterVolumeViewModel? _masterRow;
+
     private bool _disposed;
 
     /// <summary>
@@ -67,6 +76,7 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
 
     public MixerViewModel(Dispatcher dispatcher, SettingsStore settings)
     {
+        _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
 
         _discovery = new AudioSessionDiscovery(dispatcher);
@@ -90,9 +100,10 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
 
     public string BoundaryText =>
         "A resident mixer over the Windows volume mixer. WEN shows the applications that are " +
-        "actually using Windows Audio and controls each one's volume and mute through Core Audio. " +
-        "It never changes the default device, the system master volume or the audio routing, and " +
-        "the audio path itself is untouched: no capture, no loopback, no processing.";
+        "actually using Windows Audio and controls each one's volume and mute through Core Audio, " +
+        "and it controls the system master volume of the current default output device. It never " +
+        "changes which device is the default, never routes one application to a different device, " +
+        "and the audio path itself is untouched: no capture, no loopback, no processing.";
 
     /// <summary>Applications with current audio activity, most active first. Unbounded.</summary>
     public ObservableCollection<AudioAppViewModel> MixerChannels { get; } = [];
@@ -102,6 +113,13 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
 
     /// <summary>Known identities deliberately kept out of the mixer right now.</summary>
     public ObservableCollection<AudioAppViewModel> OtherApps { get; } = [];
+
+    /// <summary>
+    /// The system master volume row (the default output device), or null before
+    /// <see cref="Start"/> has run. Kept as its own row so the endpoint volume is
+    /// never presented as if it were one of the application channels.
+    /// </summary>
+    public MasterVolumeViewModel? MasterRow => _masterRow;
 
     public bool HasMixerChannels => MixerChannels.Count > 0;
 
@@ -130,11 +148,20 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
                  + Environment.NewLine
                  + $"volume changes  self {_discovery.SelfOriginatedVolumeChanges} / external {_discovery.ExternalVolumeChanges}   ·   enumeration passes {_discovery.EnumerationPassCount}"
                  + Environment.NewLine
+                 + $"master volume  {MasterStateText}   ·   notifications self {_master?.SelfOriginatedChanges ?? 0} / external {_master?.ExternalChanges ?? 0}"
+                 + Environment.NewLine
                  + $"settings {load.LoadState}   ·   stored apps {_settings.RecordedAppCount}   ·   writes {_settings.SaveCount} (failed {_settings.SaveFailureCount}, last {_settings.LastSaveMilliseconds:0.0} ms)   ·   startup {StartupStatus}"
                  + Environment.NewLine
                  + $"restored sessions {_restore.RestoredSessionCount}   ·   restore failures {_restore.RestoreFailureCount}   ·   waiting for app {_restore.WaitingCount}   ·   multi-session skipped {_restore.MultiSessionSkipCount}   ·   last ui mode {load.LastUiMode}";
         }
     }
+
+    /// <summary>One-line state of the endpoint (master) volume, for diagnostics.</summary>
+    private string MasterStateText => _master is null
+        ? "not started"
+        : _master.IsAvailable
+            ? "available"
+            : "unavailable (" + (_master.LastError ?? "unknown") + ")";
 
     /// <summary>
     /// Startup-registration state, owned by the composition root (which is the
@@ -159,7 +186,27 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     public void Start()
     {
         _registry.Start();
+
+        // The endpoint controller borrows the enumerator discovery has just
+        // opened, so it is created here rather than in the constructor. Wiring it
+        // before the windows are built means the master row is bound from the
+        // first frame.
+        _master = new MasterVolumeController(_dispatcher, _discovery.Enumerator);
+        _master.Changed += OnMasterChanged;
+        _master.Start();
+        _masterRow = new MasterVolumeViewModel(_master);
+
         Refresh();
+    }
+
+    /// <summary>
+    /// The endpoint reported a change — WEN's own write echoed back, or one made
+    /// in Windows or by another program. Both end up here.
+    /// </summary>
+    private void OnMasterChanged()
+    {
+        _masterRow?.Apply();
+        Raise(nameof(DiagnosticsText));
     }
 
     /// <summary>
@@ -341,6 +388,18 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         }
 
         _disposed = true;
+
+        // The endpoint controller borrows discovery's enumerator, so it has to be
+        // torn down first; discovery releases the enumerator itself.
+        if (_master is not null)
+        {
+            _master.Changed -= OnMasterChanged;
+            _master.Dispose();
+            _master = null;
+        }
+
+        _masterRow = null;
+
         _registry.Changed -= Refresh;
         _registry.Changed -= _restore.OnModelChanged;
         _registry.Dispose();
