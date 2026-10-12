@@ -3,11 +3,11 @@
 | 文件 | 内容 | 状态 |
 |---|---|---|
 | [Product Constitution.md](Product%20Constitution.md) | 产品宪法（最高优先级） | RATIFIED（M6.5 修订） |
-| [Architecture Baseline.md](Architecture%20Baseline.md) | 架构基线与分层边界 | ESTABLISHED（M1；M2 / M3 / M4 / M5；M6.5 修订） |
+| [Architecture Baseline.md](Architecture%20Baseline.md) | 架构基线与分层边界 | ESTABLISHED（M1；M2–M5 增补；M6.5 修订；M7–M11 更新） |
 | [Frozen Assets.md](Frozen%20Assets.md) | 冻结资产说明 | FROZEN / HISTORICAL |
-| [Stage Records.md](Stage%20Records.md) | 各阶段目标 / 产出 / 结论 / 基线提交 | 持续更新 |
+| [Stage Records.md](Stage%20Records.md) | 各阶段目标 / 产出 / 结论 / 基线提交 | 持续更新（至 M11） |
 | [Proposals.md](Proposals.md) | 提案与未决项（**均未实现**） | Proposed / Future / Not Implemented / Rejected |
-| [stage-reports/](stage-reports/) | 阶段正式报告（**M5 起**入库） | M5 / M6 已完成 |
+| [stage-reports/](stage-reports/) | 阶段正式报告（**M5 起**入库） | M5 – M11 已完成；含 `M9-M11_Stage_Summary.md` |
 
 ## 阅读顺序建议
 

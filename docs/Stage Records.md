@@ -414,7 +414,7 @@
 | 依据 | 宪法 §9.1–§9.5；用户 2026-10-12 约束**第三条**（不得发明协议、不得改 Platform、缺接口或环境则标 BLOCKED、不得以 Mock/内部 Adapter 冒充集成） |
 | 前置基线 | `cb5b008`（M9 收尾，工作区干净） |
 | 代码提交 | **无**（本阶段不产生 Audio Bus 代码改动） |
-| 文档提交 | 见本节末行（提交后回填） |
+| 文档提交 | **`c8f93de`**，信息 `docs: add M10 platform integration review`（3 文件 +525/−7） |
 | 报告 | `docs\stage-reports\M10_Platform_Integration_Review.md`（13 节，**仓库内**） |
 | 结论 | **BLOCKED** —— `Integration Point Not Defined` + `Runtime Environment Unavailable` |
 
@@ -472,7 +472,7 @@ M6 判定 `Platform Contract Not Available`（无接口级规范 / SDK / 可运�
 | 依据 | 宪法 §2.1 / §4.3 / §4.1.1 / §6；用户 2026-10-12 约束**第四条**（恢复规则不明确 → 先出决策建议、**暂停实现**、不得自行假设） |
 | 前置基线 | `c8f93de`（M10 收尾，工作区干净） |
 | 代码提交 | **无**（约束第四条要求暂停实现） |
-| 文档提交 | 见本节末行（提交后回填） |
+| 文档提交 | **`48db94a`**，信息 `docs: add M11 snapshot and master volume review`（3 文件 +351/−5） |
 | 报告 | `docs\stage-reports\M11_Snapshot_Master_Volume_Review.md`（13 节，**仓库内**） |
 | 结论 | **STATIC REVIEW PASS**；建议 **Master Volume 不进入 V1 Snapshot**；**恢复规则不明确 → 实现暂停** |
 

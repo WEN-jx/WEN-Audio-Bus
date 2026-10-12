@@ -3,7 +3,7 @@
 > **Stage:** M10 — WEN Audio Platform 集成（前置核查）
 > **授权依据:** 《WEN Audio Bus — V1 连续完成施工总指令（M6.5 → M14）》§六 M10 阶段目标 + 用户 2026-10-12 六条约束之**第三条**
 > **前置基线:** `cb5b008`（M9 收尾，分支 `main`，工作区干净）
-> **产出提交:** 仅文档（见 §12）
+> **产出提交:** 仅文档 `c8f93de`（见 §12）
 > **日期:** 2026-10-12
 > **性质:** **前置核查。未修改 Platform 项目，未向 Audio Bus 添加任何集成代码。**
 > **结论:** **BLOCKED** —— 双重原因：**`Integration Point Not Defined`**（契约层面）与 **`Runtime Environment Unavailable`**（运行层面）。
@@ -373,7 +373,7 @@ TaskCreated / TaskAccepted / TaskCompleted / TaskFailed / TaskCancelled
 |---|---|
 | 前置 HEAD | `cb5b008` |
 | 代码提交 | **无**（本阶段不产生 Audio Bus 代码改动） |
-| 文档提交 | 见本节末行（提交后回填） |
+| 文档提交 | **`c8f93de`** — `docs: add M10 platform integration review`（3 文件 +525/−7） |
 | 提交后 `git status --short` | **为空** |
 
 **工程卫生**：
