@@ -353,7 +353,59 @@
 
 ---
 
-## 阶段路线图（M8 修订）
+## M9 — 设备相关安全行为（最小必要）
+
+| 项 | 内容 |
+|---|---|
+| 目标 | 为**默认输出设备变化**、**设备暂时不可用**、**COM 对象失效**提供 V1 最低安全行为 |
+| 依据 | 宪法 **§4.4 设备安全行为**（四项保证 + 四项禁止）；用户 2026-10-12 约束**第二条**（先静态审查，只有**明确且属 V1 最低安全要求**的缺口才允许修改） |
+| 前置基线 | `b44b3a6`（M8 报告哈希回填，工作区干净） |
+| 代码提交 | **`d04a2b4`**，信息 `M9: follow the default output device`（5 文件 +542/−64） |
+| 报告提交 | 见本节末行（提交后回填） |
+| 报告 | `docs\stage-reports\M9_Device_Safety.md`（13 节，**仓库内**） |
+| 结论 | **BUILD PASS + STATIC REVIEW PASS**；**运行期 NOT VERIFIED** |
+
+### 静态审查 → 缺口判定
+
+先审查、后修改（用户约束第二条要求的顺序）：
+
+| # | 宪法 §4.4 保证 | M7 实现情况 | 判定 |
+|---|---|---|---|
+| 1 | 检查当前默认输出设备是否仍然有效 | 仅 `Start()` 时取一次，此后无检查 | **缺口** |
+| 2 | 默认设备变化时按最小必要逻辑刷新 Master Volume 控件 | `GetDefaultAudioEndpoint` 全仓**仅 1 处调用**，此后永久绑定旧端点 | **缺口** |
+| 3 | 设备不可用时安全降级 | 启动期有 `catch`；**运行期写入失败被静默吞掉**（滑块仍显示旧值） | **缺口** |
+| 4 | 恢复后重取对象并清理失效 COM 与订阅 | **无重取路径**；失效对象仅在整体 `Dispose` 时释放 | **缺口** |
+
+**判定：存在明确缺口，且四项全部直接对应 V1 最低安全要求（§4.4 明文列举）**，故授权条件成立，允许修改。
+
+### 实现要点
+
+- **新增 COM 面仅 1 个官方公开接口**：`IMMNotificationClient`（`7991EEC9-7E89-4D85-8390-6C703CEC60C0`）。5 槽位中**仅 3 个有实现**（`OnDefaultDeviceChanged` / `OnDeviceStateChanged` / `OnDeviceRemoved`），`OnDeviceAdded` 与 `OnPropertyValueChanged` 为**刻意空实现**。
+- `IMMDeviceEnumerator.RegisterEndpointNotificationCallback` / `UnregisterEndpointNotificationCallback` 由 `IntPtr` **占位**改为**真实接口**（M7 及以前从未被调用）。
+- 新增 `ERole` 枚举（`eConsole = 0`）与 `PropertyKey` 结构（仅为 vtable 形状）。
+- `OnDefaultDeviceChanged` **仅在 `flow == eRender && role == eConsole`** 时生效 —— 即任务栏滑块与媒体键所作用的角色。
+- **默认设备变更 / 被跟随设备消失 → 重取端点控件**；**同设备则保留既有控件与订阅**（只重读），不同设备才重建。
+- **写入失败即降级**：标记不可用（UI 显示 `--`）+ 释放失效对象 + **重取一次**；不再静默失败。
+- **不持有 `IMMDevice`**：设备代理仅用于 `Activate`，用完即放。理由见报告 §6.2（CLR 对同一 COM 身份复用同一 RCW，长期持有会使引用计数无法归属）。
+- **新增 0 个计时器**：全仓仍为 3 个（`App` / `AudioSessionDiscovery` / `SettingsStore`）。
+- 版本 `0.6.0` → **`0.7.0`**；阶段 `M7 - Master Volume` → **`M9 - Device Safety`**。
+
+### 明确未做（§4.4 禁止项）
+
+完整热插拔框架、设备列表管理器、独立设备切换 UI、设备属性管理 —— **均未引入**。`MixerWindow.xaml` 零改动。**完整 Device Lifecycle 仍按用户裁决 C-2 延后。**
+
+### 验证分级
+
+**BUILD PASS**（独立目录 `m9build\` 构建，0 警告 0 错误）+ **STATIC REVIEW PASS**。**RUNTIME / FUNCTIONAL / REAL AUDIO 全部 NOT VERIFIED**（环境阻塞：PID 21860 持有 exe 写锁，用户约束第一条要求保持不动）。**本阶段不得被读作「设备安全行为已通过功能验收」。**
+
+### 自审中修复的两处缺陷（未进入提交）
+
+1. **RCW 双重释放**：同设备分支内释放后又由 `finally` 再次释放 → 已改为交由 `finally` 统一释放。
+2. **RCW 别名**：沿用 M7 的长期持有 `IMMDevice` 写法，在重解析路径下与新代理指向同一 RCW → 已改为不持有设备代理。
+
+---
+
+## 阶段路线图（M9 修订）
 
 | 阶段 | 名称 | 状态 |
 |---|---|---|
@@ -367,7 +419,7 @@
 | M6.5 | 文档与范围基线同步 | **DONE** |
 | M7 | Master Volume（系统主音量 / 静音） | **DONE**（BUILD PASS；**运行期 NOT VERIFIED**） |
 | M8 | V1 范围收口（正式排除 App Output Device） | **DONE** |
-| M9 | 设备相关安全行为（最小必要，非完整生命周期） | 计划中 |
+| M9 | 设备相关安全行为（最小必要，非完整生命周期） | **DONE**（BUILD PASS + STATIC REVIEW PASS；**运行期 NOT VERIFIED**） |
 | M10 | WEN Audio Platform 集成（前置：正式接口规范 + 真实实现） | 计划中 |
 | M11 | Snapshot / Startup / UI 整合 | 计划中 |
 | M12 | V1 全面回归测试 | 计划中 |

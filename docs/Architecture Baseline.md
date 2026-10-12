@@ -1,10 +1,10 @@
 # WEN Audio Bus — Architecture Baseline（架构基线）
 
-> **Status: ESTABLISHED（M1 建立；M2 增补只读发现层；M3 增补控制层；M4 增补常驻外壳与 Mixer UI 层；M5 增补设置与自启层；M6.5 同步 V1 范围；M7 增补端点主音量层）**
-> 基线日期：M1（2026-10-08），最近修订：**M7（2026-10-12）**
+> **Status: ESTABLISHED（M1 建立；M2 增补只读发现层；M3 增补控制层；M4 增补常驻外壳与 Mixer UI 层；M5 增补设置与自启层；M6.5 同步 V1 范围；M7 增补端点主音量层；M8 范围收口；M9 增补设备安全行为）**
+> 基线日期：M1（2026-10-08），最近修订：**M9（2026-10-12）**
 > 适用范围：V1（Control Plane）
 > V1 范围以 `Product Constitution.md` §4.1 / §4.1.1 为准（M6.5 裁决后：**不含**输出设备选择、Meter、完整设备热插拔）。
-> ⚠️ **M7 的运行期验收尚未执行（环境阻塞，见 `docs\stage-reports\M7_Master_Volume.md` §10）。**
+> ⚠️ **M7 与 M9 的运行期验收尚未执行（环境阻塞，见 `docs\stage-reports\M7_Master_Volume.md` §10 与 `docs\stage-reports\M9_Device_Safety.md` §9）。**
 
 ---
 
@@ -48,17 +48,17 @@ Core               ← V1 目前仅含 ProductInfo（产品标识）
 - View 不得直接引用 Service / Core 之外的音频能力。
 - **任何 Windows 音频 API 调用只允许出现在 Service / Core 层，且必须由 ViewModel 通过接口调用。**
 
-### 2.2 当前实际存在的类型（M7）
+### 2.2 当前实际存在的类型（M9）
 
 | 层 | 文件 | 类型 | 职责 |
 |---|---|---|---|
 | Core | `Core\ProductInfo.cs` | `ProductInfo` | 产品名称 / 版本 / 阶段（唯一事实来源） |
-| Core / Audio | `Core\Audio\CoreAudioInterop.cs` | COM 接口声明 | **唯一**的 Windows Core Audio 互操作层（发现 + `ISimpleAudioVolume` + **M7 `IAudioEndpointVolume` / `IAudioEndpointVolumeCallback`**） |
+| Core / Audio | `Core\Audio\CoreAudioInterop.cs` | COM 接口声明 | **唯一**的 Windows Core Audio 互操作层（发现 + `ISimpleAudioVolume` + **M7 `IAudioEndpointVolume` / `IAudioEndpointVolumeCallback`** + **M9 `IMMNotificationClient`**） |
 | Core / Audio | `Core\Audio\AudioSessionSnapshot.cs` | `AudioSessionSnapshot` / `ProcessFacts` | Session **观察**快照（不可变）+ 进程事实解析 |
 | Core / Audio | `Core\Audio\AudioSessionDiscovery.cs` | `AudioSessionDiscovery` | Session 发现 + 事件订阅 + 低频兜底 + **控制入口**（写入委托给 `SessionVolumeControl`）；M4 增加 `ReconcilePassed`（每轮兜底后必发，供时间型判定复用该 tick）；**M7 仅新增 `Enumerator` 只读属性（供端点控制器借用），既有逻辑零改动** |
 | Core / Audio | `Core\Audio\SessionVolumeControl.cs` | `SessionVolumeControl` | **Session 音量的唯一写入点**：`ISimpleAudioVolume` 读写音量 / 静音，携带 WEN 自有 EventContext |
 | Core / Audio | `Core\Audio\EndpointVolumeControl.cs` | `EndpointVolumeControl` | **M7**：**端点（系统主音量）音量的唯一写入点**：`IAudioEndpointVolume` 读写 + 回调订阅 + `Release` |
-| Core / Audio | `Core\Audio\MasterVolumeController.cs` | `MasterVolumeController` | **M7**：跟随**当前默认输出端点**（`eRender` / `eConsole`），经 `IMMDevice::Activate` 取得端点音量，注册变更回调并 marshal 回 UI 线程，双向同步，设备不可用时安全降级 |
+| Core / Audio | `Core\Audio\MasterVolumeController.cs` | `MasterVolumeController` | **M7**：跟随**当前默认输出端点**（`eRender` / `eConsole`），经 `IMMDevice::Activate` 取得端点音量，注册变更回调并 marshal 回 UI 线程，双向同步，设备不可用时安全降级。**M9**：`IMMNotificationClient` 订阅设备通知，默认输出设备变化 / 被跟随设备消失时**重取**端点控件；写入失败即降级为不可用并重取一次；**不持有 `IMMDevice`**（设备代理仅用于 `Activate`，用完即放） |
 | Core / Apps | `Core\Apps\AudioAppModel.cs` | `AppState` / `VolumeControlAvailability` / `AudioAppSnapshot` / `AudioAppRegistry` | App Identity、生命周期、Active First、**§3 单 Session 控制规则**、**M4 Mixer Display Eligibility** |
 | Platform | `Platform\TrayIcon.cs` | `TrayIcon` | 通知区域图标（裸 `Shell_NotifyIcon` + 隐藏消息窗口） |
 | Platform | `Platform\WindowPlacement.cs` | `WindowPlacement` | 面板按物理像素定位并夹取在 Working Area 内 |
@@ -152,7 +152,7 @@ TrayIcon ──Exit──►   │  MixerViewModel（唯一实例）   │──
 | **音量持久化 / Snapshot** | **Implemented（M5）** | `E:\WEN Audio Bus Data\settings.json`；原子写 + 合并写 + 备份；App 缺席不删设置 |
 | **开机自启 / 安静启动** | **Implemented（M5）** | 用户 Startup 快捷方式；登录后只驻留托盘、不弹窗 |
 | **Master（端点）音量** | **Implemented（M7）** | 官方公开接口 `IAudioEndpointVolume`，经 `IMMDevice::Activate` 取得；作用于**当前默认输出设备**（`eConsole`）；双向同步用官方回调，**未新增计时器**；见宪法 §4.3。**⚠️ 运行期未验证** |
-| **设备安全行为（最小）** | **Planned（M9）** | 只做默认设备有效性检查与最小刷新；见宪法 §4.4 |
+| **设备安全行为（最小）** | **Implemented（M9）** | 官方公开接口 `IMMNotificationClient`（`RegisterEndpointNotificationCallback`），只订阅默认输出设备变化与被跟随设备消失；重取端点控件；写入失败即降级并重取一次；**未新增计时器**；见宪法 §4.4。**⚠️ 运行期未验证** |
 | **WEN Audio Platform 接入边界** | **Planned（M10）** | 前置：正式接口规范 + 真实实现；见宪法 §9 |
 | 多 Session 聚合 / 呈现 | **Not Implemented — 需产品决策** | M3 §3 明确不在本阶段解决；`System Sounds` 在多设备机器上永远命中此限制 |
 | Channel Gain 0–200% | **Not Implemented（明确禁止模拟）** | 属未来 Data Plane；V1 只提供 0–100% |
@@ -177,6 +177,8 @@ TrayIcon ──Exit──►   │  MixerViewModel（唯一实例）   │──
 - **不得依赖未公开音频接口**（M6.5 建立）：禁止 `IPolicyConfig` / `IAudioPolicyConfigFactory` 及任何未公开路由接口。
 - **不得引入 Meter / 电平采集**（M6.5 建立）：属 V2。
 - **不得为 Platform 引入复杂抽象**（M6.5 建立）：无 DI / EventBus / MessageBus / Plugin Framework；Platform 代码**不进 `Core\Audio`**。
+- **不得把 M9 的设备安全行为扩展成设备生命周期管理**（M9 建立）：不得引入设备列表 / 设备缓存 / 设备切换 UI / 热插拔框架；`IMMNotificationClient` 只用于「默认输出设备变了」与「被跟随的设备没了」，其余槽位保持空实现。
+- **不得在 M9 路径上持有 `IMMDevice`**（M9 建立）：设备代理仅用于 `Activate`，用完即放；长期持有会与下一次解析得到的代理产生 RCW 别名，使引用计数无法归属。
 
 ## 6. WEN Audio Platform 接入边界（M6.5 建立）
 
