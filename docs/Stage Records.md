@@ -322,7 +322,37 @@
 
 ---
 
-## 阶段路线图（M7 修订）
+## M8 — V1 范围收口（正式排除 App Output Device）
+
+| 项 | 内容 |
+|---|---|
+| 目标 | 正式把 App 级输出设备切换排除出 V1，并检查是否有实验性代码 / 未公开接口声明 / 误导性 UI |
+| 依据 | 用户裁决 **C-4 = `exclude`**；宪法 §4.1.1 排除表；宪法 §5 红线 |
+| 前置基线 | `24812dc`（M7 收尾，工作区干净） |
+| 修正提交 | **`d32e665`**，信息 `M8: correct stale session-volume comment`（1 文件 +4/−2） |
+| 报告 | `docs\stage-reports\M8_Scope_Closure.md`（13 节，**仓库内**） |
+| 结论 | **PASS** —— 代码零残留、零占位、零实验开关；**未新增任何功能代码** |
+
+### 审计结果（五类扫描）
+
+1. **未公开 / 路由接口**：`IPolicyConfig` / `IAudioPolicyConfigFactory` 仅出现在 `CoreAudioInterop.cs` 的「**Deliberately absent**」注释中；`SetDefaultEndpoint` / `SetDefaultAudioEndpoint` 全仓 **0 命中**。
+2. **设备选择 UI**：无 `ComboBox` / `ListBox` / `Selector`；唯一含「设备」的 UI 文本是主音量提示「当前默认输出设备」，**描述准确**。
+3. **实验性 / 隐藏开关**：`Experimental` / `FeatureFlag` / `#if` / `DefaultOff` **全仓 0 命中**。
+4. **设备枚举实际用法**：只有 `EnumAudioEndpoints`（只读枚举）与 `GetDefaultAudioEndpoint`（只读取得）；**全仓无任何设置 / 切换默认设备的调用**。
+5. **用户可见文本**：逐条核对，无任何承诺输出设备切换的表述；`BoundaryText` 明确声明「never changes which device is the default, never routes one application to a different device」。
+
+### 处置
+
+- 修正 `SessionVolumeControl.cs` 一处**因 M7 而过时**的注释（原文称 WEN「从不触碰端点音量」且该类型是「唯一写入 Windows 音频之处」）。**仅注释准确性修正，非行为变更。**
+- 其余**不新增代码**（符合 M8 施工单要求）。
+
+### 正式范围声明
+
+> **WEN Audio Bus V1 不支持按 App 切换输出设备，也不支持 App 级输出路由。** 该能力保留为 V2+ 历史提案（`Proposals.md` P-5），重新评估前提是出现公开且受支持的接口。**禁止**在 M9–M14 中以任何形式偷偷纳入。
+
+---
+
+## 阶段路线图（M8 修订）
 
 | 阶段 | 名称 | 状态 |
 |---|---|---|
@@ -335,7 +365,7 @@
 | M6 | V1 Architecture & Platform Compatibility Audit | **DONE** |
 | M6.5 | 文档与范围基线同步 | **DONE** |
 | M7 | Master Volume（系统主音量 / 静音） | **DONE**（BUILD PASS；**运行期 NOT VERIFIED**） |
-| M8 | V1 范围收口（正式排除 App Output Device） | 计划中 |
+| M8 | V1 范围收口（正式排除 App Output Device） | **DONE** |
 | M9 | 设备相关安全行为（最小必要，非完整生命周期） | 计划中 |
 | M10 | WEN Audio Platform 集成（前置：正式接口规范 + 真实实现） | 计划中 |
 | M11 | Snapshot / Startup / UI 整合 | 计划中 |
