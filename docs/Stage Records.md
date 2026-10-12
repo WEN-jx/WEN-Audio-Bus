@@ -257,6 +257,7 @@
 | 目标 | 在不改代码的前提下审计 M0–M5 架构，确认 V1 最终架构方向，完成 Platform 兼容性设计 |
 | 性质 | **只读审计 + 兼容性设计，未修改任何代码** |
 | 报告 | `docs\stage-reports\M6_Architecture_Audit.md`（15 节 + 附 A/B，603 行，**仓库内**） |
+| 提交 | **`79526d2`**，信息 `docs: add M6 architecture audit report`（1 文件 +603） |
 | 基线 | `388791b`（审计前后 Git 工作区均为空） |
 
 ### 关键结论
@@ -276,8 +277,10 @@
 |---|---|
 | 目标 | 把 M6 审计结论与用户四项裁决写入文档，消除历史文件冲突 |
 | 用户裁决 | **C-1 Meter → `later`（不进入 V1）**；**C-4 App Output Device → `exclude`（不进入 V1）**；**C-2 完整 Device Lifecycle → `defer`**；**C-3 WEN Audio Platform → `integrate`（纳入 V1，但须有正式接口规范与真实实现）** |
-| 产出 | 更新 `Product Constitution.md`（新增 §2.1 产品原则、§4.1.1 V1 排除项、§4.3 端点/Session 音量区分、§4.4 设备安全行为、§9 Platform 原则）、`Architecture Baseline.md`、`Proposals.md`、`README.md`、本文件 |
-| 提交 | 见下「路线图」；提交信息 `M6.5: synchronize V1 scope and architecture baseline` |
+| 产出 | 更新 `Product Constitution.md`（新增 §2.1 产品原则、§4.1.1 V1 排除项、§4.3 端点/Session 音量区分、§4.4 设备安全行为、§9 Platform 原则）、`Architecture Baseline.md`（§2.2 类型表、§4 未决点表、§5 红线、新增 §6）、`Proposals.md`（P-1/P-5/P-6 改写，新增 P-7/P-8，Rejected 表 +5）、`README.md`、本文件 |
+| 提交 | **`688174c`**，信息 `M6.5: synchronize V1 scope and architecture baseline`（5 文件 +306/−42） |
+| 报告 | `docs\stage-reports\M6.5_Documentation_Sync.md`（13 节，**仓库内**） |
+| 性质 | **纯文档同步，`src\` 零改动，`archive\` 零改动**；提交后 Git 工作区完全干净 |
 
 ---
 
