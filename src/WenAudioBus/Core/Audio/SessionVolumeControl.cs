@@ -10,8 +10,10 @@ namespace WenAudioBus.Core.Audio;
 /// <para>
 /// Deliberately kept separate from observation: <see cref="AudioSessionSnapshot"/>
 /// stays an immutable observation record, and this type is the only place that
-/// writes to Windows audio. It is session-scoped only — WEN never touches the
-/// endpoint (system master) volume or the output device.
+/// writes a <b>session</b> volume. It is session-scoped only — the endpoint
+/// (system master) volume of the output device is a different surface with its
+/// own type, <see cref="EndpointVolumeControl"/> (M7), and neither ever writes
+/// through the other.
 /// </para>
 /// <para>
 /// The <c>ISimpleAudioVolume</c> pointer is obtained by QueryInterface on the
