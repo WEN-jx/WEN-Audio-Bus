@@ -1,0 +1,324 @@
+using System.Text.RegularExpressions;
+
+namespace WenBusVerify;
+
+/// <summary>
+/// Repository-level invariants. These read files only; no product code runs and
+/// no audio device is touched, so they are always available even when the
+/// running instance blocks runtime testing.
+/// </summary>
+internal static class StaticChecks
+{
+    public static IEnumerable<TestCase> All(string repoRoot)
+    {
+        yield return new TestCase(
+            "S1-STA-001",
+            "Product project has zero third-party and zero project references",
+            CaseKind.Static,
+            "Repository present at the recorded root.",
+            "Read src/WenAudioBus/WenAudioBus.csproj and count PackageReference / ProjectReference items.",
+            "Zero PackageReference and zero ProjectReference in the product project.",
+            ctx => CountReferences(ctx));
+
+        yield return new TestCase(
+            "S1-STA-002",
+            "Shipped solution contains exactly one project",
+            CaseKind.Static,
+            "WENAudioBus.slnx present.",
+            "Count <Project .../> entries in WENAudioBus.slnx.",
+            "Exactly one project, and it is src/WenAudioBus/WenAudioBus.csproj.",
+            ctx => CountSolutionProjects(ctx));
+
+        yield return new TestCase(
+            "S1-STA-003",
+            "No non-public device-routing API is declared or called",
+            CaseKind.Static,
+            "src/ readable.",
+            "Search every src file for IPolicyConfig / IAudioPolicyConfigFactory.",
+            "No occurrence outside the documented 'Deliberately absent' comment block.",
+            ctx => ForbiddenApiScan(ctx));
+
+        yield return new TestCase(
+            "S1-STA-004",
+            "No IPC surface exists in the product (V1 boundary N-12)",
+            CaseKind.Static,
+            "src/ readable.",
+            "Search src for NamedPipe / PipeStream / MemoryMapped / Socket / JSON-RPC / WEN.Audio.Platform.",
+            "Zero matches: V1 has no IPC and no Platform adapter yet.",
+            ctx => IpcScan(ctx));
+
+        yield return new TestCase(
+            "S1-STA-005",
+            "Timer and thread inventory matches the low-power design",
+            CaseKind.Static,
+            "src/ readable.",
+            "Count DispatcherTimer constructions and 'new Thread' occurrences.",
+            "Exactly 3 DispatcherTimers and exactly 1 Thread (the single-instance listener).",
+            ctx => TimerThreadInventory(ctx));
+
+        yield return new TestCase(
+            "S1-STA-006",
+            "Product version constants agree",
+            CaseKind.Static,
+            "ProductInfo.cs and WenAudioBus.csproj present.",
+            "Compare ProductInfo.Version with the csproj <Version>.",
+            "Identical version strings.",
+            ctx => VersionAgreement(ctx));
+
+        yield return new TestCase(
+            "S1-STA-007",
+            "Frozen archive stays out of the shipped solution",
+            CaseKind.Static,
+            "archive/FROZEN.md present.",
+            "Check FROZEN.md exists and that the solution references no archive path.",
+            "FROZEN.md present; solution references no Driver/Engine/archive project.",
+            ctx => FrozenBoundary(ctx));
+
+        yield return new TestCase(
+            "S1-STA-008",
+            "No third-party test framework is referenced",
+            CaseKind.Static,
+            "Repository readable.",
+            "Search the repository for xunit / nunit / mstest / Microsoft.NET.Test references.",
+            "Zero matches: the verifier is dependency-free by design.",
+            ctx => NoTestFramework(ctx));
+
+        yield return new TestCase(
+            "S1-STA-009",
+            "No audio streaming surface exists (V1 boundary N-08)",
+            CaseKind.Static,
+            "src/ readable.",
+            "Search src for IAudioRenderClient / IAudioCaptureClient / IAudioClient declarations or usage.",
+            "Zero occurrences: the Control Plane never opens an audio stream.",
+            ctx => NoAudioStream(ctx));
+    }
+
+    private static CaseVerdict CountReferences(VerifyContext ctx)
+    {
+        var path = Path.Combine(ctx.ProductProjectDirectory, "WenAudioBus.csproj");
+        if (!File.Exists(path))
+        {
+            return CaseVerdict.Fail($"missing {path}");
+        }
+
+        var text = File.ReadAllText(path);
+        var packages = Regex.Matches(text, "<PackageReference\\b").Count;
+        var projects = Regex.Matches(text, "<ProjectReference\\b").Count;
+
+        return packages == 0 && projects == 0
+            ? CaseVerdict.Pass($"PackageReference={packages}, ProjectReference={projects}")
+            : CaseVerdict.Fail($"PackageReference={packages}, ProjectReference={projects}");
+    }
+
+    private static CaseVerdict CountSolutionProjects(VerifyContext ctx)
+    {
+        var path = Path.Combine(ctx.RepoRoot, "WENAudioBus.slnx");
+        if (!File.Exists(path))
+        {
+            return CaseVerdict.Fail($"missing {path}");
+        }
+
+        var text = File.ReadAllText(path);
+        var projects = Regex.Matches(text, "<Project\\s+Path=\"([^\"]+)\"").Select(m => m.Groups[1].Value).ToList();
+
+        if (projects.Count != 1)
+        {
+            return CaseVerdict.Fail($"project count = {projects.Count}: {string.Join(", ", projects)}");
+        }
+
+        var normalised = projects[0].Replace('\\', '/');
+        return normalised.Equals("src/WenAudioBus/WenAudioBus.csproj", StringComparison.OrdinalIgnoreCase)
+            ? CaseVerdict.Pass($"1 project: {normalised}")
+            : CaseVerdict.Fail($"unexpected project: {normalised}");
+    }
+
+    private static CaseVerdict ForbiddenApiScan(VerifyContext ctx)
+    {
+        var hits = new List<string>();
+        foreach (var file in ctx.SourceFiles())
+        {
+            var lines = File.ReadAllLines(file);
+            for (var i = 0; i < lines.Length; i++)
+            {
+                var line = lines[i];
+                if (line.Contains("IPolicyConfig", StringComparison.Ordinal)
+                    || line.Contains("IAudioPolicyConfigFactory", StringComparison.Ordinal))
+                {
+                    var isComment = line.TrimStart().StartsWith("//", StringComparison.Ordinal);
+                    if (!isComment)
+                    {
+                        hits.Add($"{Path.GetFileName(file)}:{i + 1}: {line.Trim()}");
+                    }
+                }
+            }
+        }
+
+        return hits.Count == 0
+            ? CaseVerdict.Pass("no non-comment occurrence of IPolicyConfig / IAudioPolicyConfigFactory")
+            : CaseVerdict.Fail($"{hits.Count} live occurrence(s): {string.Join(" | ", hits)}");
+    }
+
+    private static CaseVerdict IpcScan(VerifyContext ctx)
+    {
+        string[] needles =
+        [
+            "NamedPipe", "PipeStream", "MemoryMapped", "JsonRpc", "JSON-RPC",
+            "WEN.Audio.Platform", "System.Net.Sockets", "CreateFileW",
+        ];
+
+        var hits = new List<string>();
+        foreach (var file in ctx.SourceFiles())
+        {
+            var text = File.ReadAllText(file);
+            foreach (var needle in needles)
+            {
+                if (text.Contains(needle, StringComparison.OrdinalIgnoreCase))
+                {
+                    hits.Add($"{Path.GetFileName(file)}:{needle}");
+                }
+            }
+        }
+
+        return hits.Count == 0
+            ? CaseVerdict.Pass("zero IPC indicators in src")
+            : CaseVerdict.Fail($"{hits.Count} indicator(s): {string.Join(" | ", hits)}");
+    }
+
+    private static CaseVerdict TimerThreadInventory(VerifyContext ctx)
+    {
+        var timers = new List<string>();
+        var threads = new List<string>();
+        foreach (var file in ctx.SourceFiles())
+        {
+            if (!file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var lines = File.ReadAllLines(file);
+            for (var i = 0; i < lines.Length; i++)
+            {
+                var line = lines[i];
+                if (line.Contains("new DispatcherTimer", StringComparison.Ordinal))
+                {
+                    timers.Add($"{Path.GetFileName(file)}:{i + 1}");
+                }
+
+                if (Regex.IsMatch(line, @"new\s+Thread\s*\("))
+                {
+                    threads.Add($"{Path.GetFileName(file)}:{i + 1}");
+                }
+            }
+        }
+
+        var ok = timers.Count == 3 && threads.Count == 1;
+        var actual = $"DispatcherTimer={timers.Count} [{string.Join(", ", timers)}]; new Thread={threads.Count} [{string.Join(", ", threads)}]";
+        return ok ? CaseVerdict.Pass(actual) : CaseVerdict.Fail(actual);
+    }
+
+    private static CaseVerdict VersionAgreement(VerifyContext ctx)
+    {
+        var infoPath = Path.Combine(ctx.ProductProjectDirectory, "Core", "ProductInfo.cs");
+        var projPath = Path.Combine(ctx.ProductProjectDirectory, "WenAudioBus.csproj");
+        if (!File.Exists(infoPath) || !File.Exists(projPath))
+        {
+            return CaseVerdict.Fail("ProductInfo.cs or WenAudioBus.csproj missing");
+        }
+
+        var infoText = File.ReadAllText(infoPath);
+        var projText = File.ReadAllText(projPath);
+
+        var infoVersion = Regex.Match(infoText, @"Version\s*=\s*""([^""]+)""").Groups[1].Value;
+        var projVersion = Regex.Match(projText, @"<Version>([^<]+)</Version>").Groups[1].Value;
+
+        return infoVersion.Length > 0 && infoVersion == projVersion
+            ? CaseVerdict.Pass($"both {infoVersion}")
+            : CaseVerdict.Fail($"ProductInfo={infoVersion}, csproj={projVersion}");
+    }
+
+    private static CaseVerdict FrozenBoundary(VerifyContext ctx)
+    {
+        var frozen = Path.Combine(ctx.RepoRoot, "archive", "FROZEN.md");
+        if (!File.Exists(frozen))
+        {
+            return CaseVerdict.Fail("archive/FROZEN.md missing");
+        }
+
+        var slnx = Path.Combine(ctx.RepoRoot, "WENAudioBus.slnx");
+        var text = File.Exists(slnx) ? File.ReadAllText(slnx) : string.Empty;
+        var leaks = new[] { "archive", "Driver", "Engine" }
+            .Where(k => text.Contains(k, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        return leaks.Count == 0
+            ? CaseVerdict.Pass("FROZEN.md present; solution references no frozen asset")
+            : CaseVerdict.Fail($"solution mentions: {string.Join(", ", leaks)}");
+    }
+
+    private static CaseVerdict NoTestFramework(VerifyContext ctx)
+    {
+        // Scope: the shipped product only. The verifier's own sources legitimately
+        // mention these names in the text of this very check.
+        var hits = new List<string>();
+        var roots = new[] { Path.Combine(ctx.RepoRoot, "src") };
+        foreach (var root in roots.Where(Directory.Exists))
+        {
+            foreach (var file in Directory.EnumerateFiles(root, "*.*", SearchOption.AllDirectories))
+            {
+                if (file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase)
+                    || file.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var ext = Path.GetExtension(file);
+                if (!ext.Equals(".csproj", StringComparison.OrdinalIgnoreCase)
+                    && !ext.Equals(".cs", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var text = File.ReadAllText(file);
+                foreach (var needle in new[] { "xunit", "nunit", "mstest", "Microsoft.NET.Test" })
+                {
+                    if (text.Contains(needle, StringComparison.OrdinalIgnoreCase))
+                    {
+                        hits.Add($"{Path.GetFileName(file)}:{needle}");
+                    }
+                }
+            }
+        }
+
+        return hits.Count == 0
+            ? CaseVerdict.Pass("no third-party test framework referenced")
+            : CaseVerdict.Fail(string.Join(" | ", hits));
+    }
+
+    private static CaseVerdict NoAudioStream(VerifyContext ctx)
+    {
+        string[] needles = ["IAudioRenderClient", "IAudioCaptureClient", "IAudioClient", "WASAPI", "Loopback"];
+        var hits = new List<string>();
+        foreach (var file in ctx.SourceFiles())
+        {
+            var lines = File.ReadAllLines(file);
+            for (var i = 0; i < lines.Length; i++)
+            {
+                foreach (var needle in needles)
+                {
+                    if (lines[i].Contains(needle, StringComparison.Ordinal))
+                    {
+                        var isComment = lines[i].TrimStart().StartsWith("//", StringComparison.Ordinal);
+                        if (!isComment)
+                        {
+                            hits.Add($"{Path.GetFileName(file)}:{i + 1}:{needle}");
+                        }
+                    }
+                }
+            }
+        }
+
+        return hits.Count == 0
+            ? CaseVerdict.Pass("no audio streaming API outside comments")
+            : CaseVerdict.Fail(string.Join(" | ", hits));
+    }
+}

@@ -24,6 +24,12 @@
     <None Update="Assets\wen.ico" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Build-metadata only: lets tools/WenBusVerify exercise the internal
+         Core types directly. No behaviour change, no extra dependency. -->
+    <InternalsVisibleTo Include="WenBusVerify" />
+  </ItemGroup>
+
   <!--
     M9 scope: the minimum device safety behaviour on top of M7's system master
     volume. An IMMNotificationClient notices that the default output device

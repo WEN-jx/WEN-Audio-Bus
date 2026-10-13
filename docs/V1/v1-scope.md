@@ -114,3 +114,69 @@ V1 封板要求以下**全部**具备实现与验收证据：
 - [ ] 安装 / 卸载 / 升级 / 启动流程
 
 **Driver 不属于 V1 必选项**；本机 WDK 未安装，Driver 不可编译，**不阻塞 V1 封板**。
+
+---
+
+## 6. V1 强制架构要求：Platform 1.0 Integration Boundary（**MUST**）
+
+> 依据用户 2026-10-13 追加的 MUST 级要求；适用于 **V1 全部阶段**，与 C-5 裁决一致并进一步细化。
+
+### 6.1 必须建立（不得写死在核心逻辑中）
+
+V1 必须建立正式的 **WEN Audio Platform 1.0 Integration Boundary**，具备：
+
+| # | 构件 | 说明 |
+|---|---|---|
+| B-01 | **Platform Adapter** | 独立模块边界；核心逻辑不得内联 Platform 调用 |
+| B-02 | **Platform 1.0 公共契约兼容层** | 以 Platform 实际公共契约为准；**不得**修改或发明协议 |
+| B-03 | **Audio Bus 独立 App Identity** | 保留 Audio Bus 自己的身份体系 |
+| B-04 | **身份映射边界** | 显式边界；**禁止**把 App Identity 变成 Asset Identity |
+| B-05 | **Platform 连接管理接口** | 连接 / 断开 / 重连 / 状态查询 |
+| B-06 | **Capability 查询与声明接口** | 以 Platform 1.0 实际契约为准 |
+| B-07 | **事件与任务适配边界** | **仅**实现正式契约支持的能力 |
+| B-08 | **错误 / 超时 / 断连 / 降级处理** | 明确的失败语义，不得假装成功 |
+| B-09 | **Mock Platform 测试环境** | 用于本地契约验证 |
+
+**硬约束**：不得把真实 Platform 进程、IPC 或网络连接**写死**在 Audio Bus 核心逻辑中。
+
+### 6.2 独立运行要求（Platform 不可用时）
+
+Audio Bus 必须**完全正常**：启动、Tray、Compact Panel、应用音量、应用静音、主音量、本地 Snapshot。
+**不得**因 Platform 离线而阻塞 UI 或音频控制。
+
+### 6.3 V1 验收项（8 项，全部必须通过）
+
+1. Adapter 接口构建
+2. Platform 1.0 契约兼容性验证
+3. Mock Platform 通信测试
+4. 身份隔离测试
+5. Platform 离线启动测试
+6. Platform 连接失败测试
+7. 断连后核心功能继续工作测试
+8. 本地状态不依赖 Platform 测试
+
+### 6.4 反冒充条款（**关键**）
+
+**禁止**使用空接口、占位类、永远返回成功的 Mock，或没有实际调用路径的伪集成来冒充 Adapter 完成。
+发布报告必须**明确标记四态**：
+
+| 状态 | 含义 |
+|---|---|
+| **Adapter Prepared** | 骨架 / 边界 / 接口定义完成 |
+| **Contract Compatible** | 与 Platform 1.0 公共契约逐项比对通过 |
+| **Mock Verified** | 以 Mock Platform 验证本地契约行为 |
+| **Real Platform Integration Pending** | 真实接入**未完成**（当前状态） |
+
+只有真实 Platform 接口完成**双向通信并通过恢复测试**后，才可标记 **Real Platform Integration Complete**。
+
+### 6.5 未来接入要求
+
+未来正式接入应**尽量通过 Adapter 层**完成，**不应**重写 Audio Bus Core、Core Audio 控制逻辑或用户设置体系。
+若现有架构无法满足，必须在 **V1 发布前**报告原因、影响与**最小改造方案**。
+
+### 6.6 对既有条目的影响
+
+- **M-11** 由「Adapter 骨架 + Mock 验证」扩展为 §6.1 的 **B-01 … B-09** 全套构件。
+- **N-12**（不得修改 Platform 公共协议）与 **N-14**（Platform 不得成为运行前置）**继续有效**，且被 §6.2、§6.4 强化。
+- **Stage 6** 范围据此扩展（原计划仅 Adapter 骨架 + Mock）。
+
