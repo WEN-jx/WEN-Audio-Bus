@@ -172,7 +172,7 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     /// </summary>
     private string MasterDeviceText => _master is null
         ? "not started"
-        : $"follows {(_master.DeviceId is { Length: > 0 } id ? id : "none")}   ·   device notifications {(_master.NotificationsSubscribed ? "subscribed" : "not subscribed")}   ·   resolves {_master.ResolveCount}   ·   device changes {_master.DefaultDeviceChanges}";
+        : $"follows {(_master.DeviceName is { Length: > 0 } name ? name : "unnamed")}   ·   {(_master.DeviceId is { Length: > 0 } id ? id : "none")}   ·   device notifications {(_master.NotificationsSubscribed ? "subscribed" : "not subscribed")}   ·   resolves {_master.ResolveCount}   ·   device changes {_master.DefaultDeviceChanges}";
 
     /// <summary>
     /// Startup-registration state, owned by the composition root (which is the

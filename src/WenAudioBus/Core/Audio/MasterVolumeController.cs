@@ -66,6 +66,14 @@ internal sealed class MasterVolumeController : IDisposable
     /// </summary>
     private string? _deviceId;
 
+    /// <summary>
+    /// Friendly name of the device the control is following, as Windows shows it
+    /// ("Speakers (Realtek(R) Audio)"). Read once per device change from the
+    /// device's property store. Null when Windows could not supply one, in which
+    /// case the UI falls back to a generic label rather than showing nothing.
+    /// </summary>
+    private string? _deviceName;
+
     // Note: no IMMDevice is retained. The device proxy is only needed to
     // activate the volume interface; the activated object has its own COM
     // reference, so the proxy is released as soon as it has been used. Holding
@@ -104,6 +112,12 @@ internal sealed class MasterVolumeController : IDisposable
     /// Diagnostics only; may be null when there is no enumerator.
     /// </summary>
     public string? DeviceId => _deviceId;
+
+    /// <summary>
+    /// Friendly name of the followed device, or null when Windows did not
+    /// supply one. Display only: nothing in the control plane depends on it.
+    /// </summary>
+    public string? DeviceName => _deviceName;
 
     /// <summary>
     /// How many times the followed device was found to be a different one than
@@ -317,6 +331,11 @@ internal sealed class MasterVolumeController : IDisposable
     /// </summary>
     private void BindEndpoint(IMMDevice device, string? id)
     {
+        // The name is read from the same device proxy the volume control is
+        // activated from, so it costs one property lookup per device change and
+        // never runs on a timer.
+        _deviceName = TryGetFriendlyName(device);
+
         var control = EndpointVolumeControl.TryCreate(device);
         if (control is not { IsAvailable: true })
         {
@@ -424,6 +443,63 @@ internal sealed class MasterVolumeController : IDisposable
         catch (InvalidComObjectException)
         {
             return null;
+        }
+    }
+
+    /// <summary>
+    /// Reads the device's friendly name from its read-only property store.
+    /// </summary>
+    /// <remarks>
+    /// Purely presentational: any failure — a device that has gone away, a store
+    /// that will not open, a value of an unexpected type — is answered with null
+    /// and the UI falls back to a generic label. Nothing here can make the
+    /// volume control unavailable, and nothing here writes to the device.
+    /// </remarks>
+    private static string? TryGetFriendlyName(IMMDevice device)
+    {
+        IPropertyStore? store = null;
+        try
+        {
+            device.OpenPropertyStore(Stgm.Read, out store);
+
+            if (store is null)
+            {
+                return null;
+            }
+
+            var key = DevicePropertyKeys.FriendlyName;
+            store.GetValue(ref key, out var value);
+
+            try
+            {
+                if (value.VarType != PropVariantType.LpwStr || value.Value1 == IntPtr.Zero)
+                {
+                    return null;
+                }
+
+                var name = Marshal.PtrToStringUni(value.Value1);
+                return string.IsNullOrWhiteSpace(name) ? null : name.Trim();
+            }
+            finally
+            {
+                // VT_LPWSTR payloads are allocated with CoTaskMemAlloc.
+                if (value.Value1 != IntPtr.Zero)
+                {
+                    Marshal.FreeCoTaskMem(value.Value1);
+                }
+            }
+        }
+        catch (COMException)
+        {
+            return null;
+        }
+        catch (InvalidComObjectException)
+        {
+            return null;
+        }
+        finally
+        {
+            SafeRelease(store);
         }
     }
 

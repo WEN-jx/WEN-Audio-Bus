@@ -39,6 +39,14 @@ internal static class Stage6Checks
     private const string DefaultPlatformRepoRoot = @"E:\WorkBuddy Ai\2026-10-12-21-01-52\WEN-Audio-Platform";
 
     /// <summary>Every COM interface the product is allowed to declare.</summary>
+    /// <remarks>
+    /// The last entry is the only non-Core-Audio interface: Stage 7 added a
+    /// read-only <c>IPropertyStore</c> lookup so the panel can name the default
+    /// output device (docs/V1/v1-scope.md M-02). It is a propsys control-plane
+    /// interface — it opens no stream and cannot process audio — and the
+    /// forbidden-token scan below still proves no render, capture, meter or
+    /// policy surface exists.
+    /// </remarks>
     private static readonly string[] AllowedComInterfaces =
     [
         "IMMDeviceEnumerator",
@@ -53,6 +61,7 @@ internal static class Stage6Checks
         "IAudioEndpointVolume",
         "IAudioEndpointVolumeCallback",
         "IMMNotificationClient",
+        "IPropertyStore",
     ];
 
     /// <summary>Audio interfaces and entry points that would mean a Data Plane had crept in.</summary>

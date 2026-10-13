@@ -27,6 +27,9 @@ namespace WenAudioBus.Core.Audio;
 //     UnregisterEndpointNotificationCallback
 //   IMMDeviceCollection.GetCount / Item
 //   IMMDevice.GetId / Activate
+//   IMMDevice.OpenPropertyStore -> IPropertyStore.GetValue   (V1: read-only
+//     friendly name of the default output device, so the compact panel can name
+//     the device the master volume belongs to)
 //   IAudioSessionManager2.GetSessionEnumerator /
 //     RegisterSessionNotification / UnregisterSessionNotification
 //   IAudioSessionEnumerator.GetCount / GetSession
@@ -51,6 +54,11 @@ namespace WenAudioBus.Core.Audio;
 // IChannelAudioVolume, IAudioMeterInformation,
 // IPolicyConfig, IAudioPolicyConfigFactory,
 // ActivateAudioInterfaceAsync / process loopback.
+//
+// IPropertyStore is the one non-Core-Audio interface declared here. It is a
+// propsys control-plane interface, used for a single read-only lookup: the
+// friendly name of the default output device. It opens no stream, takes no
+// audio path and cannot process audio.
 // ---------------------------------------------------------------------------
 
 internal enum AudioSessionStateKind
@@ -151,9 +159,76 @@ internal interface IMMDevice
 {
     void Activate(ref Guid iid, uint dwClsCtx, IntPtr pActivationParams,
                   [MarshalAs(UnmanagedType.IUnknown)] out object ppInterface);
-    void OpenPropertyStore(uint stgmAccess, out IntPtr ppProperties);
+    void OpenPropertyStore(uint stgmAccess, out IPropertyStore ppProperties);
     void GetId([MarshalAs(UnmanagedType.LPWStr)] out string ppstrId);
     void GetState(out DeviceState pdwState);
+}
+
+// ---------------------------------------------------------------------------
+// V1 — read-only device property access (friendly name)
+// ---------------------------------------------------------------------------
+
+internal static class Stgm
+{
+    /// <summary>STGM_READ: the property store is only ever read, never written.</summary>
+    public const uint Read = 0;
+}
+
+internal static class DevicePropertyKeys
+{
+    /// <summary>
+    /// PKEY_Device_FriendlyName — the name Windows itself shows for the device
+    /// in Settings and in the volume flyout.
+    /// </summary>
+    public static readonly PropertyKey FriendlyName = new()
+    {
+        FormatId = new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"),
+        PropertyId = 14,
+    };
+}
+
+internal static class PropVariantType
+{
+    /// <summary>VT_LPWSTR — a CoTaskMem-allocated UTF-16 string.</summary>
+    public const ushort LpwStr = 31;
+}
+
+/// <summary>
+/// <c>PROPVARIANT</c>, declared at its full size so the property store can
+/// write one through an <c>out</c> parameter.
+/// </summary>
+/// <remarks>
+/// The native type is a 4x <c>ushort</c> header followed by a 16-byte union on
+/// x64. Only the union's first pointer is ever read, and only when the type is
+/// <see cref="PropVariantType.LpwStr"/>; the second pointer exists so the struct
+/// is the size the callee will write.
+/// </remarks>
+[StructLayout(LayoutKind.Sequential)]
+internal struct PropVariant
+{
+    public ushort VarType;
+    public ushort Reserved1;
+    public ushort Reserved2;
+    public ushort Reserved3;
+    public IntPtr Value1;
+    public IntPtr Value2;
+}
+
+/// <summary>
+/// The property store of a device. Declared because <c>IMMDevice</c> exposes it
+/// by vtable position; only <c>GetValue</c> is ever called, and only to read the
+/// device's friendly name.
+/// </summary>
+[ComImport]
+[Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99")]
+[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IPropertyStore
+{
+    void GetCount(out uint cProps);
+    void GetAt(uint iProp, out PropertyKey pkey);
+    void GetValue(ref PropertyKey key, out PropVariant pv);
+    void SetValue(ref PropertyKey key, ref PropVariant pv);
+    void Commit();
 }
 
 // ---------------------------------------------------------------------------

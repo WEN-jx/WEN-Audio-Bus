@@ -49,6 +49,20 @@ internal sealed class MasterVolumeViewModel : INotifyPropertyChanged, IMixerDrag
 
     public string Title => "系统主音量";
 
+    /// <summary>
+    /// Which output device this master volume belongs to, as Windows names it.
+    /// </summary>
+    /// <remarks>
+    /// Display only. Falls back to a generic label when Windows supplies no
+    /// friendly name, so the row never reads as if the device were unknown.
+    /// </remarks>
+    public string DeviceName => string.IsNullOrWhiteSpace(_controller.DeviceName)
+        ? "默认输出设备"
+        : _controller.DeviceName!;
+
+    /// <summary>Connection state of the followed device, shown next to its name.</summary>
+    public string DeviceStateText => _volumeAvailable ? "已连接" : "未连接";
+
     /// <summary>False when there is no usable default output device right now.</summary>
     public bool VolumeAvailable
     {
@@ -59,6 +73,7 @@ internal sealed class MasterVolumeViewModel : INotifyPropertyChanged, IMixerDrag
             {
                 Raise(nameof(VolumeBrush));
                 Raise(nameof(VolumeText));
+                Raise(nameof(DeviceStateText));
             }
         }
     }
@@ -178,6 +193,10 @@ internal sealed class MasterVolumeViewModel : INotifyPropertyChanged, IMixerDrag
             ControlNote = _controller.IsAvailable
                 ? string.Empty
                 : $"不可用（{_controller.LastError ?? "未知原因"}）";
+
+            // The device name follows the device the controller has resolved, so
+            // it is refreshed here alongside the availability state.
+            Raise(nameof(DeviceName));
 
             // User interaction wins: while a drag is in flight the pointer owns
             // the value, not the model.

@@ -98,8 +98,13 @@
                            VerticalAlignment="Center" Margin="0,0,10,0" />
 
                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding Title}" FontSize="12.5" FontWeight="SemiBold"
-                               Foreground="#FFDCDCDC" />
+                    <TextBlock FontSize="12.5" FontWeight="SemiBold"
+                               Foreground="#FFDCDCDC" TextTrimming="CharacterEllipsis">
+                        <Run Text="{Binding Title, Mode=OneWay}" />
+                        <Run Text="  ·  " Foreground="#FF7A8490" FontWeight="Normal" />
+                        <Run Text="{Binding DeviceName, Mode=OneWay}"
+                             Foreground="#FF9A9A9A" FontWeight="Normal" />
+                    </TextBlock>
                     <TextBlock Text="{Binding ControlNote}" FontSize="10" Foreground="#FF7A8490"
                                TextTrimming="CharacterEllipsis" Margin="0,1,0,0">
                         <TextBlock.Style>

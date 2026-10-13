@@ -8,7 +8,12 @@ internal static class ProductInfo
 {
     public const string Name = "WEN Audio Bus";
 
-    public const string Version = "0.7.0";
+    /// <summary>
+    /// Product version. Mirrors <c>Version</c> in WenAudioBus.csproj; the
+    /// Stage 7 acceptance suite asserts the two are the same string.
+    /// </summary>
+    public const string Version = "1.0.0";
 
-    public const string Stage = "M9 - Device Safety";
+    /// <summary>The release this build belongs to.</summary>
+    public const string Stage = "V1";
 }

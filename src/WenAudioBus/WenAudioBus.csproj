@@ -12,7 +12,18 @@
     <RootNamespace>WenAudioBus</RootNamespace>
     <Product>WEN Audio Bus</Product>
     <AssemblyTitle>WEN Audio Bus</AssemblyTitle>
-    <Version>0.7.0</Version>
+
+    <!--
+      V1 release version. Declared once here so the assembly, the file and the
+      informational version can never drift apart; ProductInfo.Version mirrors
+      the same value for the UI and for the Platform registration.
+    -->
+    <Version>1.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <InformationalVersion>1.0.0</InformationalVersion>
+    <!-- Keep InformationalVersion exactly "1.0.0" instead of "1.0.0+<sha>". -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
 
     <ApplicationIcon>Assets\wen.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
