@@ -4,6 +4,7 @@
     Removes only what the installer created:
       * the per-user program folder
       * the Start Menu shortcut in the current user's profile
+      * the desktop shortcut, and only when it is this product's
       * the HKCU uninstall entry
 
     It deliberately keeps everything the user created:
@@ -95,7 +96,58 @@ if (-not $KeepShortcut) {
     }
 }
 
-# ---- 6. Done ---------------------------------------------------------------
+# ---- 6. Desktop shortcut (best effort, and only if it is ours) --------------
+# A shortcut of the same name that does not point at this product was not put
+# there by WEN, so it is left alone. The desktop folder is asked of the shell
+# because a redirected desktop is not %USERPROFILE%\Desktop.
+if (-not $KeepShortcut) {
+    $desktop = [Environment]::GetFolderPath('Desktop')
+    if (-not [string]::IsNullOrWhiteSpace($desktop)) {
+        $desktopShortcut = Join-Path $desktop "$ProductName.lnk"
+        if (Test-Path -LiteralPath $desktopShortcut) {
+            $target = ''
+            try {
+                $probe = New-Object -ComObject WScript.Shell
+                try {
+                    $target = $probe.CreateShortcut($desktopShortcut).TargetPath
+                }
+                finally {
+                    [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($probe)
+                }
+            }
+            catch {
+                $target = ''
+            }
+
+            $isOurs = $false
+            if (-not [string]::IsNullOrWhiteSpace($target)) {
+                $leaf = Split-Path -Leaf $target
+                $isOurs =
+                    $leaf.Equals($ExeName, [System.StringComparison]::OrdinalIgnoreCase) -or
+                    $target.StartsWith($InstallDir, [System.StringComparison]::OrdinalIgnoreCase)
+            }
+
+            if (-not $isOurs) {
+                Write-Step 'desktop shortcut was not created by WEN; kept'
+            }
+            else {
+                try {
+                    Remove-Item -LiteralPath $desktopShortcut -Force -ErrorAction Stop
+                    Write-Step 'desktop shortcut removed'
+                }
+                catch {
+                    Write-Host ''
+                    Write-Host '  WARNING: the desktop shortcut could not be removed.' -ForegroundColor Yellow
+                    Write-Host "           $desktopShortcut" -ForegroundColor Yellow
+                    Write-Host "           $($_.Exception.Message)" -ForegroundColor Yellow
+                    Write-Host '           Delete it by hand if you want it gone.' -ForegroundColor Yellow
+                }
+            }
+        }
+    }
+}
+
+# ---- 7. Done ---------------------------------------------------------------
 Write-Host '--------------------------------------------------------------'
 Write-Host "$ProductName removed." -ForegroundColor Green
 Write-Host ''

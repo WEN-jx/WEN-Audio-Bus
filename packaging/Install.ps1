@@ -5,7 +5,9 @@
       * installs into %LOCALAPPDATA%\WEN Audio Bus - never into Program Files
       * needs no administrator rights and never elevates
       * writes no HKLM value; the uninstall entry lives under HKCU
-      * creates a Start Menu shortcut in the current user's profile only
+      * creates a Start Menu shortcut and a desktop shortcut, both in the
+        current user's profile only; the desktop folder is asked of the shell
+        rather than assumed, so a redirected desktop still works
       * installs no driver, no service and no scheduled task
       * never touches the user's settings or snapshot data
       * copies an explicit, auditable payload and nothing else
@@ -173,13 +175,97 @@ if (-not $NoShortcut) {
     }
 }
 
-# ---- 7. Done ---------------------------------------------------------------
+# ---- 7. Desktop shortcut (current user only, best effort) -------------------
+# This is the shortcut people actually reach for, so it is created as well, with
+# the same properties as the Start Menu one: the installed executable as target,
+# no launch arguments, the install folder as working directory and the product's
+# own icon.
+#
+# Two rules keep it safe:
+#   * the desktop folder is asked of the shell, never assumed to be
+#     %USERPROFILE%\Desktop. On a machine whose desktop is redirected that path
+#     is not the desktop at all, and the shortcut would be invisible to the user.
+#   * an existing shortcut under the same name is only rewritten when it already
+#     belongs to this product. Anything else the user keeps on the desktop is
+#     left exactly as it is.
+$desktopShortcutPath = $null
+$desktopShortcutOk = $true
+if (-not $NoShortcut) {
+    $desktop = [Environment]::GetFolderPath('Desktop')
+    if (-not [string]::IsNullOrWhiteSpace($desktop)) {
+        $desktopShortcutPath = Join-Path $desktop "$ProductName.lnk"
+
+        $belongsToProduct = $true
+        if (Test-Path -LiteralPath $desktopShortcutPath) {
+            $existingTarget = ''
+            try {
+                $probe = New-Object -ComObject WScript.Shell
+                try {
+                    $existingTarget = $probe.CreateShortcut($desktopShortcutPath).TargetPath
+                }
+                finally {
+                    [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($probe)
+                }
+            }
+            catch {
+                $existingTarget = ''
+            }
+
+            $belongsToProduct = $false
+            if (-not [string]::IsNullOrWhiteSpace($existingTarget)) {
+                $existingLeaf = Split-Path -Leaf $existingTarget
+                $belongsToProduct =
+                    $existingLeaf.Equals($ExeName, [System.StringComparison]::OrdinalIgnoreCase) -or
+                    $existingTarget.StartsWith($InstallDir, [System.StringComparison]::OrdinalIgnoreCase)
+            }
+        }
+
+        if (-not $belongsToProduct) {
+            $desktopShortcutOk = $false
+            Write-Host ''
+            Write-Host '  NOTE: a shortcut with this name is already on the desktop and' -ForegroundColor Yellow
+            Write-Host "        it does not belong to $ProductName, so it was left alone:" -ForegroundColor Yellow
+            Write-Host "        $desktopShortcutPath" -ForegroundColor Yellow
+        }
+        else {
+            try {
+                $shell = New-Object -ComObject WScript.Shell
+                try {
+                    $shortcut = $shell.CreateShortcut($desktopShortcutPath)
+                    $shortcut.TargetPath = $installedExe
+                    $shortcut.Arguments = ''
+                    $shortcut.WorkingDirectory = $InstallDir
+                    $shortcut.IconLocation = "$installedExe,0"
+                    $shortcut.Description = $ProductName
+                    $shortcut.Save()
+                }
+                finally {
+                    [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($shell)
+                }
+                Write-Step "desktop:  $desktopShortcutPath"
+            }
+            catch {
+                $desktopShortcutOk = $false
+                Write-Host ''
+                Write-Host '  WARNING: the desktop shortcut could not be written.' -ForegroundColor Yellow
+                Write-Host "           $desktopShortcutPath" -ForegroundColor Yellow
+                Write-Host "           $($_.Exception.Message)" -ForegroundColor Yellow
+                Write-Host '           Everything else is installed. You can start WEN from' -ForegroundColor Yellow
+                Write-Host "           $installedExe" -ForegroundColor Yellow
+                Write-Host '           or create the shortcut yourself later.' -ForegroundColor Yellow
+            }
+        }
+    }
+}
+
+# ---- 8. Done ---------------------------------------------------------------
 Write-Host '--------------------------------------------------------------'
 Write-Host "$ProductName $installedVersion installed." -ForegroundColor Green
 Write-Host ''
 Write-Host "  Program:      $installedExe"
 Write-Host "  Settings:     $DataDirectory"
 Write-Host "  Start menu:   $(if ($shortcutOk -and $shortcutPath) { $shortcutPath } else { 'not created' })"
+Write-Host "  Desktop:      $(if ($desktopShortcutOk -and $desktopShortcutPath) { $desktopShortcutPath } else { 'not created' })"
 Write-Host ''
 Write-Host '  Your settings and snapshots are never touched by setup.'
 Write-Host '  WEN starts quietly in the notification area; click its tray'

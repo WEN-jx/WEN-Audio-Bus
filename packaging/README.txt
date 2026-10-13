@@ -18,7 +18,10 @@ Install
 
 First start
 -----------
-  Start "WEN Audio Bus" from the Start Menu.
+  Double-click "WEN Audio Bus" on the desktop, or start it from the
+  Start Menu. Setup creates both shortcuts; they point at the same
+  program and carry no launch arguments.
+
   WEN opens no window: it waits quietly in the notification area
   (the tray, next to the clock).
 
@@ -53,13 +56,15 @@ Remove
   Double-click  Uninstall.cmd
   or use Windows Settings > Apps > Installed apps > WEN Audio Bus.
 
-  Removal deletes the program folder, the Start Menu shortcut and
-  the registry entry. It does NOT delete your personal data.
+  Removal deletes the program folder, the desktop shortcut, the
+  Start Menu shortcut and the registry entry. It does NOT delete your
+  personal data. A shortcut on the desktop that WEN did not create is
+  left alone.
 
-  If Windows is holding the Start Menu shortcut open, the installer
-  and the uninstaller print a warning and carry on - everything else
-  is still installed or removed. You can delete the shortcut by hand
-  later, or simply restart Explorer.
+  If Windows is holding a shortcut open, the installer and the
+  uninstaller print a warning and carry on - everything else is still
+  installed or removed. You can delete the shortcut by hand later, or
+  simply restart Explorer.
 
 Files in this package
 ---------------------

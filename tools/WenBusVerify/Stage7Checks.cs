@@ -183,7 +183,7 @@ internal static class Stage7Checks
             CaseKind.Static,
             "packaging/Install.ps1 present.",
             "Check the install root, the registry hive and the absence of elevation or service creation.",
-            "Installs under LOCALAPPDATA, registers under HKCU, and never touches HKLM, RunAs, a service or a driver.",
+            "Installs under LOCALAPPDATA, registers under HKCU, creates both shortcuts inside the current user's profile, and never touches HKLM, RunAs, a service or a driver.",
             ctx =>
             {
                 var script = RepoText(ctx, "packaging", "Install.ps1");
@@ -197,7 +197,8 @@ internal static class Stage7Checks
                     script,
                     "$env:LOCALAPPDATA",
                     "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\WENAudioBus",
-                    "[Environment]::GetFolderPath('Programs')");
+                    "[Environment]::GetFolderPath('Programs')",
+                    "[Environment]::GetFolderPath('Desktop')");
 
                 if (checks.Outcome != Outcome.Pass)
                 {
@@ -215,7 +216,7 @@ internal static class Stage7Checks
                 }
 
                 return CaseVerdict.Pass(
-                    "LOCALAPPDATA install root, HKCU registration, no HKLM / elevation / service / driver");
+                    "LOCALAPPDATA install root, HKCU registration, both shortcuts in the user profile, no HKLM / elevation / service / driver");
             });
 
         yield return new TestCase(
@@ -224,7 +225,7 @@ internal static class Stage7Checks
             CaseKind.Static,
             "packaging/Uninstall.ps1 present.",
             "Check what the uninstaller deletes and confirm the data directory is never a target.",
-            "It deletes the program folder, the shortcut and the HKCU entry, and never deletes the data directory.",
+            "It deletes the program folder, both of this product's shortcuts and the HKCU entry; it never deletes the data directory and never deletes a shortcut that is not ours.",
             ctx =>
             {
                 var script = RepoText(ctx, "packaging", "Uninstall.ps1");
@@ -238,7 +239,8 @@ internal static class Stage7Checks
                     script,
                     "Remove-Item -LiteralPath $InstallDir -Recurse -Force",
                     "Remove-Item -LiteralPath $UninstallKey -Recurse -Force",
-                    "$DataDirectory = 'E:\\WEN Audio Bus Data'");
+                    "$DataDirectory = 'E:\\WEN Audio Bus Data'",
+                    "[Environment]::GetFolderPath('Desktop')");
 
                 if (checks.Outcome != Outcome.Pass)
                 {
@@ -250,8 +252,18 @@ internal static class Stage7Checks
                     return CaseVerdict.Fail("the uninstaller deletes the user's data directory");
                 }
 
+                // The desktop shortcut must be removed only when it belongs to this
+                // product; a shortcut the user put there under the same name stays.
+                var guard = new[] { "$isOurs", "Split-Path -Leaf $target" };
+                var missing = guard.Where(m => !script.Contains(m, StringComparison.Ordinal)).ToList();
+                if (missing.Count > 0)
+                {
+                    return CaseVerdict.Fail(
+                        "the desktop shortcut is not guarded by an ownership check: " + string.Join(", ", missing));
+                }
+
                 return CaseVerdict.Pass(
-                    "program folder + shortcut + HKCU entry removed; data directory only named, never deleted");
+                    "program folder + both owned shortcuts + HKCU entry removed; data directory only named, never deleted");
             });
 
         yield return new TestCase(
