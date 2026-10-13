@@ -48,6 +48,15 @@ internal static class Program
             return 0;
         }
 
+        // Master volume check: a real, destructive-but-restored test of the
+        // machine's default output endpoint. Never part of the default case
+        // list, because it changes the audible volume for a few seconds.
+        if (args.Length > 0 && args[0].Equals("--master-volume-check", StringComparison.OrdinalIgnoreCase))
+        {
+            var checkOutput = ArgValue(args, "--out") ?? DefaultOutputDirectory;
+            return MasterVolumeCheck.Run(Path.Combine(checkOutput, "master-volume-check.json"));
+        }
+
         var repoRoot = ArgValue(args, "--repo") ?? DefaultRepoRoot;
         var outputDirectory = ArgValue(args, "--out") ?? DefaultOutputDirectory;
         var onlyKind = ArgValue(args, "--only");
