@@ -40,11 +40,11 @@ internal static class StaticChecks
 
         yield return new TestCase(
             "S1-STA-004",
-            "No IPC surface exists in the product (V1 boundary N-12)",
+            "IPC stays confined to the platform boundary (V1 boundary N-12)",
             CaseKind.Static,
             "src/ readable.",
-            "Search src for NamedPipe / PipeStream / MemoryMapped / Socket / JSON-RPC / WEN.Audio.Platform.",
-            "Zero matches: V1 has no IPC and no Platform adapter yet.",
+            "Search src for NamedPipe / PipeStream / MemoryMapped / Socket / JSON-RPC / WEN.Audio.Platform and locate each hit.",
+            "Every match sits under Integration/; the audio, settings, view model and tray code stay free of IPC.",
             ctx => IpcScan(ctx));
 
         yield return new TestCase(
@@ -167,21 +167,36 @@ internal static class StaticChecks
         ];
 
         var hits = new List<string>();
+        var escapes = new List<string>();
         foreach (var file in ctx.SourceFiles())
         {
+            var relative = Path.GetRelativePath(ctx.ProductProjectDirectory, file);
+            var confined = relative.StartsWith("Integration" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
             var text = File.ReadAllText(file);
             foreach (var needle in needles)
             {
-                if (text.Contains(needle, StringComparison.OrdinalIgnoreCase))
+                if (!text.Contains(needle, StringComparison.OrdinalIgnoreCase))
                 {
-                    hits.Add($"{Path.GetFileName(file)}:{needle}");
+                    continue;
+                }
+
+                hits.Add($"{relative}:{needle}");
+                if (!confined)
+                {
+                    escapes.Add($"{relative}:{needle}");
                 }
             }
         }
 
-        return hits.Count == 0
-            ? CaseVerdict.Pass("zero IPC indicators in src")
-            : CaseVerdict.Fail($"{hits.Count} indicator(s): {string.Join(" | ", hits)}");
+        // Stage 1 asserted there was no IPC at all, because V1 had no Platform
+        // boundary yet. Stage 6 (M-11) adds one on the user's instruction, so the
+        // invariant becomes confinement rather than absence: the audio path,
+        // the settings store, the view models and the tray must not become IPC
+        // clients, and the whole protocol surface must live in one directory.
+        return escapes.Count == 0
+            ? CaseVerdict.Pass($"all {hits.Count} IPC indicator(s) confined to Integration/")
+            : CaseVerdict.Fail($"{escapes.Count} IPC indicator(s) escaped the boundary: {string.Join(" | ", escapes)}");
     }
 
     private static CaseVerdict TimerThreadInventory(VerifyContext ctx)

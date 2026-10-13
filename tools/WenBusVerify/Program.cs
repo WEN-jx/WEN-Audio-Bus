@@ -26,6 +26,28 @@ internal static class Program
             return 0;
         }
 
+        // Mock-host mode: run the mock WEN Audio Platform over a real named pipe
+        // as a separate process, so the adapter can be exercised against a real
+        // out-of-process peer and then watch that peer disappear.
+        if (args.Length > 0 && args[0].Equals("--platform-mock", StringComparison.OrdinalIgnoreCase))
+        {
+            if (args.Length < 2)
+            {
+                Console.Error.WriteLine("--platform-mock requires a pipe name.");
+                return 2;
+            }
+
+            var mockMode = args.Length > 2 && Enum.TryParse<MockPlatformMode>(args[2], ignoreCase: true, out var parsedMode)
+                ? parsedMode
+                : MockPlatformMode.Healthy;
+            var seconds = args.Length > 3 && int.TryParse(args[3], out var parsedSeconds) ? parsedSeconds : 60;
+
+            using var mock = new PlatformMockHost(args[1], mockMode);
+            mock.Start();
+            Thread.Sleep(TimeSpan.FromSeconds(seconds));
+            return 0;
+        }
+
         var repoRoot = ArgValue(args, "--repo") ?? DefaultRepoRoot;
         var outputDirectory = ArgValue(args, "--out") ?? DefaultOutputDirectory;
         var onlyKind = ArgValue(args, "--only");

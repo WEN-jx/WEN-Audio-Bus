@@ -4,6 +4,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Threading;
 using WenAudioBus.Core;
 using WenAudioBus.Core.Settings;
+using WenAudioBus.Integration;
 using WenAudioBus.Platform;
 using WenAudioBus.ViewModels;
 using WenAudioBus.Views;
@@ -42,6 +43,7 @@ public partial class App : Application
     private SingleInstance? _instance;
     private SettingsStore? _settings;
     private MixerViewModel? _viewModel;
+    private PlatformAdapter? _platform;
     private TrayIcon? _tray;
     private ContextMenu? _trayMenu;
     private MenuItem? _startupMenuItem;
@@ -149,6 +151,16 @@ public partial class App : Application
         // 6. Persist whatever the load produced (a first-run default file, or a
         //    recovery) so the user always has a readable settings file.
         _settings.Flush();
+
+        // 7. WEN Audio Platform boundary (docs/V1/v1-scope.md §6.1, B-01 … B-09).
+        //    This is the only place in the product that touches the Platform, and
+        //    it is deliberately last, deliberately not awaited and deliberately
+        //    not retried. The Bus is fully functional with no Platform present,
+        //    so a missing host must cost one bounded, off-thread attempt and
+        //    nothing else — no retry loop, no background polling, no window on
+        //    screen. See docs/Product Constitution.md §9.3.
+        _platform = new PlatformAdapter();
+        _ = _platform.ConnectAsync();
 
         // Start quiet: WEN is resident in the notification area and shows nothing
         // until the tray asks for the panel. A sign-in launch must not put a
@@ -454,6 +466,11 @@ public partial class App : Application
 
         // Bounded and synchronous: one small file. Nothing here can hang the exit.
         _settings?.Flush();
+
+        // Closes the pipe if a Platform host ever answered. Never waits on the
+        // host and never blocks the exit.
+        _platform?.Dispose();
+        _platform = null;
 
         _tray?.Dispose();
         _tray = null;
