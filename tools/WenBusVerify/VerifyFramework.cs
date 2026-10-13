@@ -152,6 +152,7 @@ internal static class VerifyRunner
         cases.AddRange(Stage2Checks.All());
         cases.AddRange(Stage3Checks.All());
         cases.AddRange(Stage4Checks.All());
+        cases.AddRange(Stage5Checks.All());
         return cases;
     }
 
