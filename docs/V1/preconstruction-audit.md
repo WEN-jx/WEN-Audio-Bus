@@ -373,6 +373,11 @@ dotnet build src/WenAudioBus/WenAudioBus.csproj -c Release -o E:\Temp\v1build
 
 ## 15. 需要用户裁决的重大问题
 
+> **⚖️ 裁决状态：已于 2026-10-13 全部裁决（C-1 … C-6）。**
+> 正式裁决记录见 **`docs/V1/scope-decisions.md`**；修订后的 V1 范围见 **`docs/V1/v1-scope.md`**；
+> Stage 1 计划见 **`docs/V1/stage-1-plan.md`**。
+> 本章以下内容为 **Stage 0 当时的原始呈报**，保留以记录裁决前状态，**不再作为待办**。
+
 > 依据施工单 §十：「如果遇到**重大产品方向变化**、驱动安装风险、不可逆操作或安全风险，**必须暂停并报告**。」
 
 ### C-1（最高优先级）App Output Device 与产品宪法的直接冲突
