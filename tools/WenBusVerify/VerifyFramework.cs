@@ -149,6 +149,7 @@ internal static class VerifyRunner
         cases.AddRange(StaticChecks.All(repoRoot));
         cases.AddRange(ModelChecks.All());
         cases.AddRange(RuntimeChecks.All());
+        cases.AddRange(Stage2Checks.All());
         return cases;
     }
 

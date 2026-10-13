@@ -14,6 +14,18 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        // Helper mode: play a silent loop for a while so the parent verifier can
+        // observe a real application session being created and destroyed.
+        if (args.Length > 0 && args[0].Equals("--audio-helper", StringComparison.OrdinalIgnoreCase))
+        {
+            var seconds = args.Length > 1 && int.TryParse(args[1], out var parsed) ? parsed : 20;
+            var wav = SilentTone.CreateSilentWav(Path.Combine(Path.GetTempPath(), "wenbusverify-helper"));
+            SilentTone.Start(wav);
+            Thread.Sleep(TimeSpan.FromSeconds(seconds));
+            SilentTone.Stop();
+            return 0;
+        }
+
         var repoRoot = ArgValue(args, "--repo") ?? DefaultRepoRoot;
         var outputDirectory = ArgValue(args, "--out") ?? DefaultOutputDirectory;
         var onlyKind = ArgValue(args, "--only");
