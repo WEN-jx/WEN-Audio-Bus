@@ -52,12 +52,14 @@ internal sealed class SettingsStore : IDisposable
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 
     private readonly DispatcherTimer _timer;
+    private readonly string _directory;
     private bool _dirty;
     private bool _disposed;
 
-    private SettingsStore(Dispatcher dispatcher, WenSettings settings)
+    private SettingsStore(Dispatcher dispatcher, WenSettings settings, string directory)
     {
         Settings = settings;
+        _directory = directory;
 
         // A one-shot coalescing timer. It is not a polling loop: it is armed by
         // a change and disarmed by the write it triggers.
@@ -76,9 +78,9 @@ internal sealed class SettingsStore : IDisposable
     public WenSettings Settings { get; }
 
     /// <summary>Full path of the settings file (for diagnostics and tests).</summary>
-    public static string SettingsPath => Path.Combine(DirectoryPath, FileName);
+    public string SettingsPath => Path.Combine(_directory, FileName);
 
-    public static string BackupPath => Path.Combine(DirectoryPath, BackupFileName);
+    public string BackupPath => Path.Combine(_directory, BackupFileName);
 
     // ---- Diagnostics (surfaced in the full mixer; also used by the stage report) ----
 
@@ -99,10 +101,24 @@ internal sealed class SettingsStore : IDisposable
     /// Loads the settings, falling back to defaults for anything unusable.
     /// This method does not throw.
     /// </summary>
-    public static SettingsStore Load(Dispatcher dispatcher)
+    public static SettingsStore Load(Dispatcher dispatcher) => Load(dispatcher, DirectoryPath);
+
+    /// <summary>
+    /// Loads the settings from a specific directory.
+    /// </summary>
+    /// <remarks>
+    /// The product only ever uses <see cref="Load(Dispatcher)"/>, which points at
+    /// <see cref="DirectoryPath"/>. This overload exists so the acceptance
+    /// harness can exercise the real load / save / recover paths against a
+    /// scratch directory instead of the user's own settings file. It adds no
+    /// behaviour: it is the same code with a different root.
+    /// </remarks>
+    public static SettingsStore Load(Dispatcher dispatcher, string directory)
     {
-        var settings = Read(out var needsWrite);
-        var store = new SettingsStore(dispatcher, settings)
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+
+        var settings = Read(directory, out var needsWrite);
+        var store = new SettingsStore(dispatcher, settings, directory)
         {
             _dirty = needsWrite,
         };
@@ -110,13 +126,13 @@ internal sealed class SettingsStore : IDisposable
         return store;
     }
 
-    private static WenSettings Read(out bool needsWrite)
+    private static WenSettings Read(string directory, out bool needsWrite)
     {
         needsWrite = false;
         var settings = new WenSettings();
 
-        var primary = SettingsPath;
-        var backup = BackupPath;
+        var primary = Path.Combine(directory, FileName);
+        var backup = Path.Combine(directory, BackupFileName);
 
         if (!File.Exists(primary))
         {
@@ -346,7 +362,7 @@ internal sealed class SettingsStore : IDisposable
 
         try
         {
-            Directory.CreateDirectory(DirectoryPath);
+            Directory.CreateDirectory(_directory);
 
             var json = JsonSerializer.Serialize(Settings, Json);
 
