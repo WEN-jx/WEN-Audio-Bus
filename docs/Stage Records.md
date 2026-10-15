@@ -565,3 +565,35 @@ M6 判定 `Platform Contract Not Available`（无接口级规范 / SDK / 可运�
 > 实际按施工单调整为 **M3 = App Volume & Mute**、Tray+Panel 顺延 M4。
 > 早期文件曾把 **M5 记为 Output Routing、M6 记为 Snapshot/Hotplug**；实际施工为
 > **M5 = Snapshot + Startup**、**M6 = Architecture Audit**，本表已按实际修订。
+
+---
+
+## V2 阶段记录（自 2026-10-16 起）
+
+> 宪法依据：`docs/Product Constitution V2 Amendment.md`（**A-V2-1，RATIFIED，2026-10-15**）。
+> 施工视图与 WBS：`E:/V2Lab/deliverables/09-Stage施工路线.md`；验收标准：同目录 `10-Stage交付物与验收标准.md`。
+> V1 的 M0–M14 记录保持不变；下表是 V2 的独立追加。
+
+| 阶段 | 名称 | 状态 |
+|---|---|---|
+| V2-0 | 施工前审计 + 技术原型验证（13 原型） | **DONE**（11 份交付物；接管死结由 E-R1 绕开） |
+| V2-1 | 虚拟设备接入 | **待命**（机制已实测打通；待 VB-CABLE 实际安装或零安装降级确认） |
+| **V2-2** | **DSP 引擎核心** | **DONE**（BUILD PASS + 23/23 用例 PASS；**未接入音频路径**；真实设备项 NOT VERIFIED） |
+| V2-3 | 插件宿主进程（VST3，进程隔离） | 计划中 |
+| V2-4 | 插件链与延迟补偿 | 计划中 |
+| V2-5 | 多轨与 Master Bus | 计划中 |
+| V2-6 | Snapshot 扩展 | 计划中 |
+| V2-7 | UI 集成 | 计划中 |
+| V2-8 | 安装包与发布系统 | 计划中 |
+
+**V2 新增代码落点**（V1 冻结面之外）：`Core\Dsp\`、`Core\Plugins\`、`Core\Routing\`、`PluginHost\`。
+**冻结面（V2 不得修改）**：`Core\Audio\`、`Integration\`、`Platform\`、`archive\`。
+
+### V2-2 记录（2026-10-16）
+
+- 新增 `src\WenAudioBus\Core\Dsp\`（7 文件）与 `tools\WenBusVerify\V2DspChecks.cs`（23 用例）。
+- 报告：`docs\stage-reports\V2-2_DSP_Engine_Stage_Report.md`。
+- ★ 关键更正：V2-0 原型的状态命名（`Idle/Ready/Running/Sleeping/Faulted`）**被宪法修订案 §11.1 取代**为
+  `Disabled/Ready/Active/Tail/Standby`；原型「休眠后仍逐块执行处理链」「静音计时硬编码 48 kHz」
+  「帧数隐式除以 2」三处缺陷一并修正。**测试全绿不等于合规**，本轮据此发生过一次整体返工。
+- 未验证项：真实设备运行、真实插件尾音/延迟联动、多轨开销、非托管崩溃隔离、时钟与重采样（U-1..U-7，见报告 §6）。
