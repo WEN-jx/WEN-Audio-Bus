@@ -8,6 +8,11 @@
 > 凡标 `Implemented in Mx` 者**已交付**并计入阶段记录；凡标 `Future` / `Rejected for V1` 者**不属于 V1**，
 > 仅作为历史与 V2+ 参考保留，**不得当作当前要求或当前范围**。
 
+> **A-V2-1 说明（2026-10-15）**：用户正式下达 **V2 产品宪法修订案**
+> （见 `Product Constitution V2 Amendment.md`）。本文件据此新增 **V-1 … V-6** 六项，
+> 并把原 P-4a / P-7 / P-6 的部分内容标注为「已升格为 V2 范围」。
+> **这些仍然是提案与待验证项，不是已实现功能**；其中技术可行性必须由 V2-0 审计先行验证。
+
 ---
 
 ## 状态标记定义
@@ -116,18 +121,81 @@
 
 ---
 
+## V2 提案（A-V2-1 新增，2026-10-15）
+
+> 依 `Product Constitution V2 Amendment.md`。**全部为 `Proposed`（方向已确认、技术待验证）。**
+> 每一项的「可行性」都必须先由 **V2-0 施工前审计**验证，**不得**在审计前进入实现。
+
+### V-1 · Plugin-Driven DSP 生命周期 + 状态机
+
+| 项 | 内容 |
+|---|---|
+| 状态 | **Proposed — 产品决策已确认（修宪 §10 / §11）；实现未开始** |
+| 内容 | DSP 启停由插件需求驱动（不随应用运行）；五状态机 `Disabled / Ready / Active / Tail / Standby`；Bypass ≠ Disable |
+| 待验证 | 尾音结束判定算法（**T-5**）—— 不得依赖固定延时或单一电平阈值 |
+| 禁止 | 不得常驻；不得因「应用在播放」启动 DSP；DSP 故障不得影响 Control Plane |
+
+### V-2 · Clock Management
+
+| 项 | 内容 |
+|---|---|
+| 状态 | **Proposed — 产品决策已确认（修宪 §12）；实现未开始** |
+| 内容 | Master Bus 时钟参考；统一格式 / 采样率 / 声道；SRC；异步时钟偏差检测与补偿；热插拔后时钟重建 |
+| 待验证 | 异步时钟补偿算法（**T-1**）—— **本项为纯技术假设，无实测证据** |
+| 核心声明 | **相同标称采样率 ≠ 时钟同步** |
+
+### V-3 · Latency Management
+
+| 项 | 内容 |
+|---|---|
+| 状态 | **Proposed — 产品决策已确认（修宪 §13）；实现未开始** |
+| 内容 | 插件延迟报告；轨道累计延迟；多轨延迟补偿；六类延迟区分；绝对系统延迟测量 |
+| 待验证 | 多轨补偿实现方式（**T-2**）—— 精度 / CPU / 与 SRC 的交互均未测 |
+| 核心声明 | **多轨补偿只解决相对对齐，不消除绝对输出延迟** |
+
+### V-4 · 应用音频接入（Audio Capture Path）
+
+| 项 | 内容 |
+|---|---|
+| 状态 | **Proposed — 技术方案未定（T-3）** |
+| 候选 | WASAPI Shared / Exclusive、Process Loopback、虚拟音频端点 / 驱动 |
+| 待验证 | 原始声音是否仍直出、是否存在重复播放风险、MOTU M Series 兼容性、ASIO / Pro Tools 工作流 |
+| 禁止 | 不得在未验证前声称「已接入」；**虚拟驱动仅在审计证明公开 API 不可行时才允许提出** |
+
+### V-5 · VST3 插件宿主
+
+| 项 | 内容 |
+|---|---|
+| 状态 | **Proposed — 技术方案未定（T-4）** |
+| 范围 | **VST3 优先正式支持；VST2 仅研究兼容性；AAX 不纳入 V2** |
+| 待验证 | SDK 许可、插件扫描、实例管理、GUI、参数 / 预设、崩溃隔离、实时线程安全 |
+| 禁止 | 不得演变为通用插件市场或任意拓扑 DSP 图 |
+
+### V-6 · 实时 Meter（可选）
+
+| 项 | 内容 |
+|---|---|
+| 状态 | **Proposed — 源自 V1 裁决 C-1（later → V2）** |
+| 内容 | 主输出电平 / 单应用电平 / 左右声道 / 峰值保持 / 衰减动画；**默认不运行，用户启用才启动采集** |
+| 禁止 | 不得把音量滑块百分比冒充实时电平；不得引入持续 Loopback |
+
+---
+
 ## 明确否决（Rejected）
 
 | 提案 | 状态 | 否决依据 |
 |---|---|---|
 | 以虚拟音频驱动（SysVAD 路线）作为 V1 基础 | **Rejected** | 产品宪法第 5 条 |
-| 常驻 Audio Engine / 持续 Loopback / 持续 DSP | **Rejected** | 产品宪法第 3、4 条 |
-| Control Plane 与 Data Plane 合并 | **Rejected** | 产品宪法第 4.2 条 |
-| 预建 DI / EventBus / MessageBus / Plugin / DSP Graph | **Rejected** | 产品宪法第 6 条 |
+| 常驻 Audio Engine / 持续 Loopback / 持续 DSP | **Rejected** | 产品宪法第 3、4 条；A-V2-1 §0.3 仅开受约束例外 |
+| Control Plane 与 Data Plane 合并 | **Rejected** | 产品宪法第 4.2 条；A-V2-1 §15.1 第 7 项 |
+| 预建 DI / EventBus / MessageBus | **Rejected（V2 仍禁止）** | 产品宪法第 6 条；A-V2-1 §0.4 |
 | V1 引入 EQ / VST3 / APO / ASIO / 路由矩阵 / Patchbay | **Rejected** | 产品宪法第 7 条 |
-| **Meter 进入 V1** | **Rejected（V1）** | 用户裁决 C-1（归 V2）；产品宪法 §4.1.1 |
-| **完整设备热插拔系统进入 V1** | **Rejected（V1）** | 用户裁决 C-2（defer）；只保留基本安全行为 |
+| **Meter 进入 V1** | **Rejected（V1）** | 用户裁决 C-1（归 V2）；产品宪法 §4.1.1。**V2 已升格（见 V-6）** |
+| **完整设备热插拔系统进入 V1** | **Rejected（V1）** | 用户裁决 C-2（defer）；只保留基本安全行为。**V2 已升格** |
 | **App 级输出设备切换 / 输出路由进入 V1** | **Rejected（V1）** | 用户裁决 C-4（exclude）；仅存在未公开接口 |
+| **App 级输出设备路由进入 V2** | **Rejected（V2）** | A-V2-1 §15.1 第 4 项明确「不纳入 Per-App Routing」—— 沿用 C-4 |
+| **多设备同步输出进入 V2** | **Rejected（V2）** | A-V2-1 §15.1 第 5 项明确排除 |
+| **把 Audio Bus 做成 DAW / 录音工作站 / 路由矩阵** | **Rejected（V2 仍禁止）** | A-V2-1 §15.2 |
 | **以 Mock、自造协议或猜测的 JSON-RPC 方法冒充 Platform 集成** | **Rejected** | 用户裁决 C-3 约束；产品宪法 §9.5 |
 | **把 App Identity 映射为 Platform Asset ID** | **Rejected** | 产品宪法 §9.2（身份域正交） |
 
