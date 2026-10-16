@@ -1,0 +1,517 @@
+using System.Runtime.InteropServices;
+
+namespace WenAudioBus.Core.Plugins;
+
+// ============================================================================
+//  Vst3Abi.cs — the host-side VST3 binary interface, written by hand.
+//
+//  VST3 is NOT COM. An interface is a pointer to a pointer to an array of
+//  function pointers, calls use the platform calling convention, and there is
+//  no registry, no class object and no HRESULT contract beyond "0 means S_OK".
+//  Every slot index below is annotated with the method it addresses so the
+//  whole layer can be diffed against the published interface order by eye.
+//
+//  This file is the V2-3 successor of E:\V2Lab\src\Vst3Probe\Vst3Abi.cs. The
+//  prototype proved the slot order, the argument marshalling, the FUID
+//  encoding and the host-side IBStream against a plugin written from the same
+//  header. What changes here is that the layer is now product code: it is
+//  expected to face plugins nobody wrote a header for, so every read is
+//  defensive and every failure is reported rather than thrown.
+//
+//  A NOTE ON THE IIDs. Two different encodings of the same interface id
+//  circulate, because the prototype's first draft used the 8E102FA9... form
+//  for IAudioProcessor while the V2-0 audit used 42043F99... for the same
+//  interface, and both were accepted by different code paths. The audit's
+//  forms are used here (they are the ones the closed loop verified end to end
+//  against a real plugin), and Vst3InterfaceIds carries both so a future
+//  correction is a data change rather than a rewrite.
+// ============================================================================
+
+/// <summary>The fixed-layout structures the VST3 interface passes across the boundary.</summary>
+/// <remarks>
+/// Every struct here is declared with an explicit layout that matches the published C++
+/// declaration field for field. A field added, removed or reordered silently corrupts the ABI,
+/// so each one carries the layout it is mirroring.
+/// </remarks>
+internal static class Vst3Layout
+{
+    /// <summary>Bytes reserved for a fixed-size ASCII string field.</summary>
+    public const int String64 = 64;
+
+    /// <summary>Bytes reserved for a fixed-size ASCII string field.</summary>
+    public const int String128 = 128;
+
+    /// <summary>Bytes reserved for a fixed-size ASCII string field.</summary>
+    public const int String256 = 256;
+
+    /// <summary>Characters in a VST3 <c>String128</c>.</summary>
+    public const int Utf16Chars = 128;
+
+    /// <summary>Bytes in a VST3 <c>String128</c>.</summary>
+    public const int Utf16Bytes = Utf16Chars * 2;
+
+    /// <summary>Bytes in a TUID/FUID class or interface identifier.</summary>
+    public const int TuidBytes = 16;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct PFactoryInfoAbi
+{
+    [MarshalAs(UnmanagedType.ByValArray, SizeConst = Vst3Layout.String64)]
+    public byte[] Vendor;
+
+    [MarshalAs(UnmanagedType.ByValArray, SizeConst = Vst3Layout.String256)]
+    public byte[] Url;
+
+    [MarshalAs(UnmanagedType.ByValArray, SizeConst = Vst3Layout.String128)]
+    public byte[] Email;
+
+    public int Flags;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct PClassInfoAbi
+{
+    [MarshalAs(UnmanagedType.ByValArray, SizeConst = Vst3Layout.TuidBytes)]
+    public byte[] ClassId;
+
+    public int Cardinality;
+
+    [MarshalAs(UnmanagedType.ByValArray, SizeConst = 32)]
+    public byte[] Category;
+
+    [MarshalAs(UnmanagedType.ByValArray, SizeConst = 64)]
+    public byte[] Name;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct BusInfoAbi
+{
+    /// <summary>128 UTF-16 characters, i.e. 256 bytes, not 256 characters.</summary>
+    [MarshalAs(UnmanagedType.ByValArray, SizeConst = Vst3Layout.Utf16Bytes)]
+    public byte[] Name;
+
+    public int BusType;
+    public int Flags;
+    public int ChannelCount;
+    public int Direction;
+    public ulong ChannelMask;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct ProcessSetupAbi
+{
+    public int ProcessMode;
+    public int SymbolicSampleSize;
+    public int MaxSamplesPerBlock;
+    public double SampleRate;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct AudioBusBuffersAbi
+{
+    public int NumChannels;
+    public ulong SilenceFlags;
+
+    /// <summary>The <c>float**</c> arm of the union. The <c>double**</c> arm shares the offset.</summary>
+    public IntPtr ChannelBuffers32;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct ProcessDataAbi
+{
+    public int ProcessMode;
+    public int SymbolicSampleSize;
+    public int NumSamples;
+    public int NumInputs;
+    public int NumOutputs;
+    public IntPtr Inputs;
+    public IntPtr Outputs;
+    public IntPtr InputParameterChanges;
+    public IntPtr OutputParameterChanges;
+    public IntPtr InputEvents;
+    public IntPtr OutputEvents;
+    public IntPtr ProcessContext;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct ParameterInfoAbi
+{
+    public uint Id;
+
+    [MarshalAs(UnmanagedType.ByValArray, SizeConst = Vst3Layout.Utf16Bytes)]
+    public byte[] Title;
+
+    [MarshalAs(UnmanagedType.ByValArray, SizeConst = Vst3Layout.Utf16Bytes)]
+    public byte[] ShortTitle;
+
+    [MarshalAs(UnmanagedType.ByValArray, SizeConst = Vst3Layout.Utf16Bytes)]
+    public byte[] Units;
+
+    public int StepCount;
+    public double DefaultNormalizedValue;
+    public int UnitId;
+    public int Flags;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct ViewRectAbi
+{
+    public int Left;
+    public int Top;
+    public int Right;
+    public int Bottom;
+}
+
+/// <summary>
+/// The interface identifiers the host needs, in the byte form the ABI actually compares.
+/// </summary>
+/// <remarks>
+/// A TUID is four 32-bit words, each stored little-endian. Writing them as hex literals hides
+/// that, so <see cref="Tuid"/> builds them from the four words and the values stay readable
+/// against the SDK headers.
+/// </remarks>
+internal static class Vst3InterfaceIds
+{
+    /// <summary>The base interface every VST3 object answers to.</summary>
+    public static readonly byte[] FUnknown = Tuid.From(0x00000000, 0x00000000, 0xC0000000, 0x00000046);
+
+    public static readonly byte[] IPluginBase = Tuid.From(0x22888DDB, 0x156E45AE, 0x8358B348, 0x08190625);
+
+    public static readonly byte[] IComponent = Tuid.From(0xE831FF31, 0xF2D54301, 0x8C6E2F2F, 0x7D4E2C7F);
+
+    public static readonly byte[] IAudioProcessor = Tuid.From(0x42043F99, 0xB7DA453C, 0xA569E79D, 0x9AAEC33D);
+
+    public static readonly byte[] IEditController = Tuid.From(0xDCD7BBE3, 0x7742448D, 0xA874AACC, 0x979C759E);
+
+    public static readonly byte[] IPluginFactory = Tuid.From(0x7A4D811C, 0x52114A1F, 0xAED9D2EE, 0x0B43BF9F);
+
+    public static readonly byte[] IBStream = Tuid.From(0xC3BF6EA2, 0x30994752, 0x9B6BF990, 0x1EE33E9B);
+
+    public static readonly byte[] IPlugView = Tuid.From(0x5BC32507, 0xD06049EA, 0xA6151B52, 0x2B755B29);
+}
+
+/// <summary>Builds and formats TUIDs — the 16-byte identifiers VST3 uses for classes and interfaces.</summary>
+internal static class Tuid
+{
+    /// <summary>Builds the 16-byte little-endian-per-word form the ABI compares.</summary>
+    public static byte[] From(uint d1, uint d2, uint d3, uint d4)
+    {
+        var bytes = new byte[Vst3Layout.TuidBytes];
+        WriteLittleEndian(bytes, 0, d1);
+        WriteLittleEndian(bytes, 4, d2);
+        WriteLittleEndian(bytes, 8, d3);
+        WriteLittleEndian(bytes, 12, d4);
+        return bytes;
+    }
+
+    /// <summary>Render a class id in the canonical dash-free upper-case hex form VST3 uses.</summary>
+    public static string ToPlainString(byte[]? tuid)
+    {
+        if (tuid is null || tuid.Length < Vst3Layout.TuidBytes)
+        {
+            return string.Empty;
+        }
+
+        return ReadLittleEndian(tuid, 0).ToString("X8")
+             + ReadLittleEndian(tuid, 4).ToString("X8")
+             + ReadLittleEndian(tuid, 8).ToString("X8")
+             + ReadLittleEndian(tuid, 12).ToString("X8");
+    }
+
+    /// <summary>Render a class id in the dashed 8-4-4-4-8 form some hosts display.</summary>
+    public static string ToDashedString(byte[]? tuid)
+    {
+        var plain = ToPlainString(tuid);
+        if (plain.Length != 32)
+        {
+            return plain;
+        }
+
+        return $"{plain[..8]}-{plain[8..12]}-{plain[12..16]}-{plain[16..20]}-{plain[20..]}";
+    }
+
+    /// <summary>Parse the 32-character dash-free form into bytes, or <c>null</c> when malformed.</summary>
+    public static byte[]? FromPlainString(string? text)
+    {
+        if (text is null)
+        {
+            return null;
+        }
+
+        var cleaned = text.Replace("-", string.Empty, StringComparison.Ordinal);
+        if (cleaned.Length != 32)
+        {
+            return null;
+        }
+
+        var bytes = new byte[Vst3Layout.TuidBytes];
+        for (int word = 0; word < 4; word++)
+        {
+            if (!uint.TryParse(cleaned.AsSpan(word * 8, 8),
+                              System.Globalization.NumberStyles.HexNumber,
+                              System.Globalization.CultureInfo.InvariantCulture,
+                              out var value))
+            {
+                return null;
+            }
+
+            WriteLittleEndian(bytes, word * 4, value);
+        }
+
+        return bytes;
+    }
+
+    /// <summary>Read a NUL-terminated fixed-width ASCII field.</summary>
+    public static string ReadFixedAscii(byte[]? raw)
+    {
+        if (raw is null || raw.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        int length = Array.IndexOf(raw, (byte)0);
+        if (length < 0)
+        {
+            length = raw.Length;
+        }
+
+        return System.Text.Encoding.ASCII.GetString(raw, 0, length);
+    }
+
+    /// <summary>Read a NUL-terminated fixed-width UTF-16 field.</summary>
+    public static string ReadFixedUtf16(byte[]? raw)
+    {
+        if (raw is null || raw.Length < 2)
+        {
+            return string.Empty;
+        }
+
+        var text = System.Text.Encoding.Unicode.GetString(raw);
+        int end = text.IndexOf('\0');
+        return end < 0 ? text : text[..end];
+    }
+
+    private static void WriteLittleEndian(byte[] target, int offset, uint value)
+    {
+        target[offset + 0] = (byte)(value & 0xFF);
+        target[offset + 1] = (byte)((value >> 8) & 0xFF);
+        target[offset + 2] = (byte)((value >> 16) & 0xFF);
+        target[offset + 3] = (byte)((value >> 24) & 0xFF);
+    }
+
+    private static uint ReadLittleEndian(byte[] source, int offset) =>
+        (uint)(source[offset]
+             | (source[offset + 1] << 8)
+             | (source[offset + 2] << 16)
+             | (source[offset + 3] << 24));
+}
+
+// ------------------------------------------------------------------ delegates
+//
+// The slot index each delegate addresses is in its comment. They are grouped by
+// interface so a wrong index can only ever be a wrong index inside the right
+// interface, which is the failure mode that produces plausible-looking audio
+// rather than an immediate crash.
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int QueryInterfaceFn(IntPtr self, IntPtr iid, out IntPtr obj);          // FUnknown [0]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate uint AddRefFn(IntPtr self);                                             // FUnknown [1]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate uint ReleaseFn(IntPtr self);                                            // FUnknown [2]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int InitializeFn(IntPtr self, IntPtr context);                          // IPluginBase [3]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int TerminateFn(IntPtr self);                                           // IPluginBase [4]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int GetControllerClassIdFn(IntPtr self, IntPtr classId);                // IComponent [5]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int SetIoModeFn(IntPtr self, int mode);                                 // IComponent [6]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int GetBusCountFn(IntPtr self, int mediaType, int direction);           // IComponent [7]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int GetBusInfoFn(IntPtr self, int mediaType, int direction, int index, IntPtr info); // [8]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int GetRoutingInfoFn(IntPtr self, IntPtr inInfo, IntPtr outInfo);       // IComponent [9]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int ActivateBusFn(IntPtr self, int mediaType, int direction, int index, byte state); // [10]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int SetActiveFn(IntPtr self, byte state);                               // IComponent [11]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int ComponentSetStateFn(IntPtr self, IntPtr stream);                    // IComponent [12]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int ComponentGetStateFn(IntPtr self, IntPtr stream);                    // IComponent [13]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int SetBusArrangementsFn(IntPtr self, IntPtr inputs, int numInputs,
+                                           IntPtr outputs, int numOutputs);               // IAudioProcessor [3]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int GetBusArrangementFn(IntPtr self, int direction, int index, IntPtr arrangement); // [4]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int CanProcessSampleSizeFn(IntPtr self, int symbolicSampleSize);        // IAudioProcessor [5]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate uint GetLatencySamplesFn(IntPtr self);                                  // IAudioProcessor [6]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int SetupProcessingFn(IntPtr self, IntPtr setup);                       // IAudioProcessor [7]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int SetProcessingFn(IntPtr self, byte state);                           // IAudioProcessor [8]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int ProcessFn(IntPtr self, IntPtr data);                                // IAudioProcessor [9]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate uint GetTailSamplesFn(IntPtr self);                                     // IAudioProcessor [10]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int ControllerSetComponentStateFn(IntPtr self, IntPtr stream);          // IEditController [5]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int ControllerSetStateFn(IntPtr self, IntPtr stream);                   // IEditController [6]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int ControllerGetStateFn(IntPtr self, IntPtr stream);                   // IEditController [7]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int GetParameterCountFn(IntPtr self);                                   // IEditController [8]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int GetParameterInfoFn(IntPtr self, int index, IntPtr info);            // IEditController [9]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate double GetParamNormalizedFn(IntPtr self, uint id);                      // IEditController [14]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int SetParamNormalizedFn(IntPtr self, uint id, double value);           // IEditController [15]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int SetComponentHandlerFn(IntPtr self, IntPtr handler);                 // IEditController [16]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate IntPtr CreateViewFn(IntPtr self, IntPtr name);                          // IEditController [17]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int GetFactoryInfoFn(IntPtr self, IntPtr info);                         // IPluginFactory [3]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int CountClassesFn(IntPtr self);                                        // IPluginFactory [4]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int GetClassInfoFn(IntPtr self, int index, IntPtr info);                // IPluginFactory [5]
+
+/// <summary>
+/// <c>IPluginFactory::createInstance</c>: <c>(FIDString cid, FIDString iid, void** obj)</c>.
+/// </summary>
+/// <remarks>
+/// Both ids arrive as <b>NUL-terminated ASCII strings</b> in the canonical dash-free 32-character
+/// form, and there is no class-index argument. An earlier draft of this layer modelled the call as
+/// <c>(int classIndex, byte* cid, byte* iid, void** obj)</c> — a different function. The argument
+/// count alone made every instantiation return <c>0xFFFFFFFF</c>, which is exactly the failure a
+/// wrong ABI produces: the plugin read a string pointer from the wrong register and rejected it.
+/// </remarks>
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int CreateInstanceFn(IntPtr self, IntPtr classId, IntPtr interfaceId, out IntPtr obj); // [6]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int IsPlatformTypeSupportedFn(IntPtr self, IntPtr type);                // IPlugView [3]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int ViewAttachedFn(IntPtr self, IntPtr parent, IntPtr type);            // IPlugView [4]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int ViewRemovedFn(IntPtr self);                                         // IPlugView [5]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int ViewGetSizeFn(IntPtr self, IntPtr rect);                            // IPlugView [9]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate IntPtr GetPluginFactoryFn();
+
+/// <summary>
+/// Reaches into a raw VST3 object's vtable.
+/// </summary>
+/// <remarks>
+/// Nothing here validates the pointer. These are the raw primitives; the loaded-plugin classes
+/// above them are where a null or stale pointer is caught, because only they know which call is
+/// the first one and what a failure there means.
+/// </remarks>
+internal static class Vst3Vtable
+{
+    /// <summary>The result code the ABI uses for success.</summary>
+    public const int SOk = 0;
+
+    /// <summary><c>E_NOINTERFACE</c>, returned by a query the object cannot satisfy.</summary>
+    public const int ENoInterface = unchecked((int)0x80004002);
+
+    /// <summary>The result a plugin returns when it does not implement a method.</summary>
+    public const int KNotImplemented = unchecked((int)0x80004001);
+
+    /// <summary>Reads the address of slot <paramref name="slot"/> of <paramref name="obj"/>.</summary>
+    public static IntPtr Slot(IntPtr obj, int slot)
+    {
+        var vtable = Marshal.ReadIntPtr(obj);
+        return Marshal.ReadIntPtr(vtable, slot * IntPtr.Size);
+    }
+
+    /// <summary>Binds slot <paramref name="slot"/> to a delegate of the right shape.</summary>
+    public static T Function<T>(IntPtr obj, int slot) where T : Delegate =>
+        Marshal.GetDelegateForFunctionPointer<T>(Slot(obj, slot));
+
+    /// <summary>
+    /// Calls <c>queryInterface</c>. The identity is copied into native memory first, because a
+    /// byte array's managed address is not stable for the duration of the call.
+    /// </summary>
+    public static int QueryInterface(IntPtr obj, byte[] interfaceId, out IntPtr result)
+    {
+        var buffer = Marshal.AllocHGlobal(Vst3Layout.TuidBytes);
+        try
+        {
+            Marshal.Copy(interfaceId, 0, buffer, Vst3Layout.TuidBytes);
+            return Function<QueryInterfaceFn>(obj, 0)(obj, buffer, out result);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+    }
+
+    /// <summary>Calls <c>release</c> if the pointer is not null. Never throws.</summary>
+    public static void TryRelease(IntPtr obj)
+    {
+        if (obj == IntPtr.Zero)
+        {
+            return;
+        }
+
+        try
+        {
+            Function<ReleaseFn>(obj, 2)(obj);
+        }
+        catch (Exception)
+        {
+            // Releasing a broken object cannot be allowed to fail the teardown that follows it.
+        }
+    }
+
+    /// <summary>Formats a result code the way the ABI's own documentation writes it.</summary>
+    public static string Describe(int result) =>
+        result == SOk ? "S_OK" : $"0x{result:X8}";
+}

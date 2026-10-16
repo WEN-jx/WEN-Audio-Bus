@@ -1,0 +1,374 @@
+using System.Runtime.InteropServices;
+using WenAudioBus.Core.Dsp;
+
+namespace WenAudioBus.Core.Plugins;
+
+/// <summary>
+/// The status a live plugin instance reports back to the engine between blocks.
+/// </summary>
+/// <remarks>
+/// This is the only channel the native side has to tell the managed engine something at block
+/// granularity, so it is a single atomic word rather than several properties read separately.
+/// Reading tail and fault as two independent fields would let the engine observe a state that
+/// never existed.
+/// </remarks>
+internal static class PluginInstanceStatus
+{
+    /// <summary>Nothing unusual: the instance is processing normally.</summary>
+    public const int Ok = 0;
+
+    /// <summary>The instance could not be prepared and must not be processed.</summary>
+    public const int NotReady = 1;
+
+    /// <summary>The instance reported an error during processing and must be taken out of the chain.</summary>
+    public const int Faulted = 2;
+
+    /// <summary>The instance was released and must not be touched again.</summary>
+    public const int Released = 3;
+}
+
+/// <summary>
+/// A VST3 processor presented to the DSP engine as an ordinary stage.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Why this is a bridge rather than the plugin itself.</b> The engine's contract
+/// (<see cref="IDspStage"/>) is in frames, single-precision, in place. A VST3 processor's
+/// contract is in blocks of <c>float**</c> channel pointers, out of place, with a latency report
+/// in samples and a tail report in samples. Something has to translate between the two, and that
+/// translation is where every one of the amendment's plugin-facing requirements is actually met:
+/// </para>
+/// <list type="bullet">
+/// <item><description>§13.2 — <see cref="LatencyIsKnown"/> is false until the plugin has actually
+/// been asked, so an unreported latency surfaces as "compensation limited" rather than as a
+/// silent zero;</description></item>
+/// <item><description>§11.3.7 — <see cref="TailRemainingBlocks"/> is the plugin's own
+/// <c>getTailSamples()</c> converted to blocks and counted down as the tail is consumed, never a
+/// host timer;</description></item>
+/// <item><description>§10.3 — <see cref="Enabled"/> is the host's bypass decision, and it is
+/// deliberately <b>not</b> wired to <c>setProcessing</c>: bypassing keeps the instance alive and
+/// keeps its reported latency, which is what makes the chain's alignment unchanged across a
+/// bypass toggle;</description></item>
+/// <item><description>§14.2 — processing does not allocate, does not lock, does not touch a file
+/// and does not call into a GUI.</description></item>
+/// </list>
+/// <para>
+/// <b>What this class does not do.</b> It does not load the module, create the instance, or
+/// decide when to do either. Those are the manager's job, deliberately: they are the operations
+/// that can crash, and keeping them out of the audio path is the whole point of the split.
+/// </para>
+/// </remarks>
+internal sealed class Vst3PluginStage : DspStage, IDisposable
+{
+    /// <summary>Silence sample flags: bit 0 is the input, bit 1 is the output.</summary>
+    private const ulong SilenceInput = 1UL;
+
+    private readonly string _name;
+    private readonly string _instanceKey;
+
+    private Vst3ProcessorInstance? _instance;
+    private string? _failure;
+
+    private float[] _interleavedIn = Array.Empty<float>();
+    private float[] _interleavedOut = Array.Empty<float>();
+
+    private int _latencySamples;
+    private bool _latencyKnown;
+    private int _tailBlocksRemaining;
+    private int _tailBlocksDeclared;
+    private DspFormat _format = DspFormat.Default;
+    private bool _prepared;
+    private volatile bool _bypass;
+
+    /// <param name="name">Display name, normally the plugin's own class name.</param>
+    /// <param name="instanceKey">Stable key identifying the instance, used in diagnostics.</param>
+    public Vst3PluginStage(string name, string instanceKey)
+    {
+        _name = string.IsNullOrWhiteSpace(name) ? "plugin" : name;
+        _instanceKey = instanceKey ?? string.Empty;
+    }
+
+    /// <inheritdoc />
+    public override string Name => _name;
+
+    /// <summary>The key that identifies this instance in the host's own bookkeeping.</summary>
+    public string InstanceKey => _instanceKey;
+
+    /// <summary>
+    /// The host's bypass decision for this plugin.
+    /// </summary>
+    /// <remarks>
+    /// Kept as a flag on the stage rather than by dropping the stage, so that bypassing does not
+    /// free the instance (§10.3). The engine consults this before calling
+    /// <see cref="Process"/>, and a bypassed stage is skipped without its resources being touched.
+    /// </remarks>
+    public override bool Enabled => !_bypass;
+
+    /// <inheritdoc />
+    public override int LatencySamples => _latencySamples;
+
+    /// <inheritdoc />
+    public override bool LatencyIsKnown => _latencyKnown;
+
+    /// <inheritdoc />
+    public override int TailRemainingBlocks => _tailBlocksRemaining;
+
+    /// <inheritdoc />
+    public override int BufferCount => _interleavedIn.Length > 0 ? 2 : 0;
+
+    /// <summary>Whether a live native instance is currently attached.</summary>
+    public bool HasInstance => _instance is not null;
+
+    /// <summary>The class this stage was created for, when it was created from a descriptor.</summary>
+    public PluginClass? PluginClass { get; private set; }
+
+    /// <summary>Why the slot is unusable, when instantiation failed.</summary>
+    public string? Failure => _failure;
+
+    /// <summary>What the slot currently holds.</summary>
+    public PluginSlotState SlotState
+    {
+        get
+        {
+            if (_failure is not null)
+            {
+                return PluginSlotState.Failed;
+            }
+
+            if (_instance is null)
+            {
+                return PluginSlotState.Empty;
+            }
+
+            return _bypass ? PluginSlotState.Bypassed : PluginSlotState.Active;
+        }
+    }
+
+    /// <summary>
+    /// Records that this slot could not be filled, so the track can report why rather than
+    /// behaving as though nothing was ever added.
+    /// </summary>
+    public void MarkFailed(string reason)
+    {
+        _failure = string.IsNullOrWhiteSpace(reason) ? "unknown failure" : reason;
+        _instance = null;
+    }
+
+    /// <summary>Associates the stage with the class it represents.</summary>
+    public void SetPluginClass(PluginClass pluginClass) => PluginClass = pluginClass;
+
+    /// <summary>How many tail blocks the plugin declared after the last prepare.</summary>
+    public int TailBlocksDeclared => _tailBlocksDeclared;
+
+    /// <summary>Sets the host's bypass state. Bypass never releases the instance.</summary>
+    public void SetBypass(bool bypass) => _bypass = bypass;
+
+    /// <summary>
+    /// Attaches the live native instance owned by the manager.
+    /// </summary>
+    /// <remarks>
+    /// The stage does not own the instance and does not create or destroy it. When the manager
+    /// detaches the instance the stage stops reporting latency and tail, which puts the engine
+    /// back into "cannot compensate" rather than leaving stale numbers behind.
+    /// </remarks>
+    public void Attach(Vst3ProcessorInstance instance)
+    {
+        ArgumentNullException.ThrowIfNull(instance);
+        _instance = instance;
+    }
+
+    /// <summary>Detaches the instance without touching it. Used when the manager takes it back.</summary>
+    public void Detach()
+    {
+        _instance = null;
+        _latencyKnown = false;
+        _latencySamples = 0;
+        _tailBlocksRemaining = 0;
+        _tailBlocksDeclared = 0;
+    }
+
+    /// <summary>
+    /// Allocates the interleaved scratch buffers and configures the plugin for this format.
+    /// </summary>
+    /// <remarks>
+    /// This is the only method on the stage that allocates, which is what the engine's contract
+    /// promises: <see cref="Process"/> is called on the audio thread and must not allocate.
+    /// </remarks>
+    public override void Prepare(DspFormat format)
+    {
+        _format = format;
+
+        int samples = format.SampleCount(format.MaxBlockFrames);
+        if (_interleavedIn.Length < samples)
+        {
+            _interleavedIn = new float[samples];
+            _interleavedOut = new float[samples];
+        }
+
+        _prepared = false;
+        _latencyKnown = false;
+        _latencySamples = 0;
+        _tailBlocksRemaining = 0;
+        _tailBlocksDeclared = 0;
+
+        var instance = _instance;
+        if (instance is null)
+        {
+            return;
+        }
+
+        // The plugin must be told the format before it can report latency or a tail.
+        if (!instance.Configure(format))
+        {
+            return;
+        }
+
+        _latencySamples = instance.LatencySamples;
+        _latencyKnown = instance.LatencyIsKnown;
+
+        _tailBlocksDeclared = instance.TailSamples <= 0
+            ? 0
+            : (int)Math.Ceiling((double)instance.TailSamples / Math.Max(1, format.MaxBlockFrames));
+
+        // A plugin that declares a tail is, by definition, not done when its input stops. The
+        // engine reads this as evidence 3 and will not leave Tail until this reaches zero.
+        _tailBlocksRemaining = _tailBlocksDeclared;
+
+        _prepared = true;
+    }
+
+    /// <summary>
+    /// Runs one chunk of interleaved audio through the plugin, in place.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The plugin's own API takes de-interleaved channel pointers, so the block is split on the
+    /// way in and merged on the way out. Both buffers are pre-allocated in
+    /// <see cref="Prepare"/>, so this method is allocation-free, lock-free and does no I/O.
+    /// </para>
+    /// <para>
+    /// A plugin that is not ready, has been released, or reports a fault causes an exception.
+    /// That is not treated as an ordinary condition: it is the signal the engine uses to isolate
+    /// this stage and keep the rest of the chain running, which is what §14.2.6 requires.
+    /// </para>
+    /// </remarks>
+    public override void Process(float[] buffer, int offset, int frames)
+    {
+        var instance = _instance;
+        if (instance is null || !_prepared || frames <= 0)
+        {
+            return;
+        }
+
+        int channels = _format.Channels;
+        int samples = frames * channels;
+        if (_interleavedIn.Length < samples || _interleavedOut.Length < samples)
+        {
+            throw new InvalidOperationException(
+                $"plugin stage '{_name}' was not prepared for {frames} frames");
+        }
+
+        // Split the interleaved engine block into the plugin's per-channel layout.
+        for (int frame = 0; frame < frames; frame++)
+        {
+            int sourceIndex = offset + frame * channels;
+            for (int channel = 0; channel < channels; channel++)
+            {
+                _interleavedIn[channel * frames + frame] = buffer[sourceIndex + channel];
+            }
+        }
+
+        var outcome = instance.Process(_interleavedIn, _interleavedOut, frames, channels);
+
+        switch (outcome.Status)
+        {
+            case Vst3ProcessStatus.Success:
+                break;
+
+            case Vst3ProcessStatus.NotReady:
+                throw new InvalidOperationException(
+                    $"plugin stage '{_name}' is not ready to process");
+
+            case Vst3ProcessStatus.Faulted:
+                throw new InvalidOperationException(
+                    $"plugin stage '{_name}' reported a processing fault: {outcome.Detail}");
+
+            default:
+                throw new InvalidOperationException(
+                    $"plugin stage '{_name}' returned unknown status {outcome.Status}");
+        }
+
+        // Merge the plugin's output back into the engine's interleaved block.
+        for (int frame = 0; frame < frames; frame++)
+        {
+            int destinationIndex = offset + frame * channels;
+            for (int channel = 0; channel < channels; channel++)
+            {
+                buffer[destinationIndex + channel] = _interleavedOut[channel * frames + frame];
+            }
+        }
+
+        // Evidence 3, decremented only after the block has actually been produced. Counting the
+        // tail down before the audio is written would end the tail one block early.
+        if (_tailBlocksRemaining > 0)
+        {
+            _tailBlocksRemaining--;
+        }
+    }
+
+    /// <summary>Frees the scratch buffers, as the Disabled state requires (§10.2).</summary>
+    public override void Release()
+    {
+        _interleavedIn = Array.Empty<float>();
+        _interleavedOut = Array.Empty<float>();
+        _prepared = false;
+        _latencyKnown = false;
+        _latencySamples = 0;
+        _tailBlocksRemaining = 0;
+        _tailBlocksDeclared = 0;
+    }
+
+    /// <summary>
+    /// Clears the plugin's internal state and restarts its tail accounting, without freeing
+    /// buffers and without recreating the instance.
+    /// </summary>
+    /// <remarks>
+    /// This is fault recovery. Recreating the instance would be the other option, but that means
+    /// running the crash-prone creation path in response to a fault, which is the opposite of
+    /// what a recovery should risk.
+    /// </remarks>
+    public override void Reset()
+    {
+        _tailBlocksRemaining = _tailBlocksDeclared;
+
+        var instance = _instance;
+        if (instance is not null && _prepared)
+        {
+            instance.ResetProcessing();
+            _latencySamples = instance.LatencySamples;
+            _latencyKnown = instance.LatencyIsKnown;
+        }
+    }
+
+    /// <summary>
+    /// Restarts the tail counter so the plugin gets a fresh chance to ring out.
+    /// </summary>
+    /// <remarks>
+    /// Called when signal returns after a tail had begun. The engine has already moved back to
+    /// Active, so the counter has to be re-armed or the next quiet period would end instantly.
+    /// </remarks>
+    public void RearmTail()
+    {
+        _tailBlocksRemaining = _tailBlocksDeclared;
+    }
+
+    /// <summary>
+    /// Detaches the instance and frees the scratch buffers. The instance itself is not destroyed
+    /// here: its lifetime belongs to the manager that created it.
+    /// </summary>
+    public override void Dispose()
+    {
+        _instance = null;
+        Release();
+    }
+}

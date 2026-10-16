@@ -44,6 +44,9 @@ internal sealed record CaseVerdict(Outcome Outcome, string Actual, string? Evide
     public static CaseVerdict Pass(string actual, string? evidence = null) => new(Outcome.Pass, actual, evidence);
     public static CaseVerdict Fail(string actual, string? evidence = null) => new(Outcome.Fail, actual, evidence);
     public static CaseVerdict Skip(string actual, string? evidence = null) => new(Outcome.Skip, actual, evidence);
+
+    /// <summary>Alias of <see cref="Skip"/> for cases that a precondition made inapplicable.</summary>
+    public static CaseVerdict Skipped(string actual, string? evidence = null) => new(Outcome.Skip, actual, evidence);
     public static CaseVerdict Blocked(string actual, string? evidence = null) => new(Outcome.Blocked, actual, evidence);
 }
 
@@ -109,6 +112,27 @@ internal sealed class VerifyContext
         }
     }
 
+    /// <summary>
+    /// Writes a case's raw evidence next to the report.
+    /// </summary>
+    /// <remarks>
+    /// Evidence is written even when a case passes, because "it passed" is worthless without the
+    /// numbers it passed against. A case that produces evidence and then fails leaves the file
+    /// behind too — that is usually the most useful artifact of a failing run.
+    /// </remarks>
+    public void WriteEvidence(string fileName, string content)
+    {
+        try
+        {
+            Directory.CreateDirectory(OutputDirectory);
+            File.WriteAllText(Path.Combine(OutputDirectory, fileName), content);
+        }
+        catch (Exception)
+        {
+            // Evidence capture must never turn a passing case into a failing one.
+        }
+    }
+
     /// <summary>Pumps the dispatcher for a while so queued Core Audio callbacks can run.</summary>
     public void PumpFor(TimeSpan duration)
     {
@@ -156,6 +180,7 @@ internal static class VerifyRunner
         cases.AddRange(Stage6Checks.All());
         cases.AddRange(Stage7Checks.All());
         cases.AddRange(V2DspChecks.All());
+        cases.AddRange(V23PluginChecks.All());
         return cases;
     }
 
