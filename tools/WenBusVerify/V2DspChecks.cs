@@ -1282,17 +1282,26 @@ internal static class V2DspChecks
     }
 
     /// <summary>Declares a latency contribution and otherwise does nothing.</summary>
+    /// <remarks>
+    /// Overrides the <i>reported</i> members rather than the effective ones, because the base class
+    /// deliberately keeps <see cref="DspStage.LatencySamples"/> non-virtual so a host's manual
+    /// correction cannot be stepped around by a stage.
+    /// </remarks>
     private sealed class LatencyProbeStage : ToggleableStage
     {
         public LatencyProbeStage(int latencyFrames, bool known)
             : base("LatencyProbe")
         {
-            LatencySamples = latencyFrames;
-            LatencyIsKnown = known;
+            LatencyFrames = latencyFrames;
+            LatencyKnown = known;
         }
 
-        public override int LatencySamples { get; }
+        public int LatencyFrames { get; }
 
-        public override bool LatencyIsKnown { get; }
+        public bool LatencyKnown { get; }
+
+        protected override int ReportedLatencySamples => LatencyFrames;
+
+        protected override bool ReportedLatencyIsKnown => LatencyKnown;
     }
 }

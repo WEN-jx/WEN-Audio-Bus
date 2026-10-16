@@ -58,7 +58,7 @@ internal static class PluginInstanceStatus
 /// that can crash, and keeping them out of the audio path is the whole point of the split.
 /// </para>
 /// </remarks>
-internal sealed class Vst3PluginStage : DspStage, IDisposable
+internal sealed class Vst3PluginStage : DspStage, IDisposable, IBypassableStage
 {
     /// <summary>Silence sample flags: bit 0 is the input, bit 1 is the output.</summary>
     private const ulong SilenceInput = 1UL;
@@ -102,13 +102,28 @@ internal sealed class Vst3PluginStage : DspStage, IDisposable
     /// free the instance (§10.3). The engine consults this before calling
     /// <see cref="Process"/>, and a bypassed stage is skipped without its resources being touched.
     /// </remarks>
+    /// <inheritdoc />
     public override bool Enabled => !_bypass;
 
     /// <inheritdoc />
-    public override int LatencySamples => _latencySamples;
+    /// <remarks>
+    /// The same flag <see cref="Enabled"/> is derived from, exposed through the interface the chain
+    /// uses to bypass any stage uniformly. For a plugin stage the engine's "not enabled" and the
+    /// host's "bypassed" are the same routing decision; what §10.3 requires to stay different is
+    /// <i>bypass</i> from <i>disable</i>, and that difference lives in whether the manager destroys
+    /// the instance — <see cref="SetBypass"/> never does.
+    /// </remarks>
+    public bool Bypassed => _bypass;
 
     /// <inheritdoc />
-    public override bool LatencyIsKnown => _latencyKnown;
+    /// <remarks>
+    /// Reported under the name the base class fixes, so that the host's manual latency correction
+    /// in <see cref="DspStage.LatencySamples"/> cannot be stepped around by a plugin stage.
+    /// </remarks>
+    protected override int ReportedLatencySamples => _latencySamples;
+
+    /// <inheritdoc />
+    protected override bool ReportedLatencyIsKnown => _latencyKnown;
 
     /// <inheritdoc />
     public override int TailRemainingBlocks => _tailBlocksRemaining;
@@ -202,6 +217,10 @@ internal sealed class Vst3PluginStage : DspStage, IDisposable
     /// </remarks>
     public override void Prepare(DspFormat format)
     {
+        // The base records the format, which is what resolves a manual latency correction from
+        // milliseconds into frames at the right rate. Skipping it would leave the correction
+        // resolved at the default rate — a silent misalignment on any non-48 kHz device.
+        base.Prepare(format);
         _format = format;
 
         int samples = format.SampleCount(format.MaxBlockFrames);

@@ -130,6 +130,8 @@ internal interface IDspStage : IDisposable
 /// </summary>
 internal abstract class DspStage : IDspStage
 {
+    private double? _latencyOverrideMs;
+
     /// <summary>The format handed to <see cref="Prepare"/>, defaulted until then.</summary>
     protected DspFormat Format { get; private set; } = DspFormat.Default;
 
@@ -140,9 +142,69 @@ internal abstract class DspStage : IDspStage
 
     public virtual bool Enabled => true;
 
-    public virtual int LatencySamples => 0;
+    /// <summary>
+    /// What the stage itself reports as its latency, before any host correction.
+    /// </summary>
+    /// <remarks>
+    /// This is the member a concrete stage overrides. <see cref="LatencySamples"/> is deliberately
+    /// not virtual, so that no stage can step around the host's correction by overriding the
+    /// property the engine actually reads.
+    /// </remarks>
+    protected virtual int ReportedLatencySamples => 0;
 
-    public virtual bool LatencyIsKnown => true;
+    /// <summary>
+    /// Whether the stage's own report is a real figure. True by default, because a stage that does
+    /// not delay anything knows that perfectly well; a stage that delays and cannot say by how much
+    /// overrides this to false, which is the §13.2 case.
+    /// </summary>
+    protected virtual bool ReportedLatencyIsKnown => true;
+
+    /// <summary>
+    /// The host's manual correction, in milliseconds, for a plugin whose own report is wrong or
+    /// missing (F-5).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Milliseconds rather than frames, on purpose. The correction is a duration the user measured,
+    /// and a duration survives a sample-rate change. Held in frames it would have to be rescaled by
+    /// hand at every rate change, and forgetting to would silently misalign the chain — which is
+    /// exactly the failure the prototype's E-L05 exists to catch.
+    /// </para>
+    /// <para>
+    /// A non-finite or non-positive value clears the override rather than being stored, so there is
+    /// no way to record "overridden with nothing" and have it read as a known zero.
+    /// </para>
+    /// </remarks>
+    public double? LatencyOverrideMs
+    {
+        get => _latencyOverrideMs;
+        set => _latencyOverrideMs = value is { } ms && double.IsFinite(ms) && ms > 0.0 ? ms : null;
+    }
+
+    /// <summary>Whether the host has overridden the stage's own report.</summary>
+    public bool HasLatencyOverride => _latencyOverrideMs is not null;
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Not virtual, deliberately. A stage that could override this could quietly ignore the host's
+    /// correction, and the resulting misalignment would be invisible in the code. Concrete stages
+    /// override <see cref="ReportedLatencySamples"/> instead, and the correction is applied here,
+    /// once, for all of them.
+    /// </remarks>
+    public int LatencySamples => _latencyOverrideMs is { } ms
+        ? LatencyConverter.MillisecondsToFrames(ms, Format.SampleRate)
+        : ReportedLatencySamples;
+
+    /// <inheritdoc />
+    public bool LatencyIsKnown => _latencyOverrideMs is not null || ReportedLatencyIsKnown;
+
+    /// <summary>
+    /// Where the current figure came from: the plugin's own report, the user's correction, or
+    /// nobody at all. The UI must not present a correction as a measurement.
+    /// </summary>
+    public LatencySource LatencySource => _latencyOverrideMs is not null
+        ? LatencySource.ManualOverride
+        : ReportedLatencyIsKnown ? LatencySource.Reported : LatencySource.Unknown;
 
     public virtual int TailRemainingBlocks => 0;
 

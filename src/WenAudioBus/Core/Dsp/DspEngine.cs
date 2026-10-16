@@ -81,6 +81,12 @@ internal sealed class DspEngine : IDisposable
     private bool[] _faultDisabled = Array.Empty<bool>();
     private DspFormat _format = DspFormat.Default;
 
+    /// <summary>
+    /// Whether the engine owns the attached stages, and may therefore dispose them. Set by
+    /// <see cref="Configure"/> and <see cref="Borrow"/>, which are the only two ways in.
+    /// </summary>
+    private bool _ownsStages;
+
     private int _stateRaw = (int)DspState.Disabled;
     private volatile bool _bypass;
     private volatile bool _disposed;
@@ -223,22 +229,49 @@ internal sealed class DspEngine : IDisposable
     // ------------------------------------------------------------------
 
     /// <summary>
-    /// Attaches a chain. This is the only call that may allocate. Any previously attached chain is
-    /// disposed first, so configuring twice never leaks.
+    /// Attaches a chain and takes ownership of it. This is the only call that may allocate. Any
+    /// previously attached chain the engine owned is disposed first, so configuring twice never
+    /// leaks.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// A chain with no enabled stage is legal and puts the engine straight into
     /// <see cref="DspState.Disabled"/>: §10.2 requires that state to hold no buffers and no
     /// processing loop, so nothing is allocated.
+    /// </para>
+    /// <para>
+    /// Ownership matters here and is the one thing <see cref="Borrow"/> changes. A host that keeps
+    /// plugin instances across chain edits must not hand them to something that disposes the
+    /// previous set — that would destroy exactly what the edit was for — so it uses
+    /// <see cref="Borrow"/> and stays responsible for the stages' lifetime.
+    /// </para>
     /// </remarks>
-    public void Configure(IEnumerable<IDspStage> stages, DspFormat format)
+    public void Configure(IEnumerable<IDspStage> stages, DspFormat format) =>
+        AttachCore(stages, format, ownsStages: true);
+
+    /// <summary>
+    /// Attaches a chain the caller owns.
+    /// </summary>
+    /// <remarks>
+    /// Identical to <see cref="Configure"/> except that neither the stages attached now nor the ones
+    /// attached before are disposed by the engine. Re-attaching the same stages after a chain edit is
+    /// therefore safe, which is what a plugin chain needs: editing a chain must not end the plugin
+    /// instances the edit was meant to preserve.
+    /// </remarks>
+    public void Borrow(IEnumerable<IDspStage> stages, DspFormat format) =>
+        AttachCore(stages, format, ownsStages: false);
+
+    private void AttachCore(IEnumerable<IDspStage> stages, DspFormat format, bool ownsStages)
     {
         ArgumentNullException.ThrowIfNull(stages);
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         lock (_controlGate)
         {
-            UnloadCore(disposeStages: true);
+            // The previous set is disposed only if the engine owned it. A borrowed set belongs to
+            // whoever lent it.
+            UnloadCore(disposeStages: _ownsStages);
+            _ownsStages = ownsStages;
 
             var accepted = new List<IDspStage>();
             foreach (var stage in stages)
@@ -256,7 +289,7 @@ internal sealed class DspEngine : IDisposable
                 1,
                 (int)Math.Round(format.SampleRate * _quietConfirmMs / 1000.0));
 
-            BuildOrDisable("configured");
+            BuildOrDisable(ownsStages ? "configured" : "borrowed");
         }
     }
 
@@ -336,11 +369,16 @@ internal sealed class DspEngine : IDisposable
     }
 
     /// <summary>Drops the chain and every buffer, returning to <see cref="DspState.Disabled"/>.</summary>
+    /// <remarks>
+    /// Stages the engine owns are disposed; stages it borrowed are only released, and their lifetime
+    /// stays with the caller.
+    /// </remarks>
     public void Unload()
     {
         lock (_controlGate)
         {
-            UnloadCore(disposeStages: true);
+            UnloadCore(disposeStages: _ownsStages);
+            _ownsStages = false;
             Transition(DspState.Disabled, "chain unloaded");
         }
     }
@@ -355,7 +393,7 @@ internal sealed class DspEngine : IDisposable
                 return;
             }
 
-            UnloadCore(disposeStages: true);
+            UnloadCore(disposeStages: _ownsStages);
             Transition(DspState.Disabled, "engine disposed");
             _disposed = true;
         }

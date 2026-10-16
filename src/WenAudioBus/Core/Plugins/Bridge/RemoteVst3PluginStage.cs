@@ -30,7 +30,7 @@ namespace WenAudioBus.Core.Plugins.Bridge;
 /// timeout exists and why exceeding it is a fault rather than a longer wait.
 /// </para>
 /// </remarks>
-internal sealed class RemoteVst3PluginStage : DspStage
+internal sealed class RemoteVst3PluginStage : DspStage, IBypassableStage
 {
     private readonly string _name;
     private readonly string _instanceKey;
@@ -68,10 +68,24 @@ internal sealed class RemoteVst3PluginStage : DspStage
     public override bool Enabled => !_bypass;
 
     /// <inheritdoc />
-    public override int LatencySamples => _latencySamples;
+    /// <remarks>
+    /// The same flag <see cref="Enabled"/> derives from, exposed through the interface the chain
+    /// uses to bypass any stage uniformly. The child is told as well, so its own bookkeeping agrees,
+    /// but nothing is unloaded: §10.3 keeps the instance across a bypass.
+    /// </remarks>
+    public bool Bypassed => _bypass;
 
     /// <inheritdoc />
-    public override bool LatencyIsKnown => _latencyKnown;
+    /// <remarks>
+    /// Reported under the name the base class fixes, so the host's manual latency correction in
+    /// <see cref="DspStage.LatencySamples"/> cannot be stepped around here either. The figure itself
+    /// crosses the process boundary as data, which is what keeps §13.2 and §11.3.7 identical on both
+    /// sides of the boundary.
+    /// </remarks>
+    protected override int ReportedLatencySamples => _latencySamples;
+
+    /// <inheritdoc />
+    protected override bool ReportedLatencyIsKnown => _latencyKnown;
 
     /// <inheritdoc />
     /// <remarks>
@@ -123,6 +137,10 @@ internal sealed class RemoteVst3PluginStage : DspStage
     /// </remarks>
     public override void Prepare(DspFormat format)
     {
+        // The base records the format, which is what resolves a manual latency correction from
+        // milliseconds into frames at the right rate. Skipping it would leave the correction
+        // resolved at the default rate.
+        base.Prepare(format);
         _format = format;
 
         int samples = format.SampleCount(format.MaxBlockFrames);

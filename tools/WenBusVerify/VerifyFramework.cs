@@ -225,6 +225,7 @@ internal static class VerifyRunner
         cases.AddRange(V2DspChecks.All());
         cases.AddRange(V23PluginChecks.All());
         cases.AddRange(V23BridgeChecks.All());
+        cases.AddRange(V24LatencyChecks.All());
         return cases;
     }
 
