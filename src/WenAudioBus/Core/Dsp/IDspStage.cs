@@ -84,6 +84,37 @@ internal interface IDspStage : IDisposable
     /// </remarks>
     int TailRemainingBlocks { get; }
 
+    /// <summary>
+    /// How many blocks of tail the stage declared when it was prepared, or zero when it has none.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Deliberately separate from <see cref="TailRemainingBlocks"/>, because the two answer
+    /// different questions. The remaining count says <i>is the tail finished?</i>; the declared
+    /// count says <i>is there a tail at all?</i>.
+    /// </para>
+    /// <para>
+    /// The engine needs the second question answered when it decides whether to enter
+    /// <see cref="DspState.Tail"/>, and it must not be misled by a counter that has already run
+    /// down. A stage is processed on every block while its input is still playing, so a remaining
+    /// counter that is simply decremented per block reaches zero during the music — and a
+    /// reverb whose tail is decided by that counter would have its ring-out cut off the moment
+    /// the music stopped. That is exactly the release §11.3.7 forbids.
+    /// </para>
+    /// </remarks>
+    int TailBlocksDeclared { get; }
+
+    /// <summary>
+    /// Tells the stage that its input has stopped and its tail is starting now.
+    /// </summary>
+    /// <remarks>
+    /// The engine calls this once, at the moment it enters <see cref="DspState.Tail"/>, so that a
+    /// stage which counts its tail down per produced block starts from a full count rather than
+    /// from whatever was left after the music. Without it, "tail finished" would be decided by how
+    /// long the passage happened to be.
+    /// </remarks>
+    void BeginTail();
+
     /// <summary>How many buffers this stage owns, for the engine's live-resource accounting.</summary>
     int BufferCount { get; }
 
@@ -114,6 +145,17 @@ internal abstract class DspStage : IDspStage
     public virtual bool LatencyIsKnown => true;
 
     public virtual int TailRemainingBlocks => 0;
+
+    /// <summary>
+    /// Defaults to the remaining count, which is right for a stage whose tail only ever runs down.
+    /// A stage that is processed while its input is still playing must override this with the
+    /// value it declared, or its tail will appear to expire during the music.
+    /// </summary>
+    public virtual int TailBlocksDeclared => TailRemainingBlocks;
+
+    public virtual void BeginTail()
+    {
+    }
 
     public virtual int BufferCount => 0;
 

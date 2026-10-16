@@ -1210,6 +1210,19 @@ internal static class V2DspChecks
 
         public override int TailRemainingBlocks => _remaining;
 
+        /// <summary>
+        /// The declared value, which is what the engine asks when it decides whether a tail exists.
+        /// </summary>
+        /// <remarks>
+        /// The remaining count cannot answer that question: this stage is processed throughout the
+        /// quiet confirmation window, so by the time the engine is ready to decide, the remaining
+        /// count has already been spent.
+        /// </remarks>
+        public override int TailBlocksDeclared => _tailBlocks;
+
+        /// <summary>Re-arms the tail from the declared value when the Tail state begins.</summary>
+        public override void BeginTail() => _remaining = _tailBlocks;
+
         public override void Reset() => _remaining = 0;
 
         public override void Process(float[] buffer, int offset, int frames)

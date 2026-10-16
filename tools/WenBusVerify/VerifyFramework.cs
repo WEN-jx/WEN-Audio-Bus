@@ -65,11 +65,12 @@ internal sealed record CaseResult(
 /// <summary>Shared services handed to every case.</summary>
 internal sealed class VerifyContext
 {
-    public VerifyContext(string repoRoot, string outputDirectory, Dispatcher dispatcher)
+    public VerifyContext(string repoRoot, string outputDirectory, Dispatcher dispatcher, string? productExecutable = null)
     {
         RepoRoot = repoRoot;
         OutputDirectory = outputDirectory;
         Dispatcher = dispatcher;
+        ProductExecutablePath = ResolveProductExecutable(repoRoot, productExecutable);
     }
 
     /// <summary>Absolute path to the WEN Audio Bus repository root.</summary>
@@ -80,6 +81,48 @@ internal sealed class VerifyContext
 
     /// <summary>The STA dispatcher the verifier runs on.</summary>
     public Dispatcher Dispatcher { get; }
+
+    /// <summary>
+    /// The built product executable, or null when it could not be located.
+    /// </summary>
+    /// <remarks>
+    /// Needed by the out-of-process plugin-host cases, which start a second instance of the
+    /// <b>product</b> rather than of the verifier: the point of those cases is that the product can
+    /// host plugins in a child of its own, so using the verifier as the child would prove the
+    /// transport and not the product. A case that cannot find it reports BLOCKED with the reason
+    /// rather than passing on a substitute.
+    /// </remarks>
+    public string? ProductExecutablePath { get; }
+
+    private static string? ResolveProductExecutable(string repoRoot, string? explicitPath)
+    {
+        if (!string.IsNullOrWhiteSpace(explicitPath))
+        {
+            return File.Exists(explicitPath) ? explicitPath : null;
+        }
+
+        // Fallback: the newest build under the product's own bin directory. Deliberately a search
+        // rather than a fixed path, because the verifier must not encode how the product was built.
+        try
+        {
+            var binRoot = Path.Combine(repoRoot, "src", "WenAudioBus", "bin");
+            if (!Directory.Exists(binRoot))
+            {
+                return null;
+            }
+
+            return Directory
+                .EnumerateFiles(binRoot, "WENAudioBus.exe", SearchOption.AllDirectories)
+                .Select(path => new FileInfo(path))
+                .OrderByDescending(info => info.LastWriteTimeUtc)
+                .Select(info => info.FullName)
+                .FirstOrDefault();
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
 
     public string ProductProjectDirectory => Path.Combine(RepoRoot, "src", "WenAudioBus");
 
@@ -181,6 +224,7 @@ internal static class VerifyRunner
         cases.AddRange(Stage7Checks.All());
         cases.AddRange(V2DspChecks.All());
         cases.AddRange(V23PluginChecks.All());
+        cases.AddRange(V23BridgeChecks.All());
         return cases;
     }
 

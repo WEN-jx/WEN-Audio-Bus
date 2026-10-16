@@ -59,13 +59,15 @@ internal static class Program
 
         var repoRoot = ArgValue(args, "--repo") ?? DefaultRepoRoot;
         var outputDirectory = ArgValue(args, "--out") ?? DefaultOutputDirectory;
+        var productExecutable = ArgValue(args, "--product");
+
         var onlyKind = ArgValue(args, "--only");
         var includeRuntime = !args.Any(a => a.Equals("--static-only", StringComparison.OrdinalIgnoreCase));
 
         Directory.CreateDirectory(outputDirectory);
 
         var dispatcher = Dispatcher.CurrentDispatcher;
-        var context = new VerifyContext(repoRoot, outputDirectory, dispatcher);
+        var context = new VerifyContext(repoRoot, outputDirectory, dispatcher, productExecutable);
 
         var cases = VerifyRunner.Discover(repoRoot)
             .Where(c => includeRuntime || c.Kind != CaseKind.Runtime)

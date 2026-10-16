@@ -44,7 +44,9 @@ internal static class StaticChecks
             CaseKind.Static,
             "src/ readable.",
             "Search src for NamedPipe / PipeStream / MemoryMapped / Socket / JSON-RPC / WEN.Audio.Platform and locate each hit.",
-            "Every match sits under Integration/; the audio, settings, view model and tray code stay free of IPC.",
+            "Every match sits under Integration/ (the Platform boundary) or under "
+            + "Core/Plugins/Bridge/ (the V2 plugin host's private parent/child channel); nothing "
+            + "else in the product is a transport client.",
             ctx => IpcScan(ctx));
 
         yield return new TestCase(
@@ -53,7 +55,9 @@ internal static class StaticChecks
             CaseKind.Static,
             "src/ readable.",
             "Count DispatcherTimer constructions and 'new Thread' occurrences.",
-            "Exactly 3 DispatcherTimers and exactly 1 Thread (the single-instance listener).",
+            "Exactly 3 DispatcherTimers, and exactly 2 'new Thread': the resident single-instance "
+            + "listener and the V2 bridge child's single service loop, the latter confined to "
+            + "Core/Plugins/Bridge/.",
             ctx => TimerThreadInventory(ctx));
 
         yield return new TestCase(
@@ -173,6 +177,22 @@ internal static class StaticChecks
             var relative = Path.GetRelativePath(ctx.ProductProjectDirectory, file);
             var confined = relative.StartsWith("Integration" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
+            // V2-3 adds a second, deliberately narrow location. The V2 plugin host runs in a child
+            // process, because the V2-0 audit measured 12 of 67 qualified plugins (18%) taking their
+            // host down — and a plugin that kills its host cannot be contained inside it. A
+            // parent/child channel is therefore required by the product's own design, and it is a
+            // different thing in kind from the Platform boundary: private to the product's process
+            // family, carrying only the product's own audio blocks and commands, never touching the
+            // Platform.
+            //
+            // The rule is narrowed, not relaxed. Every transport indicator must still sit in one of
+            // exactly two known directories, and V2-3-BRG-001 adds the other half of the claim: the
+            // bridge directory itself must contain no Platform type, no socket and no pipe, with its
+            // kernel objects inventoried as one event set and one mapped file.
+            var bridgeDirectory = "Core" + Path.DirectorySeparatorChar + "Plugins"
+                + Path.DirectorySeparatorChar + "Bridge" + Path.DirectorySeparatorChar;
+            var inBridge = relative.StartsWith(bridgeDirectory, StringComparison.OrdinalIgnoreCase);
+
             var text = File.ReadAllText(file);
             foreach (var needle in needles)
             {
@@ -182,7 +202,7 @@ internal static class StaticChecks
                 }
 
                 hits.Add($"{relative}:{needle}");
-                if (!confined)
+                if (!confined && !inBridge)
                 {
                     escapes.Add($"{relative}:{needle}");
                 }
@@ -194,15 +214,23 @@ internal static class StaticChecks
         // invariant becomes confinement rather than absence: the audio path,
         // the settings store, the view models and the tray must not become IPC
         // clients, and the whole protocol surface must live in one directory.
+        // V2-3 keeps that rule and names the one additional directory the plugin
+        // host is allowed to occupy.
         return escapes.Count == 0
-            ? CaseVerdict.Pass($"all {hits.Count} IPC indicator(s) confined to Integration/")
-            : CaseVerdict.Fail($"{escapes.Count} IPC indicator(s) escaped the boundary: {string.Join(" | ", escapes)}");
+            ? CaseVerdict.Pass($"all {hits.Count} IPC indicator(s) confined to Integration/ or Core/Plugins/Bridge/")
+            : CaseVerdict.Fail($"{escapes.Count} IPC indicator(s) escaped both boundaries: {string.Join(" | ", escapes)}");
     }
 
     private static CaseVerdict TimerThreadInventory(VerifyContext ctx)
     {
         var timers = new List<string>();
         var threads = new List<string>();
+
+        // Relative paths are kept alongside the display names so the count can be tied to a
+        // location rather than merely totalled. A count on its own would accept a thread appearing
+        // anywhere in the product, which is exactly the drift this check exists to prevent.
+        var threadLocations = new List<string>();
+
         foreach (var file in ctx.SourceFiles())
         {
             if (!file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
@@ -210,7 +238,9 @@ internal static class StaticChecks
                 continue;
             }
 
+            var relative = Path.GetRelativePath(ctx.ProductProjectDirectory, file);
             var lines = File.ReadAllLines(file);
+
             for (var i = 0; i < lines.Length; i++)
             {
                 var line = lines[i];
@@ -222,12 +252,33 @@ internal static class StaticChecks
                 if (Regex.IsMatch(line, @"new\s+Thread\s*\("))
                 {
                     threads.Add($"{Path.GetFileName(file)}:{i + 1}");
+                    threadLocations.Add(relative);
                 }
             }
         }
 
-        var ok = timers.Count == 3 && threads.Count == 1;
-        var actual = $"DispatcherTimer={timers.Count} [{string.Join(", ", timers)}]; new Thread={threads.Count} [{string.Join(", ", threads)}]";
+        // The resident product is still exactly three timers and one thread: the low-power design
+        // is unchanged, and a V2 plugin that is not in use adds nothing to it (§0.3).
+        //
+        // V2-3 adds a second thread, and it belongs to the bridge child, not to the resident
+        // product: one thread serves both the command channel and the audio channel there, because
+        // two would need a gate between them and the audio thread must never wait on a gate. The
+        // check is therefore still an exact count, extended by one, with the new thread required to
+        // live in the bridge directory.
+        var bridgeDirectory = "Core" + Path.DirectorySeparatorChar + "Plugins"
+            + Path.DirectorySeparatorChar + "Bridge" + Path.DirectorySeparatorChar;
+
+        var bridgeThreads = threadLocations
+            .Count(location => location.StartsWith(bridgeDirectory, StringComparison.OrdinalIgnoreCase));
+
+        var residentThreads = threadLocations.Count - bridgeThreads;
+        var ok = timers.Count == 3 && threads.Count == 2 && bridgeThreads == 1 && residentThreads == 1;
+
+        var actual =
+            $"DispatcherTimer={timers.Count} [{string.Join(", ", timers)}]; "
+            + $"new Thread={threads.Count} [{string.Join(", ", threads)}]; "
+            + $"resident={residentThreads}, bridge={bridgeThreads}";
+
         return ok ? CaseVerdict.Pass(actual) : CaseVerdict.Fail(actual);
     }
 

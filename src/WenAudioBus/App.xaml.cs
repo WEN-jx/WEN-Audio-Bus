@@ -80,6 +80,17 @@ public partial class App : Application
 
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
+        // 0. A bridge invocation is a second instance of this executable, started by the resident
+        //    product to host plugins out of process. It must be recognised before the
+        //    single-instance mutex, before the tray and before any window: a bridge that went down
+        //    the ordinary startup path would find the resident product, ask it to show its panel,
+        //    and exit without hosting anything. See PluginHostRole for why the bridge is this
+        //    executable rather than a second project.
+        if (PluginHostRole.TryRunBridge(e.Args, Dispatcher))
+        {
+            return;
+        }
+
         // 1. Only one WEN may be resident.
         _instance = SingleInstance.Acquire();
 

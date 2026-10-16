@@ -438,8 +438,18 @@ internal sealed class DspEngine : IDisposable
                 if (inputStopped)
                 {
                     // --- evidence 3: the plugins' own tail reports ---
-                    if (AnyTailRemaining())
+                    //
+                    // The decision uses the *declared* tail, not the remaining count. A stage is
+                    // processed on every block while its input is still playing, so a remaining
+                    // count that is decremented per block reaches zero during the music; asking
+                    // "is anything left?" here would then answer no and stand the chain down
+                    // without ever letting a reverb ring out. "Is a tail declared?" is the
+                    // question that survives a long passage, and it is the one §11.3.7 means.
+                    if (AnyTailDeclared())
                     {
+                        // The tail starts now, so each stage re-arms its counter from its own
+                        // declared value rather than from whatever the passage left.
+                        ArmTails();
                         Transition(DspState.Tail, "input stopped, plugins still ringing");
                     }
                     else
@@ -517,7 +527,7 @@ internal sealed class DspEngine : IDisposable
     /// lifecycle state is deliberately untouched: §11.1 fixes the state set at five, so a fault is
     /// a condition of the chain rather than a sixth state.
     /// </summary>
-    private void IsolateFault(int index, float[] block, int sampleCount)
+    private void IsolateFault(int index, float[]? block, int sampleCount)
     {
         var stage = _stages[index];
 
@@ -530,7 +540,65 @@ internal sealed class DspEngine : IDisposable
         Interlocked.Increment(ref _faultCount);
         Interlocked.Increment(ref _faultedStageCount);
 
-        Array.Clear(block, 0, sampleCount);
+        // A fault raised outside the processing loop has no block to silence, so the clear is
+        // conditional rather than assumed.
+        if (block is not null && sampleCount > 0)
+        {
+            Array.Clear(block, 0, sampleCount);
+        }
+    }
+
+    /// <summary>
+    /// Whether any live stage declared a tail, which is what decides if the Tail state is entered.
+    /// </summary>
+    /// <remarks>
+    /// Uses the declared count rather than the remaining one on purpose — see the Active branch.
+    /// A faulted stage is excluded: a stage that has been taken out of the chain must not be able
+    /// to hold the engine in Tail.
+    /// </remarks>
+    private bool AnyTailDeclared()
+    {
+        var stages = _stages;
+        var faulted = _faultDisabled;
+        for (int i = 0; i < stages.Length; i++)
+        {
+            if (stages[i].Enabled && !faulted[i] && stages[i].TailBlocksDeclared != 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Tells every live stage that its tail is starting, so each re-arms from its declared value.
+    /// </summary>
+    /// <remarks>
+    /// A stage whose <see cref="IDspStage.BeginTail"/> throws is treated exactly like a faulting
+    /// stage: it is isolated and the rest of the chain is unaffected. That keeps the rule that a
+    /// plugin failure is a chain condition and never a reason to abandon the block.
+    /// </remarks>
+    private void ArmTails()
+    {
+        var stages = _stages;
+        var faulted = _faultDisabled;
+        for (int i = 0; i < stages.Length; i++)
+        {
+            if (!stages[i].Enabled || faulted[i])
+            {
+                continue;
+            }
+
+            try
+            {
+                stages[i].BeginTail();
+            }
+            catch (Exception)
+            {
+                IsolateFault(i, null, 0);
+            }
+        }
     }
 
     private bool AnyTailRemaining()

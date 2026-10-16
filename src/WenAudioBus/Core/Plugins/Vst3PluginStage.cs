@@ -158,7 +158,13 @@ internal sealed class Vst3PluginStage : DspStage, IDisposable
     public void SetPluginClass(PluginClass pluginClass) => PluginClass = pluginClass;
 
     /// <summary>How many tail blocks the plugin declared after the last prepare.</summary>
-    public int TailBlocksDeclared => _tailBlocksDeclared;
+    /// <remarks>
+    /// The declared value, not the remaining one. The engine asks this to decide whether a tail
+    /// exists at all; the remaining count cannot answer that, because the stage is processed
+    /// throughout the music and would have counted itself down to zero long before the music
+    /// stopped.
+    /// </remarks>
+    public override int TailBlocksDeclared => _tailBlocksDeclared;
 
     /// <summary>Sets the host's bypass state. Bypass never releases the instance.</summary>
     public void SetBypass(bool bypass) => _bypass = bypass;
@@ -354,13 +360,14 @@ internal sealed class Vst3PluginStage : DspStage, IDisposable
     /// Restarts the tail counter so the plugin gets a fresh chance to ring out.
     /// </summary>
     /// <remarks>
-    /// Called when signal returns after a tail had begun. The engine has already moved back to
-    /// Active, so the counter has to be re-armed or the next quiet period would end instantly.
+    /// Called by the engine at the moment the Tail state is entered. Without it the counter would
+    /// already be spent by the time the music stopped, because the stage is processed on every
+    /// block while the input is still playing.
     /// </remarks>
-    public void RearmTail()
-    {
-        _tailBlocksRemaining = _tailBlocksDeclared;
-    }
+    public override void BeginTail() => _tailBlocksRemaining = _tailBlocksDeclared;
+
+    /// <summary>Alias of <see cref="BeginTail"/>, kept for callers that name the intent.</summary>
+    public void RearmTail() => BeginTail();
 
     /// <summary>
     /// Detaches the instance and frees the scratch buffers. The instance itself is not destroyed

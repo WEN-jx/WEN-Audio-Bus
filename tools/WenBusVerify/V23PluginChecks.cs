@@ -527,22 +527,26 @@ internal static class V23PluginChecks
     {
         yield return new TestCase(
             "V2-3-MOD-001",
-            "A plugin that declares a tail keeps the engine in Tail until the tail is consumed",
+            "A plugin that declares a tail keeps the engine in Tail for the full declared tail, "
+            + "however long the preceding passage was",
             CaseKind.Model,
-            "A stage reports TailRemainingBlocks equal to its declared tail, as a real plugin does.",
+            "A stage declares a tail, as a real reverb does, and reports it in blocks.",
             "Drive the engine with a signal until Active, stop the signal, and watch the lifecycle.",
-            "The engine enters Tail and stays there for exactly the declared number of blocks, then "
-            + "moves to Standby (§11.3.7).",
+            "The engine enters Tail and stays there for the whole declared number of blocks, then "
+            + "moves to Standby (§11.3.7). The quiet confirmation window must not eat the tail.",
             ctx => RunWithEngine(engine =>
             {
                 const int declaredBlocks = 40;
 
-                // The engine confirms "the input stopped" over a window (200 ms by default), and
-                // it keeps processing while it waits — correctly, because a quiet moment is not
-                // proof the source finished. That window therefore consumes plugin tail time
-                // before the engine ever enters Tail. The case declares a tail comfortably larger
-                // than the window so the observed Tail length is the plugin's report, not the
-                // window, and it asserts on the Tail stay rather than on total quiet processing.
+                // The engine confirms "the input stopped" over a window (200 ms by default) and
+                // keeps processing while it waits — correctly, because a quiet moment is not proof
+                // the source finished. That window therefore runs a plugin's tail counter down
+                // before the engine ever enters Tail, and it is exactly why the engine must decide
+                // "is there a tail?" from the declared count rather than from what is left.
+                //
+                // The case asserts the strong form: the tail lasts its full declared length even
+                // though the window consumed blocks first. A reverb whose ring-out depended on the
+                // length of the preceding passage would fail here.
                 int windowBlocks = (int)Math.Ceiling(
                     SampleRate * DspEngine.DefaultQuietConfirmMs / 1000.0 / BlockFrames);
 
@@ -598,28 +602,26 @@ internal static class V23PluginChecks
                         $"expected Standby once the tail finished, saw {engine.State}");
                 }
 
-                int expectedTailBlocks = declaredBlocks - quietBlocksBeforeTail;
-
                 var evidence =
                     $"declaredTailBlocks={declaredBlocks}; quietWindowBlocks={windowBlocks}; "
                     + $"quietBlocksBeforeTail={quietBlocksBeforeTail}; "
-                    + $"blocksInTail={blocksInTail}; expectedRemaining={expectedTailBlocks}; "
-                    + $"tailTransitions={engine.TailTransitions}; "
+                    + $"blocksInTail={blocksInTail}; tailTransitions={engine.TailTransitions}; "
                     + $"quietConfirmMs={engine.QuietConfirmMs}";
 
                 ctx.WriteEvidence("v2-3-mod-001-tail.json", evidence);
 
-                if (Math.Abs(blocksInTail - expectedTailBlocks) > 1)
+                if (Math.Abs(blocksInTail - declaredBlocks) > 1)
                 {
                     return CaseVerdict.Fail(
-                        $"Tail lasted {blocksInTail} blocks; the plugin had {expectedTailBlocks} "
-                        + $"left after the {quietBlocksBeforeTail}-block quiet window", evidence);
+                        $"Tail lasted {blocksInTail} blocks against a declared {declaredBlocks}; the "
+                        + $"quiet window consumed {quietBlocksBeforeTail} block(s) of tail time "
+                        + "before Tail began, which must not shorten the ring-out", evidence);
                 }
 
                 return CaseVerdict.Pass(
-                    $"Tail held {blocksInTail} blocks, matching the plugin's remaining report of "
-                    + $"{expectedTailBlocks} after the quiet window consumed {quietBlocksBeforeTail}, "
-                    + "then Standby",
+                    $"Tail held its full {blocksInTail} blocks against a declared {declaredBlocks}, "
+                    + $"even though the {quietBlocksBeforeTail}-block quiet window ran before it; "
+                    + "the declared count, not the remaining count, decides that a tail exists",
                     evidence);
             }));
 
@@ -1589,6 +1591,20 @@ internal static class V23PluginChecks
         public override string Name => _name;
 
         public override int TailRemainingBlocks => _remaining;
+
+        /// <summary>
+        /// The declared value, which is what the engine consults when deciding whether a tail
+        /// exists at all.
+        /// </summary>
+        /// <remarks>
+        /// A reverb's ring-out must not depend on how long the preceding passage was. This stage is
+        /// processed throughout the music, so a remaining count would be spent before the music
+        /// stopped; the declared count is the only one that answers "is there a tail?".
+        /// </remarks>
+        public override int TailBlocksDeclared => TailBlocks;
+
+        /// <summary>Re-arms the tail when the engine enters Tail, as a real reverb would.</summary>
+        public override void BeginTail() => _remaining = TailBlocks;
 
         public override void Process(float[] buffer, int offset, int frames)
         {
