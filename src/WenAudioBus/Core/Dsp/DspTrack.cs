@@ -1,0 +1,179 @@
+using WenAudioBus.Core.Dsp.Stages;
+
+namespace WenAudioBus.Core.Dsp;
+
+/// <summary>
+/// One track of the mix: its own plugin chain, its own delay compensation, and its own engine.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Why a track owns an engine rather than sharing one.</b> Each track is a different
+/// application's audio with a different chain and a different latency, and the engine's lifecycle
+/// is per chain: §11.1's five states are a statement about <i>this</i> chain, and a track that has
+/// been quiet for a while must be able to stand down without standing the rest of the mix down with
+/// it. One engine per track is what makes that possible, and it is also what makes a fault on one
+/// track's plugin containable to that track (§14.2.6).
+/// </para>
+/// <para>
+/// <b>How the compensation is attached.</b> Through the chain's
+/// <see cref="PluginChain.PostStage"/>, so the track composes its engine exactly the way a bare
+/// chain does and every structural change — a plugin added, a rate changed, a compensation
+/// re-planned — goes through one re-attach path. The alternative, composing the array by hand here,
+/// would mean two paths that could disagree, and the failure mode of that disagreement is a track
+/// silently processing the wrong chain.
+/// </para>
+/// <para>
+/// <b>What mute and solo are not.</b> §F-D-05 is explicit that track mute is an operation of the
+/// <i>summing</i> stage, not of the Windows session volume. A muted track is therefore simply not
+/// processed and not summed; its session volume is untouched, and nothing about it is written back
+/// to the operating system. A muted track's plugins keep their state and their tails stop, which is
+/// deliberate: a track nobody can hear should not be costing CPU (§14.2.9's principle).
+/// </para>
+/// </remarks>
+internal sealed class DspTrack : IDisposable
+{
+    private readonly PluginChain _chain = new();
+    private readonly LatencyCompensator _compensator = new();
+    private readonly DspEngine _engine = new();
+
+    private DspFormat _format = DspFormat.Default;
+    private bool _disposed;
+
+    public DspTrack(int index, string name)
+    {
+        Index = index;
+        Name = string.IsNullOrWhiteSpace(name) ? $"track {index}" : name;
+
+        // The compensation rides after the plugins, and the chain owns the composition so that the
+        // engine is configured from one place.
+        _chain.PostStage = _compensator;
+        _chain.SetFormat(_format);
+        _chain.ApplyTo(_engine);
+    }
+
+    /// <summary>Position in the mix, counted from zero.</summary>
+    public int Index { get; internal set; }
+
+    /// <summary>Display name, normally the application the track carries.</summary>
+    public string Name { get; internal set; }
+
+    /// <summary>This track's plugin chain. The only way to edit it.</summary>
+    public PluginChain Chain => _chain;
+
+    /// <summary>This track's delay compensation.</summary>
+    public LatencyCompensator Compensator => _compensator;
+
+    /// <summary>This track's engine, which processes the chain followed by the compensation.</summary>
+    public DspEngine Engine => _engine;
+
+    /// <summary>Whether the track is excluded from the sum.</summary>
+    public bool IsMuted { get; set; }
+
+    /// <summary>Whether the track is one of the soloed ones.</summary>
+    public bool IsSoloed { get; set; }
+
+    /// <summary>The track's own latency, before compensation: its whole plugin chain's.</summary>
+    public int ChainLatencyFrames => _chain.PluginLatencyFrames;
+
+    /// <summary>How much this track is currently held back.</summary>
+    public int CompensationFrames => _compensator.CompensationFrames;
+
+    /// <summary>
+    /// The track's latency once compensation is applied. Equal to the mix's target when the plan is
+    /// in force, which is the whole point of the plan.
+    /// </summary>
+    public int LatencyFrames => ChainLatencyFrames + CompensationFrames;
+
+    /// <summary>Whether every plugin on this track reported a real latency (§13.2).</summary>
+    public bool LatencyIsKnown => _chain.AllPluginLatencyKnown;
+
+    /// <summary>
+    /// Whether the track takes part in the sum: not muted, and either nothing is soloed or it is.
+    /// </summary>
+    /// <remarks>
+    /// Solo is a property of the whole mix, so the caller has to say whether anything is soloed —
+    /// a track cannot answer that about itself, and a track that guessed would either silence the
+    /// mix or ignore the solo.
+    /// </remarks>
+    public bool Participates(bool anythingSoloed) => !IsMuted && (!anythingSoloed || IsSoloed);
+
+    /// <summary>Sets the format and re-attaches, because the format is what the stages prepare with.</summary>
+    public void SetFormat(DspFormat format)
+    {
+        _format = format;
+        _chain.SetFormat(format);
+        _chain.RefreshEngine(_engine);
+    }
+
+    /// <summary>
+    /// Sets the compensation and re-attaches so it takes effect.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The compensator's delay line <i>is</i> its delay, so a new figure needs a new buffer, and a
+    /// new buffer is a structural change. Announcing it as one is what makes the re-attach happen
+    /// without a second code path for this case.
+    /// </para>
+    /// <para>
+    /// <b>The refresh happens even when the figure did not change.</b> This is the one place the mix
+    /// applies edits, so it is also where a plugin the user added to this track becomes audible. A
+    /// plugin that reports no latency — a gain, a filter, most of them — leaves the plan untouched,
+    /// and a refresh tied to a changed figure would therefore never run: the plugin would be in the
+    /// chain, counted, displayed, and never heard. The chain's own
+    /// <see cref="PluginChain.RefreshEngine"/> is a no-op when nothing has changed, so paying for the
+    /// call unconditionally costs nothing and closes that hole.
+    /// </para>
+    /// </remarks>
+    public void SetCompensation(int frames)
+    {
+        if (frames != _compensator.CompensationFrames)
+        {
+            _compensator.SetCompensationFrames(frames);
+            _chain.Reevaluate(PluginChainChange.BufferChanged);
+        }
+
+        _chain.RefreshEngine(_engine);
+    }
+
+    /// <summary>
+    /// Re-attaches the chain to the engine, for a change made directly on the chain.
+    /// </summary>
+    public void Refresh() => _chain.RefreshEngine(_engine);
+
+    /// <summary>
+    /// Tells the engine what the host knows about the source, so §11.3.3's transport signal is
+    /// available to this track exactly as it is to a bare chain.
+    /// </summary>
+    public void SetSourceActive(bool? active) => _engine.SetSourceActive(active);
+
+    /// <summary>Processes one block in place. The block <b>is</b> the track's output.</summary>
+    public void ProcessInto(float[] buffer, int frames) => _engine.ProcessInto(buffer, frames);
+
+    /// <summary>Clears the chain's and the compensation's internal state without freeing anything.</summary>
+    public void Reset()
+    {
+        _engine.ResetChain();
+        _compensator.Reset();
+    }
+
+    /// <summary>A compact rendering for the log and the UI.</summary>
+    public string Describe()
+    {
+        string flags = IsMuted ? ", muted" : IsSoloed ? ", soloed" : string.Empty;
+        return $"{Name}: own={ChainLatencyFrames}, compensation={CompensationFrames}, "
+            + $"effective={LatencyFrames}{flags}";
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _engine.Dispose();
+        _chain.Dispose();
+        _compensator.Dispose();
+        _disposed = true;
+    }
+}

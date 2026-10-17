@@ -90,11 +90,13 @@ internal sealed class PluginChain : IDisposable
     private readonly Dictionary<string, PluginChainSlot> _byKey = new(StringComparer.Ordinal);
 
     private DspFormat _format = DspFormat.Default;
+    private DspStage? _postStage;
     private int _trackBufferFrames;
     private bool _trackBufferKnown;
     private long _revision;
     private long _structuralRevision;
     private long _appliedStructuralRevision = -1;
+    private long _appliedRevision = -1;
     private bool _disposed;
 
     /// <summary>
@@ -160,11 +162,47 @@ internal sealed class PluginChain : IDisposable
         }
     }
 
-    /// <summary>The track buffer's contribution in frames, if the host has accounted for it.</summary>
+    /// <summary>
+    /// The track buffer's contribution in frames, if the host has accounted for it.
+    /// </summary>
     public int TrackBufferFrames => _trackBufferFrames;
 
     /// <summary>Whether the track buffer's contribution is known.</summary>
     public bool TrackBufferIsKnown => _trackBufferKnown;
+
+    /// <summary>
+    /// A stage appended after every plugin stage, owned by whoever set it.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// This is where a track's delay compensation belongs. It is not a plugin, it contributes
+    /// nothing to the chain's latency, and a user editing the chain must not be able to reorder or
+    /// remove it — so it is not in the chain's own slot list. Keeping it here is what lets
+    /// <see cref="ApplyTo"/> and <see cref="RefreshEngine"/> stay the only two ways an engine is
+    /// configured from a chain: a track composes its engine the same way a bare chain does, and the
+    /// structural-change logic applies to the whole composition rather than to half of it.
+    /// </para>
+    /// <para>
+    /// Setting it counts as a structural change, because the engine's array changes.
+    /// </para>
+    /// </remarks>
+    public DspStage? PostStage
+    {
+        get => _postStage;
+        set
+        {
+            lock (_gate)
+            {
+                if (ReferenceEquals(_postStage, value))
+                {
+                    return;
+                }
+
+                _postStage = value;
+                ReevaluateCore(PluginChainChange.BufferChanged);
+            }
+        }
+    }
 
     /// <summary>
     /// How many stages the engine will visit: the enabled ones. A bypassed plugin stage reports
@@ -447,13 +485,7 @@ internal sealed class PluginChain : IDisposable
     {
         lock (_gate)
         {
-            var stages = new IDspStage[_slots.Count];
-            for (int i = 0; i < _slots.Count; i++)
-            {
-                stages[i] = _slots[i].Stage;
-            }
-
-            return stages;
+            return BuildStagesCore();
         }
     }
 
@@ -492,6 +524,7 @@ internal sealed class PluginChain : IDisposable
         {
             engine.Borrow(BuildStagesCore(), _format);
             _appliedStructuralRevision = _structuralRevision;
+            _appliedRevision = _revision;
         }
     }
 
@@ -506,7 +539,9 @@ internal sealed class PluginChain : IDisposable
     /// a reorder, or a new buffer or format — leaves the engine holding an array or a format that is
     /// no longer the chain's, so the chain is re-attached. A change to a <b>flag</b> — enabled,
     /// bypass, a latency correction — leaves the engine's array correct, so re-preparing in place is
-    /// enough.
+    /// enough. A change that has already been applied is <b>no change at all</b>, and doing nothing
+    /// is the right answer: re-preparing flushes every delay line, and a host that re-plans on a
+    /// timer would otherwise stutter the mix for no reason.
     /// </para>
     /// <para>
     /// Deciding here rather than leaving it to the caller is deliberate. A host that refreshed when
@@ -524,10 +559,18 @@ internal sealed class PluginChain : IDisposable
             {
                 engine.Borrow(BuildStagesCore(), _format);
                 _appliedStructuralRevision = _structuralRevision;
+                _appliedRevision = _revision;
                 return;
             }
 
-            engine.RefreshChain();
+            // A flag changed: the array the engine holds is still the chain's, so re-preparing in
+            // place is enough. When nothing at all has changed this is a no-op — which is what lets
+            // the mix call it for every track on every plan without flushing every delay line.
+            if (_appliedRevision != _revision)
+            {
+                engine.RefreshChain();
+                _appliedRevision = _revision;
+            }
         }
     }
 
@@ -559,12 +602,12 @@ internal sealed class PluginChain : IDisposable
     {
         lock (_gate)
         {
-            if (_slots.Count == 0)
+            if (_slots.Count == 0 && _postStage is null)
             {
                 return "chain: empty";
             }
 
-            var parts = new List<string>(_slots.Count);
+            var parts = new List<string>(_slots.Count + 1);
             foreach (var slot in _slots)
             {
                 string state = !slot.IsEnabled ? "off" : slot.IsBypassed ? "bypass" : "on";
@@ -572,6 +615,11 @@ internal sealed class PluginChain : IDisposable
                     ? $"{slot.LatencyFrames}"
                     : "?";
                 parts.Add($"{slot.Name}[{state},{latency}]");
+            }
+
+            if (_postStage is not null)
+            {
+                parts.Add($"{_postStage.Name}[post]");
             }
 
             return $"chain: {string.Join(" -> ", parts)}";
@@ -634,10 +682,16 @@ internal sealed class PluginChain : IDisposable
 
     private IDspStage[] BuildStagesCore()
     {
-        var stages = new IDspStage[_slots.Count];
+        int count = _slots.Count + (_postStage is null ? 0 : 1);
+        var stages = new IDspStage[count];
         for (int i = 0; i < _slots.Count; i++)
         {
             stages[i] = _slots[i].Stage;
+        }
+
+        if (_postStage is not null)
+        {
+            stages[^1] = _postStage;
         }
 
         return stages;
@@ -651,6 +705,21 @@ internal sealed class PluginChain : IDisposable
         for (int i = 0; i < _slots.Count; i++)
         {
             _slots[i].Order = i;
+        }
+    }
+
+    /// <summary>
+    /// The worst case among the enabled stages: one unknown makes the class unknown, and a
+    /// correction anywhere is recorded as a correction rather than averaged into "reported".
+    /// </summary>
+    public LatencySource PluginLatencySource
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return PluginLatencySourceCore();
+            }
         }
     }
 
