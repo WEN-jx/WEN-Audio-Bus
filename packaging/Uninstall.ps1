@@ -14,10 +14,15 @@
 
     Usage:
         Uninstall.ps1 [-InstallDir <folder>] [-KeepShortcut]
+
+        Uninstall.ps1 -TestNamespace verify
+            Removes the throw-away copy the release verification installed
+            under a namespaced identity. Never needed by an end user.
 #>
 [CmdletBinding()]
 param(
     [string] $InstallDir,
+    [string] $TestNamespace,
     [switch] $KeepShortcut
 )
 
@@ -26,7 +31,22 @@ $ErrorActionPreference = 'Stop'
 $ProductName   = 'WEN Audio Bus'
 $ExeName       = 'WENAudioBus.exe'
 $DataDirectory = 'E:\WEN Audio Bus Data'
-$UninstallKey  = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\WENAudioBus'
+$UninstallKeyBase = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\WENAudioBus'
+
+# The same three identities the installer writes. They are the plain product
+# identity unless the release verification asked for an isolated namespace.
+$DisplayName  = $ProductName
+$ShortcutName = $ProductName
+$UninstallKey = $UninstallKeyBase
+if (-not [string]::IsNullOrWhiteSpace($TestNamespace)) {
+    if ($TestNamespace -notmatch '^[A-Za-z0-9-]{1,24}$') {
+        Write-Host "ERROR: -TestNamespace must match [A-Za-z0-9-]{1,24}." -ForegroundColor Red
+        exit 1
+    }
+    $DisplayName  = "$ProductName ($TestNamespace)"
+    $ShortcutName = $DisplayName
+    $UninstallKey = "$UninstallKeyBase-$TestNamespace"
+}
 
 function Write-Step($text) { Write-Host "  $text" }
 
@@ -48,10 +68,27 @@ $InstallDir = [System.IO.Path]::GetFullPath($InstallDir)
 Write-Step "program folder: $InstallDir"
 
 # ---- 2. Refuse to delete a running copy -----------------------------------
-$running = @(Get-Process -Name 'WENAudioBus' -ErrorAction SilentlyContinue)
-if ($running.Count -gt 0) {
+# Only a copy running from the folder this uninstall would delete blocks it.
+# A copy running from another folder keeps its own files and must not stop us.
+# When a process path cannot be read, the answer is still no.
+$targetExe = Join-Path $InstallDir $ExeName
+$blocking = @()
+foreach ($process in @(Get-Process -Name 'WENAudioBus' -ErrorAction SilentlyContinue)) {
+    $processPath = $null
+    try { $processPath = $process.Path } catch { $processPath = $null }
+
+    if ([string]::IsNullOrWhiteSpace($processPath)) {
+        $blocking += "$($process.Id) (path not readable)"
+    }
+    elseif ($processPath.Equals($targetExe, [System.StringComparison]::OrdinalIgnoreCase)) {
+        $blocking += "$($process.Id) ($processPath)"
+    }
+}
+if ($blocking.Count -gt 0) {
     Write-Host ''
-    Write-Host 'ERROR: WEN Audio Bus is running.' -ForegroundColor Red
+    Write-Host 'ERROR: WEN Audio Bus is running from the folder this uninstall would delete.' -ForegroundColor Red
+    Write-Host "       $targetExe" -ForegroundColor Red
+    Write-Host "       Process: $($blocking -join ', ')" -ForegroundColor Red
     Write-Host '       Please exit it from its tray icon and run this again.' -ForegroundColor Red
     exit 2
 }
@@ -79,7 +116,7 @@ if (Test-Path -LiteralPath $UninstallKey) {
 if (-not $KeepShortcut) {
     $programs = [Environment]::GetFolderPath('Programs')
     if (-not [string]::IsNullOrWhiteSpace($programs)) {
-        $shortcutPath = Join-Path $programs "$ProductName.lnk"
+        $shortcutPath = Join-Path $programs "$ShortcutName.lnk"
         if (Test-Path -LiteralPath $shortcutPath) {
             try {
                 Remove-Item -LiteralPath $shortcutPath -Force -ErrorAction Stop
@@ -103,7 +140,7 @@ if (-not $KeepShortcut) {
 if (-not $KeepShortcut) {
     $desktop = [Environment]::GetFolderPath('Desktop')
     if (-not [string]::IsNullOrWhiteSpace($desktop)) {
-        $desktopShortcut = Join-Path $desktop "$ProductName.lnk"
+        $desktopShortcut = Join-Path $desktop "$ShortcutName.lnk"
         if (Test-Path -LiteralPath $desktopShortcut) {
             $target = ''
             try {
@@ -149,7 +186,7 @@ if (-not $KeepShortcut) {
 
 # ---- 7. Done ---------------------------------------------------------------
 Write-Host '--------------------------------------------------------------'
-Write-Host "$ProductName removed." -ForegroundColor Green
+Write-Host "$DisplayName removed." -ForegroundColor Green
 Write-Host ''
 Write-Host '  Your personal data was NOT deleted:'
 Write-Host "      $DataDirectory"

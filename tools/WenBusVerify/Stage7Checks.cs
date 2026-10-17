@@ -11,7 +11,7 @@ namespace WenBusVerify;
 /// <summary>
 /// Stage 7 — V1 sealing: the release version, the compact panel's device strip,
 /// the per-user installer's safety properties, the delivery documents, and the
-/// runtime evidence that the installed build really carries 1.0.0.
+/// runtime evidence that the installed build really carries the release version.
 /// </summary>
 /// <remarks>
 /// The cases here read the repository, exercise product types in-process, or
@@ -21,7 +21,7 @@ namespace WenBusVerify;
 /// </remarks>
 internal static class Stage7Checks
 {
-    private const string ReleaseVersion = "1.0.0";
+    private const string ReleaseVersion = ReleaseIdentity.Version;
 
     public static IEnumerable<TestCase> All()
     {
@@ -29,11 +29,11 @@ internal static class Stage7Checks
 
         yield return new TestCase(
             "S7-STA-001",
-            "V1 release version is 1.0.0 in every source of truth",
+            $"The release version {ReleaseIdentity.Version} is stated by every source of truth",
             CaseKind.Static,
             "WenAudioBus.csproj, ProductInfo.cs and packaging/ present.",
             "Read the four csproj version properties, ProductInfo and the packaging scripts.",
-            "Version, AssemblyVersion, FileVersion and InformationalVersion are 1.0.0; ProductInfo says 1.0.0 / V1; the installer stamps 1.0.0.",
+            $"Version, AssemblyVersion, FileVersion and InformationalVersion are {ReleaseIdentity.Version}; ProductInfo says {ReleaseIdentity.Version} / {ReleaseIdentity.Stage}; the installer stamps {ReleaseIdentity.Version}.",
             ctx =>
             {
                 var csproj = Source(ctx, "WenAudioBus.csproj");
@@ -44,10 +44,10 @@ internal static class Stage7Checks
 
                 var expected = new[]
                 {
-                    "<Version>1.0.0</Version>",
-                    "<AssemblyVersion>1.0.0.0</AssemblyVersion>",
-                    "<FileVersion>1.0.0.0</FileVersion>",
-                    "<InformationalVersion>1.0.0</InformationalVersion>",
+                    $"<Version>{ReleaseIdentity.Version}</Version>",
+                    $"<AssemblyVersion>{ReleaseIdentity.FileVersion}</AssemblyVersion>",
+                    $"<FileVersion>{ReleaseIdentity.FileVersion}</FileVersion>",
+                    $"<InformationalVersion>{ReleaseIdentity.Version}</InformationalVersion>",
                 };
 
                 var missing = expected.Where(e => !csproj.Contains(e, StringComparison.Ordinal)).ToList();
@@ -65,8 +65,8 @@ internal static class Stage7Checks
                 var checks = RequireContains(
                     "ProductInfo.cs",
                     info,
-                    "Version = \"1.0.0\"",
-                    "Stage = \"V1\"");
+                    $"Version = \"{ReleaseIdentity.Version}\"",
+                    $"Stage = \"{ReleaseIdentity.Stage}\"");
 
                 if (checks.Outcome != Outcome.Pass)
                 {
@@ -79,14 +79,16 @@ internal static class Stage7Checks
                     return CaseVerdict.Fail("packaging/Install.ps1 not found");
                 }
 
-                var stamp = RequireContains("Install.ps1", installer, "$Version       = '1.0.0'");
+                var stamp = RequireContains("Install.ps1", installer, "$Version       = '" + ReleaseIdentity.Version + "'");
                 if (stamp.Outcome != Outcome.Pass)
                 {
                     return stamp;
                 }
 
                 return CaseVerdict.Pass(
-                    "csproj 1.0.0 / 1.0.0.0, ProductInfo 1.0.0 (V1), installer stamps 1.0.0");
+                    $"csproj {ReleaseIdentity.Version} / {ReleaseIdentity.FileVersion}, "
+                    + $"ProductInfo {ReleaseIdentity.Version} ({ReleaseIdentity.Stage}), "
+                    + $"installer stamps {ReleaseIdentity.Version}");
             });
 
         // ================= Static: compact panel =================
@@ -454,8 +456,8 @@ internal static class Stage7Checks
             CaseKind.Model,
             "None.",
             "Read ProductInfo.",
-            "Version 1.0.0 and stage V1.",
-            _ => ProductInfo.Version == ReleaseVersion && ProductInfo.Stage == "V1"
+            $"Version {ReleaseIdentity.Version} and stage {ReleaseIdentity.Stage}.",
+            _ => ProductInfo.Version == ReleaseVersion && ProductInfo.Stage == ReleaseIdentity.Stage
                 ? CaseVerdict.Pass($"Version={ProductInfo.Version}, Stage={ProductInfo.Stage}")
                 : CaseVerdict.Fail($"Version={ProductInfo.Version}, Stage={ProductInfo.Stage}"));
 
@@ -499,11 +501,11 @@ internal static class Stage7Checks
 
         yield return new TestCase(
             "S7-RUN-002",
-            "The built product assembly carries the 1.0.0 release stamp",
+            $"The built product assembly carries the {ReleaseIdentity.Version} release stamp",
             CaseKind.Runtime,
             "The product assembly is loaded.",
             "Read the file and informational version of the loaded WENAudioBus assembly.",
-            "FileVersion 1.0.0.0 and informational version 1.0.0.",
+            $"FileVersion {ReleaseIdentity.FileVersion} and informational version {ReleaseIdentity.Version}.",
             _ =>
             {
                 var location = typeof(ProductInfo).Assembly.Location;
@@ -516,7 +518,7 @@ internal static class Stage7Checks
                 var fileVersion = info.FileVersion ?? string.Empty;
                 var productVersion = info.ProductVersion ?? string.Empty;
 
-                return fileVersion == "1.0.0.0" && productVersion == ReleaseVersion
+                return fileVersion == ReleaseIdentity.FileVersion && productVersion == ReleaseVersion
                     ? CaseVerdict.Pass($"FileVersion={fileVersion}, ProductVersion={productVersion}")
                     : CaseVerdict.Fail($"FileVersion={fileVersion}, ProductVersion={productVersion}");
             });

@@ -229,6 +229,7 @@ internal static class VerifyRunner
         cases.AddRange(V25MixChecks.All());
         cases.AddRange(V26SnapshotChecks.All());
         cases.AddRange(V27UiChecks.All());
+        cases.AddRange(V28PackagingChecks.All());
         return cases;
     }
 

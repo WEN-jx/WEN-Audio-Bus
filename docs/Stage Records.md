@@ -584,7 +584,7 @@ M6 判定 `Platform Contract Not Available`（无接口级规范 / SDK / 可运�
 | **V2-5** | **多轨与 Master Bus** | **DONE**（BUILD PASS + 22/22 用例 PASS；F-M01..F-M06 + A-5.7 实测；**64 轨 99.8x 实时**；Master「先和后」由非线性阶段证明） |
 | **V2-6** | **Snapshot 扩展** | **DONE**（BUILD PASS + 16/16 用例 PASS；V1 文件无损迁移、1 MiB 截断、16 MiB 拆分侧车、逐插件降级） |
 | **V2-7** | **UI 集成** | **DONE**（BUILD PASS + 21/21 用例 PASS / 1 BLOCKED；编辑到达引擎、旁路保留实例、无编辑器插件有参数 UI、真实插件开窗 3 次无崩溃、重启不丢链） |
-| V2-8 | 安装包与发布系统 | 计划中 |
+| V2-8 | 安装包与发布系统 | **DONE**（2.0.0 发布包；端到端 18/18；全量 288 例 → 285 PASS / 0 FAIL / 3 BLOCKED） |
 
 **V2 新增代码落点**（V1 冻结面之外）：`Core\Dsp\`、`Core\Plugins\`、`Core\Routing\`、`PluginHost\`。
 **冻结面（V2 不得修改）**：`Core\Audio\`、`Integration\`、`Platform\`、`archive\`。
@@ -766,3 +766,40 @@ M6 判定 `Platform Contract Not Available`（无接口级规范 / SDK / 可运�
   3 项 BLOCKED = `S3-RUN-003`（C-6 保护）+ `S4-RUN-004`（改默认输出设备）+ `V2-7-RUN-003`（改显示缩放至 103%）。
 - 未验证项：面板真实观感（U-32）、DPI 103%/150% 实际布局（U-33）、第三方商业插件参数 UI 与编辑器（U-34）、
   真实音频下的听感与拖动爆音（U-35，接管未接通）、长时间运行开销（U-36）。
+
+### V2-8 记录（2026-10-17，安装包与发布系统）
+
+- 范围：把 2.0.0 做成可安装、可校验、可回退的发布包，并让「安装/卸载」这件事第一次有**可复现的证据**。
+  报告：`docs\stage-reports\V2-8_Packaging_Stage_Report.md`。
+- 新增：`packaging\Verify-Release.ps1`（**端到端验证器**：命名隔离安装 → 注册表/快捷方式/版本 → 启动 →
+  卸载 → 数据目录与用户原安装未被触碰 → `V2-8-e2e.json`）、`tools\WenBusVerify\ReleaseIdentity.cs`
+  （发布身份单一来源）、`V28PackagingChecks.cs`（9 例）、`docs\release\V2-*.md` 五份 + 索引。
+- ★★ **安装器「运行中」判定过宽（真缺陷）**：1.0.0 只要存在任意 `WENAudioBus` 进程就拒绝安装/卸载，
+  与它真正关心的事（「要覆盖的那个文件是否被占用」）不是一回事；且本机用户的产品正在运行（`C-6` 不得结束），
+  旧判定让「既不动用户进程、又要验证安装」在逻辑上不可能。改为**逐个进程比对 `Path` 与目标目录的 exe**，
+  路径读不到（属于别的用户）时**仍拒绝** —— 无法证明文件空闲就不动。
+- ★ **`-TestNamespace`**：本机 `%LOCALAPPDATA%\WEN Audio Bus` 装的是 1.0.0 且正在运行，直接装会覆盖它。
+  两个脚本因此接受 `-TestNamespace <name>`（严格 `^[A-Za-z0-9-]{1,24}$`），只改**显示名 / 快捷方式名 / 卸载键**，
+  不改任何安全行为（仍拒绝系统目录、仍只写 HKCU、仍不装驱动服务）。文档标注「发布验证专用」。
+- ★ **版本号 9 个来源**：csproj 四属性 + `app.manifest` + `ProductInfo.Version` + `ProductInfo.Stage`
+  + `Install.ps1` + `Build-Release.ps1` + `README.txt`，再加**装出来的 exe 版本资源**。
+  `Stage7Checks` 的版本断言改为引用 `ReleaseIdentity`（**参数化，不是放宽**：改常量即 FAIL）。
+- ★ **自我更正：上一阶段报告的「0 警告」不准确**。V2-7 报「两个工程 0 警告 0 错误」，本阶段首次构建验证器
+  出现 **6 个 CS8600/CS8602**（`((RackStage)slot.Stage)` 把 `DspStage?` 直接强转）。成因是 V2-7 最后一次
+  构建走增量、警告没重新打印。三处补 `!`，现在确实 0 警告 0 错误。**教训：构建结论要看完整输出，不能看增量构建的沉默。**
+- ★ `V2-8-STA-007` 首跑 FAIL：文档写「未做代码签名」但没写「未签名」这个词。**改文档，不改断言** ——
+  未签名是用户最需要一眼看到的事实。
+- 实测（`E:/Temp/wenbusverify/v2s8/V2-8-e2e.json`，18/18 PASS）：标准用户、`elevated=false`、
+  桌面 `D:/桌面D`（**重定向后**，验证了 `GetFolderPath('Desktop')` 的必要性）；payload **401 文件 / 147 688 791 B**；
+  装出 402 文件；`DisplayVersion 2.0.0`；无 HKLM / 无服务 / 无计划任务；启动后 **1854 ms** 以 0 退出
+  （驻留实例应答单实例交接）；**数据目录安装前后、卸载前后逐字节未变**；**用户自己的安装（程序目录 / 注册表 / 桌面快捷方式）未变**；
+  同名第三方 `.lnk` 安装不覆盖、卸载不删除。
+- 发布产物：`E:/WEN Audio Bus Releases\WEN-Audio-Bus-2.0.0-Setup\` + `.zip`（60.5 MB，
+  sha256 `FF7FE155…70FDE9`）+ **两份** `SHA256SUMS.txt`（包内=解压后就地核对；包外=解压前核对 zip 与包内每个文件）。
+- 全量：**288 例 → 285 PASS / 0 FAIL / 3 BLOCKED**（Static 102/102 · Model 125/125 · Runtime 58/61）。
+  按来源：V1 145 例 → 143 PASS / 0 FAIL / 2 BLOCKED；V2 143 例 → 142 PASS / 0 FAIL / 1 BLOCKED。
+- 未验证项：虚拟音频设备流程的实际执行（U-37，2.0.0 不含该能力）、真实降级到 1.0.0（U-38，会覆盖运行中的用户安装）、
+  装出副本独立驻留时托盘可见（U-39，无交互会话）、SmartScreen 实际提示（U-41）、另一台干净机器首装（U-42）。
+  已知限制：缺失插件条目会在下次改动时被覆盖（U-40，`V2-已知限制.md` P-8）。
+- 边界：未装改驱动、未启用 Test Signing、未改 Secure Boot、未改默认音频设备、未改 MOTU/ASIO/Pro Tools、
+  **未结束任何用户进程**（`pid 19364` 全程运行）、未删数据目录任何文件、测试产物不入发布包。

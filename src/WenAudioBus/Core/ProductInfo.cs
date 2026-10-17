@@ -12,8 +12,8 @@ internal static class ProductInfo
     /// Product version. Mirrors <c>Version</c> in WenAudioBus.csproj; the
     /// Stage 7 acceptance suite asserts the two are the same string.
     /// </summary>
-    public const string Version = "1.0.0";
+    public const string Version = "2.0.0";
 
     /// <summary>The release this build belongs to.</summary>
-    public const string Stage = "V1";
+    public const string Stage = "V2";
 }

@@ -1,17 +1,19 @@
 <#
     WEN Audio Bus - release builder.
 
-    Produces the complete V1 delivery folder:
+    Produces the complete V2 delivery folder:
 
-        <OutputRoot>\WEN-Audio-Bus-1.0.0-Setup\
+        <OutputRoot>\WEN-Audio-Bus-2.0.0-Setup\
             Install.cmd / Install.ps1
             Uninstall.cmd / Uninstall.ps1
             Payload\            (self-contained win-x64 program files)
             README.txt
-            *.md                (release notes, user guide, limits, V2 list)
+            *.md                (release notes, user guide, limits, device guide)
             BUILD-INFO.txt      (version, commit, hashes)
+            SHA256SUMS.txt      (every file in this folder, relative paths)
 
-    and a zip of the same folder next to it.
+    a zip of the same folder next to it, and a SHA256SUMS.txt next to the zip
+    that covers the zip and every file inside the folder.
 
     The build always targets Release x64 and publishes self-contained, so the
     result runs on a machine with no .NET runtime installed and never depends on
@@ -29,7 +31,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $ProductName = 'WEN Audio Bus'
-$Version     = '1.0.0'
+$Version     = '2.0.0'
 $Runtime     = 'win-x64'
 $PackageName = "WEN-Audio-Bus-$Version-Setup"
 
@@ -115,20 +117,64 @@ $info += "payloadBytes    : $payloadSize"
 $info += "exeSha256       : $exeHash"
 $info -join [Environment]::NewLine | Set-Content -LiteralPath (Join-Path $stage 'BUILD-INFO.txt') -Encoding UTF8
 
-# ---- 6. Zip ----------------------------------------------------------------
+# ---- 6. Checksums of the package folder ------------------------------------
+# Written before the zip so that the unpacked package can be verified in place,
+# without the archive and without any network access.
+Write-Host '  hashing package files ...'
+
+$stageSums = Join-Path $stage 'SHA256SUMS.txt'
+$stageLines = @()
+$stageLines += "$ProductName $Version - package checksums (SHA-256)"
+$stageLines += '================================================================'
+$stageLines += ''
+$stageFiles = Get-ChildItem -LiteralPath $stage -Recurse -File |
+    Where-Object { $_.FullName -ne $stageSums } |
+    Sort-Object FullName
+foreach ($file in $stageFiles) {
+    $relative = $file.FullName.Substring($stage.Length).TrimStart('\')
+    $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+    $stageLines += "$hash  $relative"
+}
+$stageLines -join [Environment]::NewLine |
+    Set-Content -LiteralPath $stageSums -Encoding UTF8
+
+# ---- 7. Zip ----------------------------------------------------------------
 Write-Host '  packing ...'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [System.IO.Compression.ZipFile]::CreateFromDirectory(
     $stage, $zip, [System.IO.Compression.CompressionLevel]::Optimal, $true)
 
+# ---- 8. Checksums next to the zip ------------------------------------------
+# One file that covers the archive itself and every file inside the folder, so
+# a download can be verified before it is even unpacked.
 $zipHash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
 $zipSize = (Get-Item -LiteralPath $zip).Length
+
+$outerSums = Join-Path $OutputRoot 'SHA256SUMS.txt'
+$outerLines = @()
+$outerLines += "$ProductName $Version - release checksums (SHA-256)"
+$outerLines += '================================================================'
+$outerLines += ''
+$outerLines += "$zipHash  $(Split-Path -Leaf $zip)"
+foreach ($file in $stageFiles) {
+    $relative = $file.FullName.Substring($stage.Length).TrimStart('\')
+    $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+    $outerLines += "$hash  $PackageName/$relative"
+}
+$outerLines += ''
+$outerLines += "zip bytes      : $zipSize"
+$outerLines += "payload files  : $fileCount"
+$outerLines += "payload bytes  : $payloadSize"
+$outerLines -join [Environment]::NewLine |
+    Set-Content -LiteralPath $outerSums -Encoding UTF8
 
 Write-Host '--------------------------------------------------------------'
 Write-Host "  folder : $stage"
 Write-Host "  zip    : $zip"
 Write-Host "  size   : $([Math]::Round($zipSize / 1MB, 1)) MB"
 Write-Host "  sha256 : $zipHash"
+Write-Host "  sums   : $outerSums"
+Write-Host "           $(Join-Path $stage 'SHA256SUMS.txt')"
 Write-Host ''
 Write-Host '  Release package ready.' -ForegroundColor Green
 Write-Host ''

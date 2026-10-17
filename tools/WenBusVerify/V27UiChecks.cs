@@ -456,7 +456,7 @@ internal static class V27UiChecks
                 var parameter = slot.Parameters[0];
                 parameter.Value = 0.6;
 
-                var pluginValue = ((RackStage)slot.Stage).GetParameter(parameter.Id);
+                var pluginValue = ((RackStage)slot.Stage!).GetParameter(parameter.Id);
 
                 return Math.Abs(pluginValue - 0.5) < 1e-9 && Math.Abs(parameter.Value - 0.5) < 1e-9
                     ? CaseVerdict.Pass($"plugin={pluginValue:0.###}, row={parameter.Value:0.###}")
@@ -743,7 +743,7 @@ internal static class V27UiChecks
                             return CaseVerdict.Fail($"{row.Chain.Slots.Count} plugin(s) restored, expected 1; captured {captured}");
                         }
 
-                        restored = ((RackStage)row.Chain.Slots[0].Stage).Value;
+                        restored = ((RackStage)row.Chain.Slots[0].Stage!).Value;
                     }
                     finally
                     {
@@ -808,7 +808,7 @@ internal static class V27UiChecks
                 slot.ShowParameters = true;
 
                 var id = slot.Parameters[0].Id;
-                ((RackStage)slot.Stage).SetParameter(id, 0.75);
+                ((RackStage)slot.Stage!).SetParameter(id, 0.75);
 
                 if (Math.Abs(slot.Parameters[0].Value - 0.75) < 1e-9)
                 {

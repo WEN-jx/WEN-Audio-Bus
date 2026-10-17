@@ -14,11 +14,18 @@
 
     Usage:
         Install.ps1 [-Source <payload folder>] [-InstallDir <folder>] [-NoShortcut] [-Launch]
+
+        Install.ps1 -TestNamespace verify -InstallDir <scratch folder>
+            Installs a throw-away copy under a namespaced display name,
+            shortcut name and uninstall key so the release verification can
+            exercise the real installer without touching the user's own
+            installation. Never needed by an end user.
 #>
 [CmdletBinding()]
 param(
     [string] $Source,
     [string] $InstallDir,
+    [string] $TestNamespace,
     [switch] $NoShortcut,
     [switch] $Launch
 )
@@ -28,12 +35,29 @@ $ErrorActionPreference = 'Stop'
 $ProductName   = 'WEN Audio Bus'
 $ExeName       = 'WENAudioBus.exe'
 $UninstallName = 'Uninstall.ps1'
-$Version       = '1.0.0'
+$Version       = '2.0.0'
 $Publisher     = 'WEN'
 # The product keeps its settings in a fixed directory of its own. Setup and
 # removal must never read, move or delete it.
 $DataDirectory = 'E:\WEN Audio Bus Data'
-$UninstallKey  = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\WENAudioBus'
+$UninstallKeyBase = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\WENAudioBus'
+
+# Every identity the installer writes - the name in Apps & features, both
+# shortcut names and the registry key - comes from these three values. They are
+# the plain product identity unless the release verification asked for an
+# isolated namespace.
+$DisplayName  = $ProductName
+$ShortcutName = $ProductName
+$UninstallKey = $UninstallKeyBase
+if (-not [string]::IsNullOrWhiteSpace($TestNamespace)) {
+    if ($TestNamespace -notmatch '^[A-Za-z0-9-]{1,24}$') {
+        Write-Host "ERROR: -TestNamespace must match [A-Za-z0-9-]{1,24}." -ForegroundColor Red
+        exit 1
+    }
+    $DisplayName  = "$ProductName ($TestNamespace)"
+    $ShortcutName = $DisplayName
+    $UninstallKey = "$UninstallKeyBase-$TestNamespace"
+}
 
 function Write-Step($text) { Write-Host "  $text" }
 
@@ -61,7 +85,7 @@ if (-not (Test-Path -LiteralPath $sourceExe)) {
 # read from the payload rather than assumed. $Version is the version this
 # package was built for; it is used only when the payload carries no version
 # resource at all, and it is what a freshly built release package always agrees
-# with (both are 1.0.0 for the V1 release).
+# with (both are 2.0.0 for the V2 release).
 $installedVersion = $Version
 $payloadFileVersion = (Get-Item -LiteralPath $sourceExe).VersionInfo.FileVersion
 if (-not [string]::IsNullOrWhiteSpace($payloadFileVersion)) {
@@ -94,10 +118,29 @@ foreach ($root in $forbidden) {
 Write-Step "install:  $InstallDir"
 
 # ---- 3. Refuse to replace a running copy -----------------------------------
-$running = @(Get-Process -Name 'WENAudioBus' -ErrorAction SilentlyContinue)
-if ($running.Count -gt 0) {
+# Only a copy running *from the folder this install would overwrite* blocks it:
+# that is the file that is locked. A copy running from another folder is a
+# different installation and must not stop this one. When the path of a process
+# cannot be read - it belongs to another user - the answer is still no, because
+# we cannot prove that the file we are about to replace is free.
+$targetExe = Join-Path $InstallDir $ExeName
+$blocking = @()
+foreach ($process in @(Get-Process -Name 'WENAudioBus' -ErrorAction SilentlyContinue)) {
+    $processPath = $null
+    try { $processPath = $process.Path } catch { $processPath = $null }
+
+    if ([string]::IsNullOrWhiteSpace($processPath)) {
+        $blocking += "$($process.Id) (path not readable)"
+    }
+    elseif ($processPath.Equals($targetExe, [System.StringComparison]::OrdinalIgnoreCase)) {
+        $blocking += "$($process.Id) ($processPath)"
+    }
+}
+if ($blocking.Count -gt 0) {
     Write-Host ''
-    Write-Host 'ERROR: WEN Audio Bus is running.' -ForegroundColor Red
+    Write-Host "ERROR: WEN Audio Bus is running from the folder this install would replace." -ForegroundColor Red
+    Write-Host "       $targetExe" -ForegroundColor Red
+    Write-Host "       Process: $($blocking -join ', ')" -ForegroundColor Red
     Write-Host '       Please exit it from its tray icon and run this again.' -ForegroundColor Red
     exit 2
 }
@@ -125,7 +168,7 @@ Write-Step "copied $((Get-ChildItem -LiteralPath $InstallDir -Recurse -File | Me
 # Written before the shortcut so that a shell problem can never leave the
 # product installed but unregistered in Apps & features.
 New-Item -Path $UninstallKey -Force | Out-Null
-Set-ItemProperty -Path $UninstallKey -Name 'DisplayName'     -Value $ProductName
+Set-ItemProperty -Path $UninstallKey -Name 'DisplayName'     -Value $DisplayName
 Set-ItemProperty -Path $UninstallKey -Name 'DisplayVersion'  -Value $installedVersion
 Set-ItemProperty -Path $UninstallKey -Name 'Publisher'       -Value $Publisher
 Set-ItemProperty -Path $UninstallKey -Name 'InstallLocation' -Value $InstallDir
@@ -146,7 +189,7 @@ $shortcutOk = $true
 if (-not $NoShortcut) {
     $programs = [Environment]::GetFolderPath('Programs')
     if (-not [string]::IsNullOrWhiteSpace($programs)) {
-        $shortcutPath = Join-Path $programs "$ProductName.lnk"
+        $shortcutPath = Join-Path $programs "$ShortcutName.lnk"
         try {
             $shell = New-Object -ComObject WScript.Shell
             try {
@@ -154,7 +197,7 @@ if (-not $NoShortcut) {
                 $shortcut.TargetPath = $installedExe
                 $shortcut.WorkingDirectory = $InstallDir
                 $shortcut.IconLocation = "$installedExe,0"
-                $shortcut.Description = $ProductName
+                $shortcut.Description = $DisplayName
                 $shortcut.Save()
             }
             finally {
@@ -193,7 +236,7 @@ $desktopShortcutOk = $true
 if (-not $NoShortcut) {
     $desktop = [Environment]::GetFolderPath('Desktop')
     if (-not [string]::IsNullOrWhiteSpace($desktop)) {
-        $desktopShortcutPath = Join-Path $desktop "$ProductName.lnk"
+        $desktopShortcutPath = Join-Path $desktop "$ShortcutName.lnk"
 
         $belongsToProduct = $true
         if (Test-Path -LiteralPath $desktopShortcutPath) {
@@ -224,7 +267,7 @@ if (-not $NoShortcut) {
             $desktopShortcutOk = $false
             Write-Host ''
             Write-Host '  NOTE: a shortcut with this name is already on the desktop and' -ForegroundColor Yellow
-            Write-Host "        it does not belong to $ProductName, so it was left alone:" -ForegroundColor Yellow
+            Write-Host "        it does not belong to $DisplayName, so it was left alone:" -ForegroundColor Yellow
             Write-Host "        $desktopShortcutPath" -ForegroundColor Yellow
         }
         else {
@@ -236,7 +279,7 @@ if (-not $NoShortcut) {
                     $shortcut.Arguments = ''
                     $shortcut.WorkingDirectory = $InstallDir
                     $shortcut.IconLocation = "$installedExe,0"
-                    $shortcut.Description = $ProductName
+                    $shortcut.Description = $DisplayName
                     $shortcut.Save()
                 }
                 finally {
@@ -260,7 +303,7 @@ if (-not $NoShortcut) {
 
 # ---- 8. Done ---------------------------------------------------------------
 Write-Host '--------------------------------------------------------------'
-Write-Host "$ProductName $installedVersion installed." -ForegroundColor Green
+Write-Host "$DisplayName $installedVersion installed." -ForegroundColor Green
 Write-Host ''
 Write-Host "  Program:      $installedExe"
 Write-Host "  Settings:     $DataDirectory"
