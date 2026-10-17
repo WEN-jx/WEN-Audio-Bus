@@ -817,3 +817,36 @@ M6 判定 `Platform Contract Not Available`（无接口级规范 / SDK / 可运�
 - 人工验收清单：`docs\V2\V2-Manual-Acceptance-Checklist.md`（M-01…M-14，逐项含回退方式）。
 - 决定：**不在裁决前抢写接管代码** —— 架构由 A/B 决定（先写再改＝V2-2 命名返工重演），
   且没有静默端点就无法端到端验证，按纪律只能标 `NOT VERIFIED`，那正是授权禁止的「把未验证写成完成」。
+
+### V2-9 记录（2026-10-17，虚拟音频设备接入前审计）
+
+- 性质：**只读审计**。未安装/启用/停用/卸载任何设备与驱动，未改默认播放设备，未改任何应用路由，
+  未使用非公开接口，未动 MOTU / Pro Tools 配置，未结束运行中的产品进程（`pid 19364` 全程运行）。
+- 报告：`docs\V2\V2-9-Virtual-Audio-Device-Audit.md`（A–H 结构 + 10 个施工单章节逐条对照）。
+- ★★★ **最重要的发现：产品内没有任何一行音频数据通路代码。**
+  `Core/Audio/CoreAudioInterop.cs:53-56` 自己写明「刻意缺失 `IAudioClient` / `IAudioRenderClient` /
+  `IAudioCaptureClient` / `ActivateAudioInterfaceAsync` / process loopback」。
+  `DspEngine.ProcessInto` 只被 `DspTrack` / `MixGraph` / 测试调用；`MixGraph` 在产品内**唯一**的运行时
+  调用是 `Replan()`（改图，不处理音频）；渲染侧没有任何 `IAudioRenderClient`。
+  ⇒ **288 个用例全绿，与「应用音频接管是否可用」是两件无关的事** —— 没有一例把真实捕获音频送进 `MixGraph`。
+- ★★ **B 方案的固有失效模式（需用户接受）**：应用被路由到虚拟线缆后，WEN 停止或崩溃 ⇒ **该应用静音**，
+  且 WEN 无权自动改回（逐应用路由只能由用户在音量合成器里改）。已逐条排除四种绕法：
+  静音原会话（实测**同时杀死捕获**，rms 1.7537E-001 → 0）、会话音量置 0（等价）、
+  线缆「侦听转发」（WEN 运行时即双重声音）、看门狗改路由（同样需要非公开接口）。
+- ★ **B 方案技术前提成立**：Microsoft 支持文档明写逐应用输出设备可选；Microsoft 示例文档明写
+  「the capture is **not tied to a specific audio endpoint**」；本机以 HDMI 端点做同机制实测
+  （440 Hz 抑制 40.7 dB，−55.16 dB vs 静音基线 −55.28 dB；跨端点隔离 71.9/69.1 dB）。
+  **但没有任何一项是在真实虚拟线缆上验证的** —— 全部标注为「同机制替代」。
+- 本机实测（`E:/Temp/v29/system-audio-audit.json`，非管理员）：43 渲染端点 / **4 ACTIVE**
+  （MOTU `Out 1-2` 48k·24in32·2ch、`5 - H27T22X`、`1 - N50PRO IV`、`Realtek Digital Output`）、
+  33 捕获端点 / 5 ACTIVE、**虚拟端点 0**；VoiceMeeter 驱动服务 4 条**残留且已停**、`.sys` 多数已不存在
+  ⇒ 本机无可用现成虚拟设备（优先级 A 结论：无）。ASIO 已注册 `MOTU M Series`（x64 + x86）；
+  Pro Tools 12.5.0.395 已安装；MOTU 独占模式**打不开**（B-04 FAIL）。
+- 产品级缺口（不是测试缺口）：**无捕获源、无渲染汇、无重采样器**（全仓无 `Resampl*`）。
+  时钟域冲突（线缆时钟 vs MOTU 时钟）必然漂移；分数累加器方案在原型验证为 0 漂移，**未进产品**。
+- 施工单称该约束为 C-1，宪法 §4.1.1 表内记为裁决 **C-4**（同一条：禁 `IPolicyConfig` /
+  `IAudioPolicyConfigFactory`）。**两条都未修改**，报告 §1.3 已如实记录编号差异。
+- 裁决建议：**需要补充调查**。需用户答复三项：D-1 是否授权安装 VB-CABLE 标准版（本机/隔离机）、
+  D-2 是否接受「WEN 停止 ⇒ 已接管应用静音」、D-3 多轨是否进 V2.0。
+  在答复前**不开工 V2-10**（否则重演 V2-2 的「先写再返工」）。
+- 文件变更：仅新增本报告；`git status --short` = `?? docs/V2/V2-9-Virtual-Audio-Device-Audit.md` + 本记录。
