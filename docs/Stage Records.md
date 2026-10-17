@@ -583,7 +583,7 @@ M6 判定 `Platform Contract Not Available`（无接口级规范 / SDK / 可运�
 | **V2-4** | **插件链与延迟补偿** | **DONE**（BUILD PASS + 23/23 用例 PASS；**E-L01..E-L05 全部复现**；六类延迟模型、手动覆盖、§13.1.5 全触发重评估） |
 | **V2-5** | **多轨与 Master Bus** | **DONE**（BUILD PASS + 22/22 用例 PASS；F-M01..F-M06 + A-5.7 实测；**64 轨 99.8x 实时**；Master「先和后」由非线性阶段证明） |
 | **V2-6** | **Snapshot 扩展** | **DONE**（BUILD PASS + 16/16 用例 PASS；V1 文件无损迁移、1 MiB 截断、16 MiB 拆分侧车、逐插件降级） |
-| V2-7 | UI 集成 | 计划中 |
+| **V2-7** | **UI 集成** | **DONE**（BUILD PASS + 21/21 用例 PASS / 1 BLOCKED；编辑到达引擎、旁路保留实例、无编辑器插件有参数 UI、真实插件开窗 3 次无崩溃、重启不丢链） |
 | V2-8 | 安装包与发布系统 | 计划中 |
 
 **V2 新增代码落点**（V1 冻结面之外）：`Core\Dsp\`、`Core\Plugins\`、`Core\Routing\`、`PluginHost\`。
@@ -733,3 +733,36 @@ M6 判定 `Platform Contract Not Available`（无接口级规范 / SDK / 可运�
   改动需动桥接协议，风险大于收益，本轮不动并如实记录。
 - 未验证项：真实 VST3 预置往返（U-27）、从快照**重建**插件链（U-29，属 V2-7，快照已记 `BinaryPath`/`ClassId`）、
   快照与轨生命周期的联动（U-30）、杀进程/断电瞬间的侧车一致性（U-31）。
+
+### V2-7 记录（2026-10-17，UI 集成）
+
+- 范围：把 V2-2…V2-6 的能力接进 WPF 界面。此前全部成果只有代码与测试，用户看不到链、加不了插件、调不了参数。
+  报告：`docs\stage-reports\V2-7_Ui_Integration_Stage_Report.md`。
+- 新增：`Core\Plugins\Bridge\IsolatedPluginHost.cs`（**一个插件一个子进程**）、`ViewModels\PluginChainViewModel.cs`
+  （槽位行 / 参数行 / 链统计）、`ViewModels\PluginRackViewModel.cs`（轨集合 + Master + 扫描 + 增删 + 快照 + 对齐）、
+  `Views\PluginRackPanel.xaml(.cs)`、`Themes\PluginRackTheme.xaml`（独立字典，删文件即回滚外观）。
+- ★★★ **本阶段最重要的发现是真缺陷（`MOD-014` 抓到）**：机架构造时主总线行首次 `Reload()` 触发 `changed` →
+  `OnChainEdited()` → 快照**捕获**，而真正的恢复在 `MixerViewModel.Start()` 末尾才跑 ⇒ 每次启动都用**空图**
+  覆盖用户刚保存的链。**不是崩溃、不是报错，是安静地清空**；产品启动顺序决定了每次真实启动都会走这条路。
+  修复：`OnChainEdited` 拆成两半 —— `_mix.Replan()` **无条件**（图必须跟随编辑），`_snapshots.Capture` 由
+  `_readyToCapture` 门控（在 `RestoreChains()` 的 `finally` 置位）。**第一版把整个方法门控，30 秒内被
+  `MOD-002/003/004` 抓回**（重规划也被挡住，编辑不再到达引擎）。
+- **引擎阶段数 ≠ 插件数**：每轨链都带延迟补偿器作 `PostStage`，补偿器本身是阶段 ⇒ 轨道引擎 = 插件 + 1。
+  故断言写成**关系式**（`engine == chain + 1`）并同时断言音频（0.8 经增益 0.5 → **0.4**；删除后透传 0.8；
+  旁路后 2 阶段 / 1 启用）。只断言数字会同时漏掉「少一个」与「多一个」。
+- **`MOD-002` 首版无区分度**：两个增益相乘可交换，交换顺序输出相同 ⇒ 用例 PASS 但什么都没证明。
+  改为不交换的**平方**与**乘 2**：先平方再乘 2 = 0.5，先乘 2 再平方 = 1.0。
+- **编辑器不是 HWND 父窗口嵌入**：产品路径插件活在子进程，其 view 属于那个进程，父进程无法 `SetParent`。
+  子进程内才是真正的 HWND 宿主（V2-3 已交付 `PluginHost\PluginEditorHost`）；父进程只是请它显示自己的窗口。
+  实测夹具 `WenMiniPlugin.vst3` **有 view**（此前以为无界面），`RUN-001` 开窗成功、`RUN-002` 3 次开/关子进程存活。
+- 实测：`MOD-007` 未报延迟 → `latency unknown`，填 21.3333 ms → **1024 帧 / 21.333 ms（corrected）**；
+  `MOD-008` ready → ready → running → sleeping → bypassed（轨永远不是 Disabled：补偿器在链上，但空闲 **0 缓冲**）；
+  `MOD-010` 64 轨上限拒绝并出声；`MOD-011` 存 → 读 → 预置 0.5 回来；`RUN-004` 面板布局 243×137、`MixerWindow` 构造成功。
+- ★ **跨阶段修正（V2-5 的用例）**：`V2-5-MIX-010` 用 `GC.GetTotalAllocatedBytes(precise: true)`（**全进程**）断言
+  「60 s 零分配」，本阶段新增用例在同进程创建 `SettingsStore`（1.5 s 定时器）与 WPF `Application` 后，
+  四次运行里有一次读到 **98 352 B**。改为 `GC.GetAllocatedBytesForCurrentThread()` —— 要断言的属性本就是
+  「处理这一块的那个线程不分配」，这是**收紧归属**，阈值仍为 0。
+- 全量：**279 例 → 276 PASS / 0 FAIL / 3 BLOCKED**（Static 95/95 · Model 123/123 · Runtime 58/61）。
+  3 项 BLOCKED = `S3-RUN-003`（C-6 保护）+ `S4-RUN-004`（改默认输出设备）+ `V2-7-RUN-003`（改显示缩放至 103%）。
+- 未验证项：面板真实观感（U-32）、DPI 103%/150% 实际布局（U-33）、第三方商业插件参数 UI 与编辑器（U-34）、
+  真实音频下的听感与拖动爆音（U-35，接管未接通）、长时间运行开销（U-36）。

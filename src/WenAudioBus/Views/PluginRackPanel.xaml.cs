@@ -1,0 +1,49 @@
+using System.Windows;
+using System.Windows.Controls;
+using WenAudioBus.ViewModels;
+
+namespace WenAudioBus.Views;
+
+/// <summary>
+/// The plugin rack panel.
+/// </summary>
+/// <remarks>
+/// The handlers are deliberately thin: every one of them forwards to the view model and does no
+/// work of its own. Anything that decides what an edit means — replanning the alignment, ending a
+/// plugin's child process, recording the presets — belongs to the view model, so the same rules
+/// hold whether the edit came from a click or from a test.
+/// </remarks>
+public partial class PluginRackPanel : UserControl
+{
+    public PluginRackPanel() => InitializeComponent();
+
+    private PluginRackViewModel? Rack => DataContext as PluginRackViewModel;
+
+    private static PluginSlotViewModel? SlotOf(object sender) =>
+        (sender as FrameworkElement)?.DataContext as PluginSlotViewModel;
+
+    /// <summary>Reads the standard VST3 folders. Discovery only, so no plugin can crash it.</summary>
+    private void OnScan(object sender, RoutedEventArgs e) => Rack?.ScanPlugins();
+
+    /// <summary>Adds the picked plugin to the selected chain.</summary>
+    private void OnAddPlugin(object sender, RoutedEventArgs e) => Rack?.AddSelected();
+
+    private void OnMoveUp(object sender, RoutedEventArgs e) => SlotOf(sender)?.MoveUp();
+
+    private void OnMoveDown(object sender, RoutedEventArgs e) => SlotOf(sender)?.MoveDown();
+
+    /// <summary>
+    /// Removes a plugin through the rack rather than through the row, so the child process that
+    /// carried it is ended as well. A removed plugin must not leave a process behind.
+    /// </summary>
+    private void OnRemovePlugin(object sender, RoutedEventArgs e)
+    {
+        if (SlotOf(sender) is { } slot)
+        {
+            Rack?.Remove(slot.InstanceKey);
+        }
+    }
+
+    /// <summary>Asks the host to show the plugin's own window.</summary>
+    private void OnOpenEditor(object sender, RoutedEventArgs e) => SlotOf(sender)?.OpenEditor();
+}

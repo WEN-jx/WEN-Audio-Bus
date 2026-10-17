@@ -6,6 +6,9 @@
             <ResourceDictionary.MergedDictionaries>
                 <!-- Shared mixer look: both windows draw channels from here. -->
                 <ResourceDictionary Source="Themes/MixerTheme.xaml" />
+
+                <!-- V2: the plugin rack's own look, kept apart so the mixer's is untouched. -->
+                <ResourceDictionary Source="Themes/PluginRackTheme.xaml" />
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Application.Resources>

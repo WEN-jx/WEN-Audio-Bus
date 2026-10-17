@@ -475,6 +475,10 @@ public partial class App : Application
 
         CaptureMixerGeometry();
 
+        // V2: the plugin chains and their presets are read from the live instances, which is only
+        // possible before the children are ended, and then written by the flush below.
+        _viewModel?.Plugins.CaptureChains();
+
         // Bounded and synchronous: one small file. Nothing here can hang the exit.
         _settings?.Flush();
 

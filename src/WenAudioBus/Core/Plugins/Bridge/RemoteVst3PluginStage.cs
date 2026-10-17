@@ -30,7 +30,7 @@ namespace WenAudioBus.Core.Plugins.Bridge;
 /// timeout exists and why exceeding it is a fault rather than a longer wait.
 /// </para>
 /// </remarks>
-internal sealed class RemoteVst3PluginStage : DspStage, IBypassableStage, IPluginStateStage
+internal sealed class RemoteVst3PluginStage : DspStage, IBypassableStage, IPluginStateStage, IPluginParameterStage
 {
     private readonly string _name;
     private readonly string _instanceKey;
@@ -284,6 +284,105 @@ internal sealed class RemoteVst3PluginStage : DspStage, IBypassableStage, IPlugi
 
     /// <inheritdoc />
     public bool RestoreState(byte[] state) => _client.SetState(state);
+
+    // ------------------------------------------------------------------
+    // Parameters (control plane)
+    // ------------------------------------------------------------------
+
+    /// <summary>
+    /// The parameters, read from the child.
+    /// </summary>
+    /// <remarks>
+    /// The child addresses parameters by index while the rest of the product addresses them by id,
+    /// so the list read here is also what makes the mapping possible. It is cached, and refreshed
+    /// when an unknown id arrives rather than on every call: a UI that redraws a slider must not
+    /// cost a round trip to another process.
+    /// </remarks>
+    private IReadOnlyList<PluginParameterInfo> _parameters = [];
+
+    /// <inheritdoc />
+    public IReadOnlyList<PluginParameterInfo> ReadParameters(int limit = 512)
+    {
+        int count = Math.Min(_client.ParameterCount, limit);
+        if (count <= 0)
+        {
+            _parameters = [];
+            return _parameters;
+        }
+
+        var list = new List<PluginParameterInfo>(count);
+        for (int i = 0; i < count; i++)
+        {
+            var info = _client.GetParameterInfo(i);
+            if (info is not null)
+            {
+                list.Add(info);
+            }
+        }
+
+        _parameters = list;
+        return list;
+    }
+
+    /// <inheritdoc />
+    public double GetParameter(uint id)
+    {
+        int index = IndexOf(id);
+        return index >= 0 && _client.TryGetParameter(index, out var value) ? value : 0.0;
+    }
+
+    /// <inheritdoc />
+    public bool SetParameter(uint id, double normalized)
+    {
+        int index = IndexOf(id);
+        return index >= 0 && _client.SetParameter(index, normalized, out _);
+    }
+
+    /// <summary>The index the child uses for <paramref name="id"/>, or -1.</summary>
+    private int IndexOf(uint id)
+    {
+        for (int i = 0; i < _parameters.Count; i++)
+        {
+            if (_parameters[i].Id == id)
+            {
+                return i;
+            }
+        }
+
+        // The cached list may predate the plugin finishing its setup; ask once more before giving up.
+        ReadParameters();
+        for (int i = 0; i < _parameters.Count; i++)
+        {
+            if (_parameters[i].Id == id)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>
+    /// The remote editor is not embedded in WEN's window.
+    /// </summary>
+    /// <remarks>
+    /// The view belongs to the child process, and a window handle cannot cross a process boundary in
+    /// a way a host can parent. The bridge opens the editor in the child instead, which is a
+    /// separate top-level window; embedding it would mean running the plugin in-process, which is
+    /// exactly what V2-3 exists to avoid. Returning false here is the honest answer, and the UI
+    /// falls back to the parameter list.
+    /// </remarks>
+    public bool TryCreateView(string name, out IntPtr view)
+    {
+        view = IntPtr.Zero;
+        return false;
+    }
+
+    /// <summary>Asks the child to show the plugin's own editor window.</summary>
+    public bool OpenRemoteEditor() => _client.OpenEditor();
+
+    /// <summary>Asks the child to hide the plugin's own editor window.</summary>
+    public bool CloseRemoteEditor() => _client.CloseEditor();
 
     /// <summary>
     /// Frees the scratch buffers. The child process belongs to whoever started it, so it is not

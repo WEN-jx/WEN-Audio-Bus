@@ -900,8 +900,9 @@ internal static class V25MixChecks
             "F-M05 — the mix's own memory is two buffers and does not grow with the track count",
             CaseKind.Model,
             "A mix with empty chains, then one with a stage on every track.",
-            "Read the live buffer count at 8 and at 64 tracks, then process 60 s and measure allocation.",
-            "Two buffers regardless of track count; zero bytes allocated over 60 s of audio.",
+            "Read the live buffer count at 8 and at 64 tracks, then process 60 s and measure allocation "
+            + "on the thread that does the processing.",
+            "Two buffers regardless of track count; zero bytes allocated by the processing thread over 60 s of audio.",
             ctx =>
             {
                 using var empty = new MixGraph(Stereo());
@@ -945,7 +946,14 @@ internal static class V25MixChecks
                     mix.EndBlock(frames);
                 }
 
-                long before = GC.GetTotalAllocatedBytes(precise: true);
+                // Per thread, not per process. The property being asserted is "processing a block does
+                // not allocate", which is a claim about the thread that processes it; a process-wide
+                // counter also counts whatever the runtime's own threads happen to do during the
+                // loop, and a single background allocation then reads as a mix that allocates.
+                // (This was observed once in four runs once other stages started creating settings
+                // stores and a WPF Application in the same process: 98 352 bytes appeared from
+                // nowhere and the audio path had not changed.)
+                long before = GC.GetAllocatedBytesForCurrentThread();
                 for (int b = 0; b < blocks; b++)
                 {
                     mix.BeginBlock(frames);
@@ -957,7 +965,7 @@ internal static class V25MixChecks
                     mix.EndBlock(frames);
                 }
 
-                long after = GC.GetTotalAllocatedBytes(precise: true);
+                long after = GC.GetAllocatedBytesForCurrentThread();
                 long delta = after - before;
 
                 var evidence = JsonSerializer.Serialize(new

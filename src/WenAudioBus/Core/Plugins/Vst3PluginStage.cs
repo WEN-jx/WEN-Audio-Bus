@@ -58,7 +58,7 @@ internal static class PluginInstanceStatus
 /// that can crash, and keeping them out of the audio path is the whole point of the split.
 /// </para>
 /// </remarks>
-internal sealed class Vst3PluginStage : DspStage, IDisposable, IBypassableStage, IPluginStateStage
+internal sealed class Vst3PluginStage : DspStage, IDisposable, IBypassableStage, IPluginStateStage, IPluginParameterStage
 {
     /// <summary>Silence sample flags: bit 0 is the input, bit 1 is the output.</summary>
     private const ulong SilenceInput = 1UL;
@@ -408,6 +408,42 @@ internal sealed class Vst3PluginStage : DspStage, IDisposable, IBypassableStage,
 
     /// <inheritdoc />
     public bool RestoreState(byte[] state) => _instance?.RestoreControllerState(state) ?? false;
+
+    // ------------------------------------------------------------------
+    // Parameters and the editor (control plane)
+    // ------------------------------------------------------------------
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// An empty list is a normal answer: a plugin with no instance, or one whose controller does not
+    /// publish parameters, has nothing to show. The UI renders that as "no parameters" rather than
+    /// as an error, because it is not one.
+    /// </remarks>
+    public IReadOnlyList<PluginParameterInfo> ReadParameters(int limit = 512) =>
+        _instance?.ReadParameters(limit) ?? [];
+
+    /// <inheritdoc />
+    public double GetParameter(uint id) => _instance?.GetParameter(id) ?? 0.0;
+
+    /// <inheritdoc />
+    public bool SetParameter(uint id, double normalized) =>
+        _instance?.SetParameter(id, normalized) ?? false;
+
+    /// <summary>
+    /// Creates the plugin's own editor and returns its window handle, for the host to parent.
+    /// </summary>
+    /// <remarks>
+    /// The host owns the parenting: the view is a child window the plugin drew, and putting it
+    /// inside WEN's window is a host decision the plugin must not make. Returning a handle rather
+    /// than showing the view is what keeps that decision here.
+    /// </remarks>
+    public bool TryCreateView(string name, out IntPtr view) => _instance?.TryCreateView(name, out view) ?? Fail(out view);
+
+    private static bool Fail(out IntPtr view)
+    {
+        view = IntPtr.Zero;
+        return false;
+    }
 
     /// <summary>
     /// Detaches the instance and frees the scratch buffers. The instance itself is not destroyed

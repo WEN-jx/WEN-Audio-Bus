@@ -88,6 +88,11 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         // decides whether an application still needs its saved value applied.
         _restore = new SnapshotRestore(_registry, settings, TrySetVolume, TrySetMute);
         _registry.Changed += _restore.OnModelChanged;
+
+        // V2: the plugin rack edits the mix graph, one chain per channel plus the master bus. It
+        // is built here rather than in Start because the windows are bound to it from the first
+        // frame; nothing is loaded and no child process is started until a plugin is added.
+        Plugins = new PluginRackViewModel(settings);
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -102,8 +107,9 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         "A resident mixer over the Windows volume mixer. WEN shows the applications that are " +
         "actually using Windows Audio and controls each one's volume and mute through Core Audio, " +
         "and it controls the system master volume of the current default output device. It never " +
-        "changes which device is the default, never routes one application to a different device, " +
-        "and the audio path itself is untouched: no capture, no loopback, no processing.";
+        "changes which device is the default and never routes one application to a different " +
+        "device. Plugins you add to a chain run only inside WEN's own mix graph, on audio you put " +
+        "there deliberately; nothing is taken from another application's audio stream.";
 
     /// <summary>Applications with current audio activity, most active first. Unbounded.</summary>
     public ObservableCollection<AudioAppViewModel> MixerChannels { get; } = [];
@@ -113,6 +119,12 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
 
     /// <summary>Known identities deliberately kept out of the mixer right now.</summary>
     public ObservableCollection<AudioAppViewModel> OtherApps { get; } = [];
+
+    /// <summary>
+    /// The plugin rack: one chain per channel plus the master bus, and the settings that carry
+    /// them between runs.
+    /// </summary>
+    public PluginRackViewModel Plugins { get; }
 
     /// <summary>
     /// The system master volume row (the default output device), or null before
@@ -208,6 +220,10 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         _masterRow = new MasterVolumeViewModel(_master);
 
         Refresh();
+
+        // Saved chains come back after the channels are known, so a restored track lands on the
+        // application it was saved for instead of creating a duplicate row.
+        Plugins.RestoreChains();
     }
 
     /// <summary>
@@ -356,6 +372,13 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         Raise(nameof(HasOtherApps));
         Raise(nameof(CompactIsTruncated));
         Raise(nameof(DiagnosticsText));
+
+        // The rack's rows follow the same channels, so a track exists for exactly the applications
+        // the mixer is showing. Rows are added but never removed: an application going quiet is not
+        // a reason to throw away a chain the user built. The state words are re-raised on the same
+        // tick, which is why the rack needs no timer of its own.
+        Plugins.SyncTracks(mixer.Select(row => (row.Key, row.DisplayName)));
+        Plugins.RefreshEngineStates();
     }
 
     /// <summary>
@@ -415,5 +438,7 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         _registry.Changed -= _restore.OnModelChanged;
         _registry.Dispose();
         _rows.Clear();
+
+        Plugins.Dispose();
     }
 }

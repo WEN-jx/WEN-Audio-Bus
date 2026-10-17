@@ -1,0 +1,209 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!--
+        The plugin rack's own look.
+
+        Kept in its own dictionary rather than added to the mixer's, so removing the rack is one
+        file and one merge line: the V1 panel's appearance is not touched by V2 at all.
+    -->
+
+    <SolidColorBrush x:Key="RackAccentBrush" Color="#FF6FCF97" />
+    <SolidColorBrush x:Key="RackRailBrush" Color="#FF2B3038" />
+    <SolidColorBrush x:Key="RackSurfaceBrush" Color="#FF262A32" />
+    <SolidColorBrush x:Key="RackEdgeBrush" Color="#FF3A4048" />
+
+    <!-- ================= small flat button ================= -->
+
+    <Style x:Key="RackMiniButton" TargetType="Button">
+        <Setter Property="Padding" Value="7,2" />
+        <Setter Property="Margin" Value="0,0,4,0" />
+        <Setter Property="FontSize" Value="10" />
+        <Setter Property="Foreground" Value="#FFA8B2C0" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Chrome" CornerRadius="4"
+                            Background="{StaticResource RackSurfaceBrush}"
+                            BorderBrush="{StaticResource RackEdgeBrush}" BorderThickness="1"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{StaticResource RackAccentBrush}" />
+                            <Setter Property="Foreground" Value="#FFDCDCDC" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.4" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ================= small flat toggle ================= -->
+
+    <Style x:Key="RackMiniToggle" TargetType="ToggleButton">
+        <Setter Property="Padding" Value="7,2" />
+        <Setter Property="Margin" Value="0,0,4,0" />
+        <Setter Property="FontSize" Value="10" />
+        <Setter Property="Foreground" Value="#FFA8B2C0" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="Chrome" CornerRadius="4"
+                            Background="{StaticResource RackSurfaceBrush}"
+                            BorderBrush="{StaticResource RackEdgeBrush}" BorderThickness="1"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Chrome" Property="Background" Value="#FF2E4A3C" />
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{StaticResource RackAccentBrush}" />
+                            <Setter Property="Foreground" Value="#FFDCDCDC" />
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{StaticResource RackAccentBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ================= number box ================= -->
+
+    <Style x:Key="RackNumberBox" TargetType="TextBox">
+        <Setter Property="Height" Value="20" />
+        <Setter Property="FontSize" Value="10" />
+        <Setter Property="Padding" Value="4,1" />
+        <Setter Property="Foreground" Value="#FFDCDCDC" />
+        <Setter Property="CaretBrush" Value="#FFDCDCDC" />
+        <Setter Property="Background" Value="{StaticResource RackSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource RackEdgeBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+
+    <!-- ================= chain list ================= -->
+
+    <Style x:Key="RackChainItem" TargetType="ListBoxItem">
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Margin" Value="0" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                    <Border x:Name="Chrome" CornerRadius="3" Padding="6,2"
+                            Background="Transparent"
+                            BorderBrush="Transparent" BorderThickness="1">
+                        <ContentPresenter />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Chrome" Property="Background" Value="#FF262A32" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Chrome" Property="Background" Value="#FF2E4A3C" />
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{StaticResource RackAccentBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="RackChainList" TargetType="ListBox">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Foreground" Value="#FFDCDCDC" />
+        <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+        <Setter Property="ItemContainerStyle" Value="{StaticResource RackChainItem}" />
+    </Style>
+
+    <!-- ================= plugin picker ================= -->
+
+    <Style x:Key="RackCombo" TargetType="ComboBox">
+        <Setter Property="Height" Value="22" />
+        <Setter Property="FontSize" Value="10.5" />
+        <Setter Property="Foreground" Value="#FFDCDCDC" />
+        <Setter Property="Background" Value="{StaticResource RackSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource RackEdgeBrush}" />
+        <Setter Property="Padding" Value="5,1" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+
+    <!-- ================= parameter slider ================= -->
+
+    <Style x:Key="RackSliderThumb" TargetType="Thumb">
+        <Setter Property="Width" Value="11" />
+        <Setter Property="Height" Value="11" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Thumb">
+                    <Grid Background="Transparent">
+                        <Ellipse Fill="#FFF2F4F6" Stroke="{StaticResource RackAccentBrush}"
+                                 StrokeThickness="2" />
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!--
+        A plain horizontal slider: a rail, the filled part, and the thumb. It is not the mixer's
+        channel slider because that one is a ClickSlider with click-to-position semantics, which is
+        the wrong gesture for a parameter that is dragged rather than jumped.
+    -->
+    <Style x:Key="RackParameterSlider" TargetType="Slider">
+        <Setter Property="Height" Value="16" />
+        <Setter Property="IsMoveToPointEnabled" Value="False" />
+        <Setter Property="IsSnapToTickEnabled" Value="False" />
+        <Setter Property="SmallChange" Value="0.005" />
+        <Setter Property="LargeChange" Value="0.05" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Slider">
+                    <Grid Background="Transparent">
+                        <Border Height="4" CornerRadius="2" VerticalAlignment="Center"
+                                Background="{StaticResource RackRailBrush}" />
+
+                        <Track x:Name="PART_Track" Orientation="Horizontal"
+                               Height="12" VerticalAlignment="Center">
+                            <Track.DecreaseRepeatButton>
+                                <RepeatButton Command="Slider.DecreaseLarge" Focusable="False">
+                                    <RepeatButton.Template>
+                                        <ControlTemplate TargetType="RepeatButton">
+                                            <Border Height="4" CornerRadius="2" VerticalAlignment="Center"
+                                                    Background="{StaticResource RackAccentBrush}" />
+                                        </ControlTemplate>
+                                    </RepeatButton.Template>
+                                </RepeatButton>
+                            </Track.DecreaseRepeatButton>
+                            <Track.Thumb>
+                                <Thumb Style="{StaticResource RackSliderThumb}" />
+                            </Track.Thumb>
+                            <Track.IncreaseRepeatButton>
+                                <RepeatButton Command="Slider.IncreaseLarge" Focusable="False">
+                                    <RepeatButton.Template>
+                                        <ControlTemplate TargetType="RepeatButton">
+                                            <Border Background="Transparent" />
+                                        </ControlTemplate>
+                                    </RepeatButton.Template>
+                                </RepeatButton>
+                            </Track.IncreaseRepeatButton>
+                        </Track>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+</ResourceDictionary>
