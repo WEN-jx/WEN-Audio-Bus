@@ -1,0 +1,357 @@
+using WenAudioBus.Core.Dsp;
+using WenAudioBus.Core.Settings;
+
+namespace WenAudioBus.Core.Plugins;
+
+/// <summary>
+/// Takes a plugin snapshot from the live mix and puts one back.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>The two directions are deliberately asymmetric.</b> Capture is all-or-nothing per plugin and
+/// is allowed to truncate, because it is the only moment the preset exists at all. Restore is
+/// per-plugin and allowed to fail, because it happens in a process that has just started and may
+/// find a plugin missing, a version changed, or a preset the plugin now rejects. A restore that
+/// insisted on all-or-nothing would make one stale plugin cost the whole mix its settings.
+/// </para>
+/// <para>
+/// <b>Why matching is by key and never by position.</b> A track is identified by its key and a slot
+/// by its instance key. Matching by index would hand one application's chain to another the first
+/// time a track was removed, and nothing in the audio would say so.
+/// </para>
+/// <para>
+/// <b>Control plane only.</b> Everything here allocates, touches the file system and calls into
+/// plugins. None of it may run on the audio path (§14.1); the host calls it when the user saves,
+/// when the mix is rebuilt, and on shutdown.
+/// </para>
+/// </remarks>
+internal sealed class PluginSnapshotService
+{
+    /// <summary>The key the master bus chain is stored under.</summary>
+    public const string MasterTrackKey = "master";
+
+    private readonly List<string> _notes = [];
+
+    // ---- Capture diagnostics ----
+
+    public int CapturedChains { get; private set; }
+
+    public int CapturedPlugins { get; private set; }
+
+    public int PluginsWithoutState { get; private set; }
+
+    public int TruncatedPlugins { get; private set; }
+
+    public long CapturedStateBytes { get; private set; }
+
+    /// <summary>True when the last capture moved the presets into the sidecar.</summary>
+    public bool SplitToSidecar { get; private set; }
+
+    // ---- Restore diagnostics ----
+
+    public int RestoredChains { get; private set; }
+
+    public int RestoredPlugins { get; private set; }
+
+    public int MissingChains { get; private set; }
+
+    public int MissingPlugins { get; private set; }
+
+    public int UnavailableStates { get; private set; }
+
+    public int RejectedStates { get; private set; }
+
+    /// <summary>Every problem the last capture or restore met, in the order it met them.</summary>
+    public IReadOnlyList<string> Notes => _notes;
+
+    /// <summary>Clears the diagnostics, so a second call reports only its own work.</summary>
+    public void ResetDiagnostics()
+    {
+        _notes.Clear();
+        CapturedChains = 0;
+        CapturedPlugins = 0;
+        PluginsWithoutState = 0;
+        TruncatedPlugins = 0;
+        CapturedStateBytes = 0;
+        SplitToSidecar = false;
+        RestoredChains = 0;
+        RestoredPlugins = 0;
+        MissingChains = 0;
+        MissingPlugins = 0;
+        UnavailableStates = 0;
+        RejectedStates = 0;
+    }
+
+    /// <summary>
+    /// Reads the mix into the settings object, writing the sidecar when the presets are too large
+    /// to carry inline.
+    /// </summary>
+    /// <remarks>
+    /// The split is decided here rather than in the store, because this is the only place that has
+    /// all the payloads at once. Doing it in the store would mean re-reading and re-writing the
+    /// presets on every save, including the saves that only changed a volume.
+    /// </remarks>
+    public void Capture(MixGraph mix, SettingsStore store)
+    {
+        ArgumentNullException.ThrowIfNull(mix);
+        ArgumentNullException.ThrowIfNull(store);
+
+        var settings = store.Settings;
+
+        var chains = new List<PluginChainSnapshot>(mix.TrackCount + 1);
+
+        foreach (var track in mix.Tracks)
+        {
+            chains.Add(CaptureChain(track.Name, track.Name, track.Chain));
+        }
+
+        chains.Add(CaptureChain(MasterTrackKey, "Master", mix.MasterChain));
+
+        settings.Chains = chains;
+        CapturedChains = chains.Count;
+
+        var inlineCost = PluginSnapshotSanitizer.InlineCost(chains);
+        if (inlineCost <= PluginSnapshotCaps.MaxInlineStateBytes)
+        {
+            settings.StateBlob = null;
+            SplitToSidecar = false;
+
+            // A sidecar from a previous, larger snapshot is now unreferenced.
+            PluginStateBlob.Delete(store.StateBlobPath);
+        }
+        else
+        {
+            SplitToSidecar = true;
+            MoveStatesToSidecar(chains, settings, store);
+        }
+
+        store.NoteChanged();
+    }
+
+    /// <summary>
+    /// Puts the saved presets back onto chains that already exist.
+    /// </summary>
+    /// <remarks>
+    /// Rebuilding the chains themselves needs the plugin manager, which belongs to whoever owns the
+    /// mix; this method therefore assumes the structure is already there and reports a chain it
+    /// cannot find rather than creating one. That keeps the failure visible: a track that failed to
+    /// come back should be a message, not an empty chain the user cannot explain.
+    /// </remarks>
+    public void Apply(MixGraph mix, SettingsStore store)
+    {
+        ArgumentNullException.ThrowIfNull(mix);
+        ArgumentNullException.ThrowIfNull(store);
+
+        var settings = store.Settings;
+
+        foreach (var saved in settings.Chains)
+        {
+            var chain = ResolveChain(mix, saved.TrackKey);
+            if (chain is null)
+            {
+                MissingChains++;
+                _notes.Add($"'{saved.TrackKey}': no such track in the mix");
+                continue;
+            }
+
+            RestoredChains++;
+
+            foreach (var slot in saved.Plugins)
+            {
+                ApplySlot(chain, saved.TrackKey, slot, settings);
+            }
+        }
+    }
+
+    /// <summary>Writes the presets to the sidecar and leaves references in the JSON.</summary>
+    private void MoveStatesToSidecar(
+        List<PluginChainSnapshot> chains,
+        WenSettings settings,
+        SettingsStore store)
+    {
+        var entries = new List<byte[]?>();
+        var problems = new List<string>();
+
+        foreach (var chain in chains)
+        {
+            foreach (var slot in chain.Plugins)
+            {
+                var payload = PluginSnapshotSanitizer.TryDecode(slot.StateBase64);
+                if (payload is null || payload.Length == 0)
+                {
+                    slot.StateIndex = -1;
+                    slot.StateBase64 = null;
+                    continue;
+                }
+
+                slot.StateIndex = entries.Count;
+                slot.StateBase64 = null;
+                entries.Add(payload);
+            }
+        }
+
+        if (!PluginStateBlob.TryWrite(store.StateBlobPath, entries, out var error))
+        {
+            // The presets could not be moved out. Rather than leave the settings pointing at a file
+            // that does not exist, they are dropped with a note: a snapshot without presets is
+            // still a usable snapshot, and the alternative is a file that lies about what it holds.
+            foreach (var chain in chains)
+            {
+                foreach (var slot in chain.Plugins)
+                {
+                    if (slot.StateIndex >= 0)
+                    {
+                        slot.StateIndex = -1;
+                        slot.StateBytes = 0;
+                        slot.StateTruncated = false;
+                    }
+                }
+            }
+
+            settings.StateBlob = null;
+            SplitToSidecar = false;
+            problems.Add("presets could not be written: " + (error ?? "unknown"));
+        }
+        else
+        {
+            settings.StateBlob = PluginSnapshotCaps.StateBlobFileName;
+        }
+
+        _notes.AddRange(problems);
+    }
+
+    private PluginChainSnapshot CaptureChain(string trackKey, string? name, PluginChain chain)
+    {
+        var snapshot = new PluginChainSnapshot { TrackKey = trackKey, Name = name };
+
+        foreach (var slot in chain.Slots)
+        {
+            var entry = new PluginSlotSnapshot
+            {
+                InstanceKey = slot.InstanceKey,
+                DisplayName = slot.Name,
+                IsEnabled = slot.IsEnabled,
+                Bypassed = slot.IsBypassed,
+                LatencyOverrideMs = slot.LatencyOverrideMs,
+            };
+
+            if (slot.Stage is IPluginStateStage stateful)
+            {
+                entry.BinaryPath = stateful.PluginBinaryPath;
+                entry.ClassId = stateful.PluginClassId;
+
+                var payload = stateful.CaptureState();
+                if (payload is null || payload.Length == 0)
+                {
+                    PluginsWithoutState++;
+                }
+                else
+                {
+                    if (payload.Length > PluginSnapshotCaps.MaxStateBytesPerPlugin)
+                    {
+                        // Truncated, and said so. A preset that does not fit is worth less than a
+                        // settings file that cannot be written, but the user is entitled to know
+                        // which plugin lost data rather than discovering it on the next restore.
+                        TruncatedPlugins++;
+                        _notes.Add(PluginSnapshotSanitizer.DescribeTruncation(
+                            trackKey, slot.InstanceKey, payload.Length));
+                        payload = payload.AsSpan(0, PluginSnapshotCaps.MaxStateBytesPerPlugin).ToArray();
+                        entry.StateTruncated = true;
+                    }
+
+                    entry.StateBytes = payload.Length;
+                    entry.StateBase64 = PluginSnapshotSanitizer.Encode(payload);
+                    CapturedStateBytes += payload.Length;
+                }
+            }
+            else
+            {
+                PluginsWithoutState++;
+            }
+
+            snapshot.Plugins.Add(entry);
+            CapturedPlugins++;
+        }
+
+        return snapshot;
+    }
+
+    private void ApplySlot(
+        PluginChain chain,
+        string trackKey,
+        PluginSlotSnapshot saved,
+        WenSettings settings)
+    {
+        var live = chain.Find(saved.InstanceKey);
+        if (live is null)
+        {
+            MissingPlugins++;
+            _notes.Add($"{trackKey}/{saved.InstanceKey}: not in the chain");
+            return;
+        }
+
+        // Bypass and the manual latency correction are host state, not plugin state, so they are
+        // restored even for a plugin that cannot serialise.
+        if (live.SupportsBypass && live.IsBypassed != saved.Bypassed)
+        {
+            chain.SetBypass(saved.InstanceKey, saved.Bypassed);
+        }
+
+        if (live.LatencyOverrideMs != saved.LatencyOverrideMs)
+        {
+            chain.SetLatencyOverrideMs(saved.InstanceKey, saved.LatencyOverrideMs);
+        }
+
+        if (!saved.HasState)
+        {
+            return;
+        }
+
+        if (live.Stage is not IPluginStateStage stateful)
+        {
+            UnavailableStates++;
+            _notes.Add($"{trackKey}/{saved.InstanceKey}: plugin does not serialise");
+            return;
+        }
+
+        var payload = ResolvePayload(saved, settings);
+        if (payload is null || payload.Length == 0)
+        {
+            UnavailableStates++;
+            _notes.Add($"{trackKey}/{saved.InstanceKey}: the saved preset is not available");
+            return;
+        }
+
+        if (stateful.RestoreState(payload))
+        {
+            RestoredPlugins++;
+        }
+        else
+        {
+            RejectedStates++;
+            _notes.Add($"{trackKey}/{saved.InstanceKey}: the plugin rejected its preset");
+        }
+    }
+
+    private static byte[]? ResolvePayload(PluginSlotSnapshot slot, WenSettings settings)
+    {
+        if (slot.StateIndex >= 0)
+        {
+            return slot.StateIndex < settings.LoadedStateBlob.Count
+                ? settings.LoadedStateBlob[slot.StateIndex]
+                : null;
+        }
+
+        return PluginSnapshotSanitizer.TryDecode(slot.StateBase64);
+    }
+
+    private static PluginChain? ResolveChain(MixGraph mix, string trackKey)
+    {
+        if (string.Equals(trackKey, MasterTrackKey, StringComparison.Ordinal))
+        {
+            return mix.MasterChain;
+        }
+
+        return mix.FindTrack(trackKey)?.Chain;
+    }
+}

@@ -76,9 +76,20 @@ internal sealed class PluginBridgeClient : IDisposable
             return false;
         }
 
+        // Remembered here rather than by the caller: a snapshot has to record what the child
+        // actually loaded, and the child is the only one that resolved the bundle to a binary.
+        LoadedBinaryPath = binaryPath;
+        LoadedClassIndex = classIndex;
+
         RefreshTelemetry();
         return true;
     }
+
+    /// <summary>The binary the child loaded, or null before the first successful load.</summary>
+    public string? LoadedBinaryPath { get; private set; }
+
+    /// <summary>The class index the child loaded.</summary>
+    public int LoadedClassIndex { get; private set; } = -1;
 
     /// <summary>Destroys the instance in the child.</summary>
     public bool Unload() => Command(PluginBridgeCommand.Unload).Status == PluginBridgeStatus.Ok;

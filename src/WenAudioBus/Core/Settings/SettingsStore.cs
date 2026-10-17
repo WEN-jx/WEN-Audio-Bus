@@ -82,6 +82,9 @@ internal sealed class SettingsStore : IDisposable
 
     public string BackupPath => Path.Combine(_directory, BackupFileName);
 
+    /// <summary>Full path of the sidecar that carries plugin presets.</summary>
+    public string StateBlobPath => Path.Combine(_directory, PluginSnapshotCaps.StateBlobFileName);
+
     // ---- Diagnostics (surfaced in the full mixer; also used by the stage report) ----
 
     public int SaveCount { get; private set; }
@@ -149,6 +152,16 @@ internal sealed class SettingsStore : IDisposable
             // A newer-versioned file is left exactly as it is.
             settings.LoadState = settings.CanSave ? SettingsLoadState.Loaded : SettingsLoadState.NewerVersion;
             settings.LoadNote = note;
+
+            // A version 1 file is migrated by being re-saved as version 2, not by being rewritten
+            // in place on read: the values are already correct in memory, and the only thing that
+            // has to change on disk is the version number and the (empty) chain list.
+            if (settings.CanSave && settings.LoadedVersion < WenSettings.CurrentVersion)
+            {
+                needsWrite = true;
+                settings.LoadNote = note + $"; migrated from version {settings.LoadedVersion}";
+            }
+
             return settings;
         }
 
@@ -204,20 +217,39 @@ internal sealed class SettingsStore : IDisposable
                 // Written by a newer WEN. Do not guess at it and do not overwrite
                 // it — that would silently destroy the newer settings.
                 target.Version = parsed.Version;
+                target.LoadedVersion = parsed.Version;
                 target.CanSave = false;
                 note = $"file version {parsed.Version} is newer than {WenSettings.CurrentVersion}";
                 return true;
             }
 
             target.Version = WenSettings.CurrentVersion;
+            target.LoadedVersion = parsed.Version;
             target.StartupEnabled = parsed.StartupEnabled;
             target.LastUiMode = parsed.LastUiMode;
             target.FullWindow = parsed.FullWindow;
             target.SavedUtc = parsed.SavedUtc;
             target.Apps = parsed.Apps ?? [];
+            target.Chains = parsed.Chains ?? [];
+            target.StateBlob = parsed.StateBlob;
             target.Sanitize();
 
-            note = $"version {parsed.Version}, {target.Apps.Count} app(s)";
+            // The presets live in their own file when they did not fit inline. Reading them here
+            // rather than on first use keeps the whole snapshot in one place, and means a missing
+            // or damaged sidecar is reported once instead of per plugin.
+            var blobNote = string.Empty;
+            if (target.StateBlob is { Length: > 0 } blob)
+            {
+                var blobPath = Path.Combine(Path.GetDirectoryName(path) ?? ".", blob);
+                target.LoadedStateBlob = PluginStateBlob.Read(blobPath, out var readNote);
+                if (!string.IsNullOrEmpty(readNote))
+                {
+                    blobNote = "; presets: " + readNote;
+                }
+            }
+
+            note = $"version {parsed.Version}, {target.Apps.Count} app(s), "
+                + $"{target.Chains.Count} chain(s)" + blobNote;
             return true;
         }
         catch (JsonException ex)
@@ -319,6 +351,24 @@ internal sealed class SettingsStore : IDisposable
         _dirty = true;
         _timer.Stop();
         _timer.Start();
+    }
+
+    /// <summary>
+    /// Announces a change the store did not make itself, such as a plugin snapshot being replaced.
+    /// </summary>
+    /// <remarks>
+    /// The store's own mutators all check <see cref="WenSettings.CanSave"/> first, because a file
+    /// from a newer version must never be written. A caller that edits the settings object directly
+    /// has no way to make that check, so this member makes it for them rather than trusting them to.
+    /// </remarks>
+    public void NoteChanged()
+    {
+        if (_disposed || !Settings.CanSave)
+        {
+            return;
+        }
+
+        MarkDirty();
     }
 
     /// <summary>

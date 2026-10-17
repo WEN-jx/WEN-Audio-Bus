@@ -58,7 +58,7 @@ internal static class PluginInstanceStatus
 /// that can crash, and keeping them out of the audio path is the whole point of the split.
 /// </para>
 /// </remarks>
-internal sealed class Vst3PluginStage : DspStage, IDisposable, IBypassableStage
+internal sealed class Vst3PluginStage : DspStage, IDisposable, IBypassableStage, IPluginStateStage
 {
     /// <summary>Silence sample flags: bit 0 is the input, bit 1 is the output.</summary>
     private const ulong SilenceInput = 1UL;
@@ -387,6 +387,27 @@ internal sealed class Vst3PluginStage : DspStage, IDisposable, IBypassableStage
 
     /// <summary>Alias of <see cref="BeginTail"/>, kept for callers that name the intent.</summary>
     public void RearmTail() => BeginTail();
+
+    // ------------------------------------------------------------------
+    // Preset state (control plane)
+    // ------------------------------------------------------------------
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Read from the live instance rather than stored at construction: the manager attaches the
+    /// instance after the stage exists, and a stage that cached the path would keep pointing at a
+    /// plugin it no longer holds.
+    /// </remarks>
+    public string? PluginBinaryPath => _instance?.BinaryPath;
+
+    /// <inheritdoc />
+    public string? PluginClassId => PluginClass?.ClassId;
+
+    /// <inheritdoc />
+    public byte[]? CaptureState() => _instance?.CaptureControllerState();
+
+    /// <inheritdoc />
+    public bool RestoreState(byte[] state) => _instance?.RestoreControllerState(state) ?? false;
 
     /// <summary>
     /// Detaches the instance and frees the scratch buffers. The instance itself is not destroyed

@@ -582,7 +582,7 @@ M6 判定 `Platform Contract Not Available`（无接口级规范 / SDK / 可运�
 | **V2-3** | **VST3 插件宿主（含独立进程隔离）** | **DONE**（BUILD PASS + 27/27 用例 PASS，含真实插件**跨进程**端到端音频与**杀死插件进程后的遏制实测**） |
 | **V2-4** | **插件链与延迟补偿** | **DONE**（BUILD PASS + 23/23 用例 PASS；**E-L01..E-L05 全部复现**；六类延迟模型、手动覆盖、§13.1.5 全触发重评估） |
 | **V2-5** | **多轨与 Master Bus** | **DONE**（BUILD PASS + 22/22 用例 PASS；F-M01..F-M06 + A-5.7 实测；**64 轨 99.8x 实时**；Master「先和后」由非线性阶段证明） |
-| V2-6 | Snapshot 扩展 | 计划中 |
+| **V2-6** | **Snapshot 扩展** | **DONE**（BUILD PASS + 16/16 用例 PASS；V1 文件无损迁移、1 MiB 截断、16 MiB 拆分侧车、逐插件降级） |
 | V2-7 | UI 集成 | 计划中 |
 | V2-8 | 安装包与发布系统 | 计划中 |
 
@@ -704,3 +704,32 @@ M6 判定 `Platform Contract Not Available`（无接口级规范 / SDK / 可运�
   轨级 Mute/Solo 的 UI 语义（U-26）、类别 3–6 实测数值（U-21）。
   **F-10 决策（V2.0 是否含多轨）仍待用户拍板**；本轮按「包含」实现，若最终不含可整体回滚（报告 §7）。
 
+### V2-6 记录（2026-10-17，Snapshot 扩展）
+
+- 新增 `Core\Settings\PluginSnapshot.cs`（链/槽位模型 + 五项上限 + 清洗器）、`Core\Settings\PluginStateBlob.cs`
+  （侧车 `pluginstate.bin`）、`Core\Plugins\PluginSnapshotService.cs`（捕获/施加 + 逐插件降级）、
+  `Core\Dsp\IPluginStateStage.cs`（插件状态窄接口）、`tools\WenBusVerify\V26SnapshotChecks.cs`（**16 用例**：4 Static + 12 Model）。
+  报告：`docs\stage-reports\V2-6_Snapshot_Stage_Report.md`。
+- **全量验证：256 例 → 254 PASS / 0 FAIL / 2 BLOCKED**（89 Static / 110 Model / 57 Runtime）。
+  2 项 BLOCKED 仍是 V1 既有安全项 `S3-RUN-003` / `S4-RUN-004`。V1 与 V2-2..V2-5 全部用例 PASS，**无一例期望值被改动**。
+- `SettingsVersion` **1 → 2**。迁移 = **重新保存**，不是重写值：V1 文件没有 `Chains` 字段，读入即为空列表，
+  `Apps` 每一项原样保留，只在内存里把版本置 2 并标记「需回写」。`SNAP-001` 逐项比对 `StartupEnabled` /
+  `LastUiMode` / `FullWindow` 四坐标 / 两个应用的 `Volume`·`Mute`，并断言回写后 `"Version": 2`。
+- **两级上限回答两个不同问题**：`MaxStateBytesPerPlugin` = 1 MiB 管**单个**插件行为异常（**截断并逐条告警**）；
+  `MaxInlineStateBytes` = 16 MiB 管**文件整体**（载荷移出 JSON，**不截断任何东西**）。若只有总量上限，
+  一个巨大插件会挤掉其他所有插件的预置；若只有单插件上限，13 个正常大插件就能让 `settings.json` 变成 20 MB。
+- **匹配按 key 绝不按位置**：链按 `TrackKey`、槽位按 `InstanceKey`；侧车里每槽记**显式索引** `StateIndex`。
+  位置式方案会在删轨或重排之后把一个插件的预置交给另一个，而音频里没有任何东西会说出来。
+- 实测：V1 迁移无损；**0.5 → 0.9 → 0.5** 跨保存与重载（D-23/D-24）；2 MiB 预置截到 **1048576** 字节并告警；
+  13 × 1 MiB → JSON **7415 B** / 侧车 **13,631,552 B** / 13 个预置全恢复；小预置内联且**不产生侧车**；
+  缺失 1 / 拒绝 1 / 恢复 1 且拒绝者的值未被改动；删掉侧车后 **14 条链完好**、13 个预置报不可用、无异常；
+  砍掉 2.5 条侧车后 **10 恢复 / 3 不可用**、文件仍可读；80 槽位 → 1 链 64 槽、谎报长度者丢弃。
+- ★ **一处落点调整（需用户知悉）**：WBS 把「超 16 MiB 拆分」放在 `SettingsStore`，本实现放在
+  `PluginSnapshotService` —— 只有捕获那一瞬同时持有全部载荷；放存储层会让每次保存（含只改一个音量）
+  都重新读取与编码全部插件状态。代价：侧车与 `settings.json` **不在同一次原子操作**里，
+  故每个槽位记 `StateBytes` 做**逐条**校验，结构全在 JSON 侧 —— 最坏情况是「结构完好、部分预置丢失、每处丢失都有说明」。
+- ★ **已知限制（U-28）**：现有 `CaptureControllerState` 取的是 `IEditController::getState`，恢复时**同时**推给
+  controller 与 component。对 controller 即预置的插件正确；对把状态放在 component 里的插件会丢失那部分。
+  改动需动桥接协议，风险大于收益，本轮不动并如实记录。
+- 未验证项：真实 VST3 预置往返（U-27）、从快照**重建**插件链（U-29，属 V2-7，快照已记 `BinaryPath`/`ClassId`）、
+  快照与轨生命周期的联动（U-30）、杀进程/断电瞬间的侧车一致性（U-31）。

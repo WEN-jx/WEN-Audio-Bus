@@ -30,7 +30,7 @@ namespace WenAudioBus.Core.Plugins.Bridge;
 /// timeout exists and why exceeding it is a fault rather than a longer wait.
 /// </para>
 /// </remarks>
-internal sealed class RemoteVst3PluginStage : DspStage, IBypassableStage
+internal sealed class RemoteVst3PluginStage : DspStage, IBypassableStage, IPluginStateStage
 {
     private readonly string _name;
     private readonly string _instanceKey;
@@ -264,6 +264,26 @@ internal sealed class RemoteVst3PluginStage : DspStage, IBypassableStage
             _tailBlocksDeclared = _client.TailBlocks;
         }
     }
+
+    // ------------------------------------------------------------------
+    // Preset state (control plane)
+    // ------------------------------------------------------------------
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Both the binary and the class live in the child, so both are read from the client: the
+    /// stage's own name is a display string, not an identity a snapshot could reload.
+    /// </remarks>
+    public string? PluginBinaryPath => _client.LoadedBinaryPath;
+
+    /// <inheritdoc />
+    public string? PluginClassId => PluginClass?.ClassId;
+
+    /// <inheritdoc />
+    public byte[]? CaptureState() => _client.GetState();
+
+    /// <inheritdoc />
+    public bool RestoreState(byte[] state) => _client.SetState(state);
 
     /// <summary>
     /// Frees the scratch buffers. The child process belongs to whoever started it, so it is not

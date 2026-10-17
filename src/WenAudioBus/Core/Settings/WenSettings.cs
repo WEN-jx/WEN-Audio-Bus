@@ -47,7 +47,19 @@ internal enum SettingsLoadState
 internal sealed class WenSettings
 {
     /// <summary>Format version of the file itself.</summary>
-    public const int CurrentVersion = 1;
+    /// <remarks>
+    /// <para>
+    /// Version 2 adds <see cref="Chains"/>. A version 1 file has no such field, so reading one
+    /// leaves the list empty and every application setting exactly as it was — the migration is
+    /// therefore a re-save, not a transformation. That is deliberate: a migration that rewrites
+    /// existing values is a migration that can lose them.
+    /// </para>
+    /// <para>
+    /// The number only ever moves forward. A file from a newer version is never guessed at and
+    /// never overwritten (see <see cref="CanSave"/>).
+    /// </para>
+    /// </remarks>
+    public const int CurrentVersion = 2;
 
     /// <summary>Upper bound on stored applications, purely to keep the file sane.</summary>
     /// <remarks>
@@ -74,6 +86,23 @@ internal sealed class WenSettings
 
     public List<AppSetting> Apps { get; set; } = [];
 
+    /// <summary>The plugin chains, one per track, with their presets.</summary>
+    /// <remarks>
+    /// Absent from a version 1 file, which is why the version had to move: a V1 reader would ignore
+    /// this list, and a V1 writer would drop it. Both are worse than refusing to write, so the
+    /// version number is what stops either from happening.
+    /// </remarks>
+    public List<PluginChainSnapshot> Chains { get; set; } = [];
+
+    /// <summary>
+    /// The sidecar file holding the presets, or null when they are carried inline.
+    /// </summary>
+    /// <remarks>
+    /// A file name rather than a path, so the settings file stays relocatable and a user who moves
+    /// the data directory does not end up pointing at the old one.
+    /// </remarks>
+    public string? StateBlob { get; set; }
+
     // ---- Runtime-only, never serialised ----
 
     /// <summary>How this instance was obtained. Diagnostics only.</summary>
@@ -87,6 +116,24 @@ internal sealed class WenSettings
     /// <summary>True when writing the file back is allowed (false for a newer-version file).</summary>
     [JsonIgnore]
     public bool CanSave { get; set; } = true;
+
+    /// <summary>The version the file actually declared, before it was migrated in memory.</summary>
+    [JsonIgnore]
+    public int LoadedVersion { get; set; } = CurrentVersion;
+
+    /// <summary>
+    /// The presets read from the sidecar, indexed by <see cref="PluginSlotSnapshot.StateIndex"/>.
+    /// </summary>
+    /// <remarks>
+    /// Held as bytes rather than as base64 so the apply path never re-decodes: a snapshot with a
+    /// dozen megabyte-sized presets would otherwise pay for the decoding twice.
+    /// </remarks>
+    [JsonIgnore]
+    public IReadOnlyList<byte[]?> LoadedStateBlob { get; set; } = [];
+
+    /// <summary>True when any chain carries a plugin at all.</summary>
+    [JsonIgnore]
+    public bool HasChains => Chains.Count > 0;
 
     public AppSetting? Find(string key)
     {
@@ -113,6 +160,17 @@ internal sealed class WenSettings
         }
 
         FullWindow = WindowGeometry.Sanitized(FullWindow);
+
+        // The chains are sanitised before the early return below, so an unusable application list
+        // cannot also cost the plugin snapshot.
+        Chains = PluginSnapshotSanitizer.Sanitize(Chains);
+
+        if (StateBlob is { Length: > 0 } blob
+            && !string.Equals(blob, PluginSnapshotCaps.StateBlobFileName, StringComparison.Ordinal))
+        {
+            // A file name the product does not write is not a reference worth following.
+            StateBlob = null;
+        }
 
         if (Apps is null)
         {
