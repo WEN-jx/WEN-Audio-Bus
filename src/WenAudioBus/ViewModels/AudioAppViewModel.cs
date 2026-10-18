@@ -53,6 +53,24 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
     private bool _isMixerEligible;
     private string _controlNote = string.Empty;
     private float _volume = 1f;
+
+    /// <summary>
+    /// The last value the user chose for this row, held until the model reports
+    /// it back.
+    /// </summary>
+    /// <remarks>
+    /// The write to Windows is asynchronous (a coalesced write, then a Core Audio
+    /// echo that updates the model), so for a short window after a gesture the
+    /// model still carries the <i>previous</i> value. Without this the row would
+    /// snap back to the old position the moment the user lets go and jump forward
+    /// again when the echo lands — the "repeat" the fader used to show. The hold
+    /// is released as soon as the model agrees, and expires on its own so a write
+    /// that never reaches Windows cannot freeze the row on a phantom value.
+    /// </remarks>
+    private float _localVolume = float.NaN;
+    private long _localVolumeTick;
+
+    private const long LocalVolumeHoldMilliseconds = 2000;
     private bool _mute;
     private ImageSource? _icon;
     private bool _hasIcon;
@@ -199,6 +217,8 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
 
             if (!_applyingModel)
             {
+                _localVolume = clamped;
+                _localVolumeTick = Environment.TickCount64;
                 _setVolume(SessionInstanceId, clamped);
             }
         }
@@ -319,15 +339,25 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
             ControlNote = DescribeUnavailability(snapshot);
 
             // User interaction wins: while a drag is in flight the pointer owns
-            // the value, not the model.
+            // the value, not the model. Just after a drag the row's own value is
+            // kept until the model's echo catches up, so the thumb does not snap
+            // back to a stale reading and then jump forward again.
             if (!_userDraggingVolume)
             {
                 var volume = Clamp(snapshot.Volume);
-                if (Math.Abs(_volume - volume) >= 0.0005f)
+                bool holdLocal = !float.IsNaN(_localVolume)
+                    && Math.Abs(volume - _localVolume) >= 0.0005f
+                    && Environment.TickCount64 - _localVolumeTick < LocalVolumeHoldMilliseconds;
+
+                if (!holdLocal)
                 {
-                    _volume = volume;
-                    Raise(nameof(Volume));
-                    Raise(nameof(VolumeText));
+                    _localVolume = float.NaN;
+                    if (Math.Abs(_volume - volume) >= 0.0005f)
+                    {
+                        _volume = volume;
+                        Raise(nameof(Volume));
+                        Raise(nameof(VolumeText));
+                    }
                 }
             }
 

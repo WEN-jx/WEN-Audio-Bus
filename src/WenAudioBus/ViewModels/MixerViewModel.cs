@@ -72,6 +72,23 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     /// <summary>Live rows keyed by application identity, so updates are in place.</summary>
     private readonly Dictionary<string, AudioAppViewModel> _rows = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// Latest slider value per session, waiting to be written to Windows.
+    /// </summary>
+    /// <remarks>
+    /// A fast drag produces a burst of slider changes. Writing every one of them
+    /// floods Core Audio and — worse — floods the dispatcher with self-echo
+    /// callbacks, so the UI thread spends its time re-writing and re-refreshing
+    /// instead of following the pointer. The value the user sees is already
+    /// correct (the row updates itself immediately); only the write to Windows
+    /// can be deferred, so the burst is coalesced to one write per frame carrying
+    /// the latest value. This is what makes the fader follow the pointer instantly.
+    /// </remarks>
+    private readonly Dictionary<string, float> _pendingVolume = new(StringComparer.Ordinal);
+
+    private bool _volumeFlushPosted;
+    private bool _refreshPosted;
+
     private string _startupStatus = "unknown";
 
     public MixerViewModel(Dispatcher dispatcher, SettingsStore settings)
@@ -81,7 +98,7 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
 
         _discovery = new AudioSessionDiscovery(dispatcher);
         _registry = new AudioAppRegistry(_discovery);
-        _registry.Changed += Refresh;
+        _registry.Changed += ScheduleRefresh;
 
         // The restore coordinator sees the same model the UI does. It is
         // subscribed after Refresh so the rows are already up to date when it
@@ -267,6 +284,82 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     }
 
     /// <summary>
+    /// Records the latest slider value for a session and posts one write per
+    /// frame. Called by a row on every slider change, so a fast drag stays a
+    /// single burst of input instead of a burst of Core Audio writes and echo
+    /// callbacks fighting the pointer.
+    /// </summary>
+    private void QueueVolume(string? instanceId, float level)
+    {
+        if (string.IsNullOrEmpty(instanceId))
+        {
+            return;
+        }
+
+        _pendingVolume[instanceId] = level;
+
+        if (_volumeFlushPosted || _dispatcher.HasShutdownStarted)
+        {
+            return;
+        }
+
+        _volumeFlushPosted = true;
+        _dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(FlushPendingVolume));
+    }
+
+    /// <summary>Writes the coalesced values, one write per session.</summary>
+    private void FlushPendingVolume()
+    {
+        _volumeFlushPosted = false;
+
+        if (_pendingVolume.Count == 0)
+        {
+            return;
+        }
+
+        // Copy then clear before writing: a write can echo back synchronously on
+        // this thread, and the echo must not be able to mutate the dictionary
+        // while it is being drained.
+        var pending = new KeyValuePair<string, float>[_pendingVolume.Count];
+        int i = 0;
+        foreach (var pair in _pendingVolume)
+        {
+            pending[i++] = pair;
+        }
+
+        _pendingVolume.Clear();
+
+        foreach (var pair in pending)
+        {
+            _discovery.TrySetSessionVolume(pair.Key, pair.Value);
+        }
+    }
+
+    /// <summary>
+    /// Posts a single <see cref="Refresh"/> per frame.
+    /// </summary>
+    /// <remarks>
+    /// Model updates arrive in bursts — most visibly, the echo of the user's own
+    /// volume write. Refreshing once per change spends the whole drag rebuilding
+    /// collections that only the pointer is changing. Collapsing the burst to one
+    /// pass per frame keeps the pointer authoritative.
+    /// </remarks>
+    private void ScheduleRefresh()
+    {
+        if (_refreshPosted || _dispatcher.HasShutdownStarted)
+        {
+            return;
+        }
+
+        _refreshPosted = true;
+        _dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+        {
+            _refreshPosted = false;
+            Refresh();
+        }));
+    }
+
+    /// <summary>
     /// Called by a row when a slider gesture starts or ends.
     /// </summary>
     /// <remarks>
@@ -285,7 +378,12 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
 
         if (!dragging)
         {
-            Refresh();
+            // Make sure the last value the user chose reaches Windows, then let
+            // the model catch up on its own: the write's echo will schedule the
+            // refresh, so the row is not snapped back to a value the model has
+            // not heard yet.
+            FlushPendingVolume();
+            ScheduleRefresh();
         }
     }
 
@@ -320,7 +418,7 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
                 // needs the result, and it calls these directly.
                 row = new AudioAppViewModel(
                     app,
-                    (id, level) => TrySetVolume(id, level),
+                    QueueVolume,
                     (id, mute) => TrySetMute(id, mute),
                     OnRowDragStateChanged);
                 _rows[app.Key] = row;
