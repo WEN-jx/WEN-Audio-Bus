@@ -2,7 +2,9 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.CompilerServices;
+using System.Windows.Threading;
 using WenAudioBus.Core.Dsp;
+using WenAudioBus.Core.Dsp.Stages;
 using WenAudioBus.Core.Plugins;
 using WenAudioBus.Core.Plugins.Bridge;
 using WenAudioBus.Core.Settings;
@@ -53,8 +55,11 @@ internal sealed class PluginCatalogRowViewModel
 /// </remarks>
 internal sealed class RackTrackViewModel : INotifyPropertyChanged
 {
+    private readonly Action<float> _writeGain;
+
     private string _displayName;
     private bool _isLive;
+    private float _gain = 1f;
 
     public RackTrackViewModel(
         string key,
@@ -65,11 +70,16 @@ internal sealed class RackTrackViewModel : INotifyPropertyChanged
         Func<string, int, DspStage?> createStage,
         Action changed,
         Action<string> openEditor,
-        Action<string> closeEditor)
+        Action<string> closeEditor,
+        Func<float> readGain,
+        Action<float> writeGain)
     {
         Key = key ?? throw new ArgumentNullException(nameof(key));
         _displayName = string.IsNullOrWhiteSpace(displayName) ? key : displayName;
         IsMaster = isMaster;
+
+        _gain = readGain();
+        _writeGain = writeGain;
 
         Chain = new PluginChainViewModel(
             _displayName,
@@ -94,6 +104,45 @@ internal sealed class RackTrackViewModel : INotifyPropertyChanged
 
     /// <summary>The name shown on the row.</summary>
     public string DisplayName => _displayName;
+
+    /// <summary>
+    /// This row's fader, 0–200%, default 100%.
+    /// </summary>
+    /// <remarks>
+    /// <b>WEN's own gain, not the Windows volume.</b> For a track it trims that track inside the
+    /// mix; for the master bus it trims the finished output. Pushing a channel past 100% here is
+    /// how the product boosts beyond what Windows permits — and it only takes effect on audio that
+    /// is actually flowing through WEN.
+    /// </remarks>
+    public float Gain
+    {
+        get => _gain;
+        set
+        {
+            if (!float.IsFinite(value))
+            {
+                return;
+            }
+
+            float clamped = value <= 0f ? 0f : value >= GainStage.MaxGain ? GainStage.MaxGain : value;
+            if (Math.Abs(_gain - clamped) < 0.0005f)
+            {
+                return;
+            }
+
+            _gain = clamped;
+            Raise(nameof(Gain));
+            Raise(nameof(GainText));
+            Raise(nameof(GainIsBoost));
+            _writeGain(clamped);
+        }
+    }
+
+    /// <summary>The fader as a percentage, the same vocabulary the channel rows use.</summary>
+    public string GainText => $"{Math.Round(_gain * 100)}%";
+
+    /// <summary>True when the fader boosts above 100%, so the UI can mark it as a boost.</summary>
+    public bool GainIsBoost => _gain > 1.0005f;
 
     /// <summary>Whether the application behind this row is in the mixer right now.</summary>
     public bool IsLive => _isLive || IsMaster;
@@ -180,6 +229,14 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     private bool _disposed;
     private int _nextKey = 1;
 
+    /// <summary>
+    /// The dispatcher the rack was built on, used only to defer a settings capture while a fader
+    /// is being dragged.
+    /// </summary>
+    private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
+
+    private bool _gainCapturePosted;
+
     /// <param name="settings">The store the chains are saved in.</param>
     /// <param name="mix">The graph to edit, or null to make a default one.</param>
     /// <param name="createStage">
@@ -203,7 +260,9 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
             _createStage,
             OnChainEdited,
             OpenEditorFor(MasterKey),
-            CloseEditorFor(MasterKey));
+            CloseEditorFor(MasterKey),
+            () => _mix.MasterGain,
+            SetMasterGain);
 
         Chains = new ObservableCollection<RackTrackViewModel>();
         Available = new ObservableCollection<PluginCatalogRowViewModel>();
@@ -647,7 +706,9 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
             _createStage,
             OnChainEdited,
             OpenEditorFor(key),
-            CloseEditorFor(key));
+            CloseEditorFor(key),
+            () => track.Gain,
+            gain => SetTrackGain(track, gain));
 
         row.MarkLive(displayName, true);
         _tracks[key] = row;
@@ -717,6 +778,59 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     }
 
     private string NextInstanceKey() => "p" + _nextKey++;
+
+    /// <summary>Applies the master bus fader and records it.</summary>
+    private void SetMasterGain(float gain)
+    {
+        _mix.MasterGain = gain;
+        OnGainEdited();
+    }
+
+    /// <summary>Applies a track's fader and records it.</summary>
+    private void SetTrackGain(DspTrack track, float gain)
+    {
+        track.Gain = gain;
+        OnGainEdited();
+    }
+
+    /// <summary>
+    /// Records a fader change.
+    /// </summary>
+    /// <remarks>
+    /// The mix already has the new value: a fader is a plain multiply with no latency, so there is
+    /// nothing to re-plan. Only the <i>capture</i> is deferred and coalesced, because a drag raises
+    /// this once per frame and capturing a preset on every frame would spend the whole gesture
+    /// reading plugin state.
+    /// </remarks>
+    private void OnGainEdited()
+    {
+        if (_disposed || _updating || !_readyToCapture || _gainCapturePosted || _dispatcher.HasShutdownStarted)
+        {
+            return;
+        }
+
+        _gainCapturePosted = true;
+        _dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+        {
+            _gainCapturePosted = false;
+
+            if (_disposed || _updating || !_readyToCapture)
+            {
+                return;
+            }
+
+            _updating = true;
+            try
+            {
+                _snapshots.Capture(_mix, _settings);
+                _settings.NoteChanged();
+            }
+            finally
+            {
+                _updating = false;
+            }
+        }));
+    }
 
     private void OnChainEdited()
     {

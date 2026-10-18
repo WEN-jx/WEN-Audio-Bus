@@ -7,19 +7,20 @@ namespace WenAudioBus.Core.Dsp.Stages;
 /// <para>
 /// This is a <b>baseline</b> module, not a plugin. It exists so the engine has a real
 /// chain to exercise before any third-party code is loaded, and so the default signal
-/// path is understood end to end.
+/// path is understood end to end. The track and master faders reuse its ceiling and
+/// its sanitising, so there is one definition of "how much gain this product allows".
 /// </para>
 /// <para>
-/// The ceiling is unity. The V1 product constitution excludes gain above 100%, and V2
-/// has not been ratified to change that, so this type deliberately clamps rather than
-/// quietly offering headroom the product has not agreed to. Raising the ceiling is a
-/// constitution decision, not a code decision.
+/// The ceiling is <b>200% (+6.02 dB)</b>. V1 excluded gain above 100%; the product owner
+/// ratified raising the ceiling for V2, so a track fader can boost as well as cut. Raising
+/// it further is still a product decision, not a code decision — which is why the figure
+/// lives here as one named constant rather than as a literal at each call site.
 /// </para>
 /// </remarks>
 internal sealed class GainStage : DspStage
 {
-    /// <summary>The largest gain this stage will apply. Unity, per the product constitution.</summary>
-    public const float MaxGain = 1f;
+    /// <summary>The largest gain this stage will apply: 200% (+6.02 dB).</summary>
+    public const float MaxGain = 2f;
 
     private float _gain;
 
@@ -28,8 +29,8 @@ internal sealed class GainStage : DspStage
     public override string Name => "Gain";
 
     /// <summary>
-    /// Linear gain in [0, 1]. Non-finite input collapses to silence rather than
-    /// propagating a NaN through the whole chain.
+    /// Linear gain in [0, <see cref="MaxGain"/>] (0–200%). Non-finite input collapses to
+    /// silence rather than propagating a NaN through the whole chain.
     /// </summary>
     public float Gain
     {
@@ -52,7 +53,12 @@ internal sealed class GainStage : DspStage
         }
     }
 
-    private static float Sanitize(float value)
+    /// <summary>
+    /// Clamps a gain to the product's range: non-finite and negative collapse to silence, and
+    /// anything above <see cref="MaxGain"/> is clamped to it. Shared with the track and master
+    /// faders so every gain in the product is sanitised the same way.
+    /// </summary>
+    internal static float Sanitize(float value)
     {
         if (!float.IsFinite(value))
         {

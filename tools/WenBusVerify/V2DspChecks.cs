@@ -884,11 +884,11 @@ internal static class V2DspChecks
 
         yield return new TestCase(
             "V2-2-DSP-017",
-            "The built-in gain stage scales, clamps to unity and rejects non-finite values",
+            "The built-in gain stage scales, clamps to the 200% ceiling and rejects non-finite values",
             CaseKind.Model,
-            "Gain stages constructed at 0.5, 4.0, -1.0, NaN and infinity.",
+            "Gain stages constructed at 0.5, 1.5, 4.0, -1.0, NaN and infinity.",
             "Process a known block through the first and read back the resolved gain from each.",
-            "0.5 halves the block; anything above unity clamps to 1.0; negative, NaN and infinity resolve to 0.",
+            "0.5 halves the block; 1.5 is kept (200% is the product ceiling); above it clamps to 2.0; negative, NaN and infinity resolve to 0.",
             ctx =>
             {
                 var problems = new List<string>();
@@ -903,9 +903,14 @@ internal static class V2DspChecks
                     problems.Add("0.5 did not halve the block");
                 }
 
+                if (new GainStage(1.5f).Gain != 1.5f)
+                {
+                    problems.Add($"a 150% gain resolved to {new GainStage(1.5f).Gain}");
+                }
+
                 if (new GainStage(4f).Gain != GainStage.MaxGain)
                 {
-                    problems.Add($"gain above unity resolved to {new GainStage(4f).Gain}");
+                    problems.Add($"gain above 200% resolved to {new GainStage(4f).Gain}");
                 }
 
                 if (new GainStage(-1f).Gain != 0f)
@@ -924,7 +929,7 @@ internal static class V2DspChecks
                 }
 
                 return problems.Count == 0
-                    ? CaseVerdict.Pass("0.5 scales; 4 -> 1.0; -1 -> 0; NaN and infinity -> 0")
+                    ? CaseVerdict.Pass("0.5 scales; 1.5 kept; 4 -> 2.0; -1 -> 0; NaN and infinity -> 0")
                     : CaseVerdict.Fail(string.Join("; ", problems));
             });
 

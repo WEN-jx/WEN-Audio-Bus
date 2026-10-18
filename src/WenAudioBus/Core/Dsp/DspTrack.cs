@@ -39,6 +39,9 @@ internal sealed class DspTrack : IDisposable
     private DspFormat _format = DspFormat.Default;
     private bool _disposed;
 
+    /// <summary>This track's fader position, 1 = 100%. Applied after the chain.</summary>
+    private float _gain = 1f;
+
     public DspTrack(int index, string name)
     {
         Index = index;
@@ -68,6 +71,22 @@ internal sealed class DspTrack : IDisposable
 
     /// <summary>Whether the track is excluded from the sum.</summary>
     public bool IsMuted { get; set; }
+
+    /// <summary>
+    /// This track's fader, 0–200% (0..<see cref="GainStage.MaxGain"/>), default 100%.
+    /// </summary>
+    /// <remarks>
+    /// A summing-stage trim, <b>not</b> the Windows session volume: it is applied to the track's
+    /// output after its chain and before the sum, so it is where the product's own boost lives.
+    /// It carries no latency, so changing it never moves the alignment. Values are sanitised
+    /// through <see cref="GainStage.Sanitize"/>: non-finite or negative collapse to silence,
+    /// anything above 200% clamps to 200%.
+    /// </remarks>
+    public float Gain
+    {
+        get => _gain;
+        set => _gain = GainStage.Sanitize(value);
+    }
 
     /// <summary>Whether the track is one of the soloed ones.</summary>
     public bool IsSoloed { get; set; }
@@ -146,8 +165,31 @@ internal sealed class DspTrack : IDisposable
     /// </summary>
     public void SetSourceActive(bool? active) => _engine.SetSourceActive(active);
 
-    /// <summary>Processes one block in place. The block <b>is</b> the track's output.</summary>
-    public void ProcessInto(float[] buffer, int frames) => _engine.ProcessInto(buffer, frames);
+    /// <summary>
+    /// Processes one block in place. The block <b>is</b> the track's output, with the track's own
+    /// fader applied.
+    /// </summary>
+    /// <remarks>
+    /// The fader rides after the engine, so it trims the track's finished output: plugins run at
+    /// their own level and the fader cannot change how a dynamics plugin behaves. A plain multiply
+    /// adds no latency, which is why the mix's alignment is independent of it.
+    /// </remarks>
+    public void ProcessInto(float[] buffer, int frames)
+    {
+        _engine.ProcessInto(buffer, frames);
+
+        float gain = _gain;
+        if (gain == 1f || frames <= 0)
+        {
+            return;
+        }
+
+        int samples = frames * _format.Channels;
+        for (int i = 0; i < samples; i++)
+        {
+            buffer[i] *= gain;
+        }
+    }
 
     /// <summary>Clears the chain's and the compensation's internal state without freeing anything.</summary>
     public void Reset()

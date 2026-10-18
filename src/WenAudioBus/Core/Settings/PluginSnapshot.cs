@@ -1,4 +1,5 @@
 using System.Text;
+using WenAudioBus.Core.Dsp.Stages;
 
 namespace WenAudioBus.Core.Settings;
 
@@ -75,6 +76,16 @@ internal sealed class PluginChainSnapshot
 
     /// <summary>The plugins, in processing order.</summary>
     public List<PluginSlotSnapshot> Plugins { get; set; } = [];
+
+    /// <summary>
+    /// The track's fader position, where 1.0 is 100% and the product's range is 0–200%.
+    /// </summary>
+    /// <remarks>
+    /// Null when the fader is at unity, so a snapshot of an untouched rack is byte-identical to one
+    /// written before faders existed. This is control-plane data about the user's choice; the audio
+    /// it produces is not recorded, for the same reason no latency figure is.
+    /// </remarks>
+    public float? Gain { get; set; }
 
     public PluginSlotSnapshot? Find(string instanceKey)
     {
@@ -171,6 +182,7 @@ internal static class PluginSnapshotSanitizer
 
             chain.TrackKey = trackKey;
             chain.Name = Trimmed(chain.Name);
+            chain.Gain = SanitizeGain(chain.Gain);
 
             var plugins = new List<PluginSlotSnapshot>();
             var seenSlots = new HashSet<string>(StringComparer.Ordinal);
@@ -255,6 +267,26 @@ internal static class PluginSnapshotSanitizer
 
         var trimmed = value.Trim();
         return trimmed.Length > 256 ? trimmed[..256] : trimmed;
+    }
+
+    /// <summary>
+    /// Normalises a saved fader: unity and anything unusable become null (nothing to restore), and
+    /// a real figure is clamped to the product's range.
+    /// </summary>
+    /// <remarks>
+    /// Returning null for unity rather than 1.0 keeps an untouched rack's snapshot identical to one
+    /// written before faders existed — the difference between restoring a default and overwriting a
+    /// choice with a default.
+    /// </remarks>
+    public static float? SanitizeGain(float? gain)
+    {
+        if (gain is not { } value || !float.IsFinite(value))
+        {
+            return null;
+        }
+
+        float clamped = value <= 0f ? 0f : value >= GainStage.MaxGain ? GainStage.MaxGain : value;
+        return Math.Abs(clamped - 1f) < 0.0005f ? null : clamped;
     }
 
     /// <summary>Decodes a base64 payload, returning null when it is not valid base64.</summary>

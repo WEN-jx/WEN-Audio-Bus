@@ -1,3 +1,5 @@
+using WenAudioBus.Core.Dsp.Stages;
+
 namespace WenAudioBus.Core.Dsp;
 
 /// <summary>
@@ -62,6 +64,9 @@ internal sealed class MixGraph : IDisposable
     private int _blockFrames;
     private bool _blockOpen;
     private bool _masterBypassed;
+
+    /// <summary>The master fader position, 1 = 100%. Applied after the master chain.</summary>
+    private float _masterGain = 1f;
     private int _trackBufferFrames;
     private bool _trackBufferKnown;
     private bool _disposed;
@@ -121,6 +126,22 @@ internal sealed class MixGraph : IDisposable
             _masterBypassed = value;
             _masterEngine.SetBypass(value);
         }
+    }
+
+    /// <summary>
+    /// The master fader, 0–200% (0..<see cref="GainStage.MaxGain"/>), default 100%.
+    /// </summary>
+    /// <remarks>
+    /// Applied to the summed bus <b>after</b> the master chain, so it is a final output trim rather
+    /// than a drive into the plugins. It is independent of <see cref="MasterBypassed"/>: switching
+    /// the master's plugins off must not move the machine's output level. No latency, so it never
+    /// affects <see cref="AlignmentTargetFrames"/>. Sanitised like every other gain in the product:
+    /// non-finite or negative collapse to silence, above 200% clamps to 200%.
+    /// </remarks>
+    public float MasterGain
+    {
+        get => _masterGain;
+        set => _masterGain = GainStage.Sanitize(value);
     }
 
     /// <summary>The summed bus. Valid once <see cref="EndBlock"/> has run for the current block.</summary>
@@ -514,10 +535,25 @@ internal sealed class MixGraph : IDisposable
             frames = _maxFrames;
         }
 
-        if (frames > 0 && !_masterBypassed)
+        if (frames > 0)
         {
-            // After the sum, never before it. This one line is the ordering §F-D-03 requires.
-            _masterEngine.ProcessInto(_bus, frames);
+            if (!_masterBypassed)
+            {
+                // After the sum, never before it. This one line is the ordering §F-D-03 requires.
+                _masterEngine.ProcessInto(_bus, frames);
+            }
+
+            // The master fader trims the finished bus, whether or not the master chain is bypassed.
+            float gain = _masterGain;
+            if (gain != 1f)
+            {
+                int samples = frames * _format.Channels;
+                var bus = _bus;
+                for (int i = 0; i < samples; i++)
+                {
+                    bus[i] *= gain;
+                }
+            }
         }
 
         _blockOpen = false;

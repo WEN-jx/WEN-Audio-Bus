@@ -102,10 +102,14 @@ internal sealed class PluginSnapshotService
 
         foreach (var track in mix.Tracks)
         {
-            chains.Add(CaptureChain(track.Name, track.Name, track.Chain));
+            var snapshot = CaptureChain(track.Name, track.Name, track.Chain);
+            snapshot.Gain = PluginSnapshotSanitizer.SanitizeGain(track.Gain);
+            chains.Add(snapshot);
         }
 
-        chains.Add(CaptureChain(MasterTrackKey, "Master", mix.MasterChain));
+        var master = CaptureChain(MasterTrackKey, "Master", mix.MasterChain);
+        master.Gain = PluginSnapshotSanitizer.SanitizeGain(mix.MasterGain);
+        chains.Add(master);
 
         settings.Chains = chains;
         CapturedChains = chains.Count;
@@ -155,6 +159,8 @@ internal sealed class PluginSnapshotService
             }
 
             RestoredChains++;
+
+            ApplyGain(mix, saved);
 
             foreach (var slot in saved.Plugins)
             {
@@ -353,5 +359,28 @@ internal sealed class PluginSnapshotService
         }
 
         return mix.FindTrack(trackKey)?.Chain;
+    }
+
+    /// <summary>Puts a saved fader back on its track or on the master bus.</summary>
+    /// <remarks>
+    /// A chain that resolved but whose track is gone cannot happen (the chain comes from the track),
+    /// so this only has to distinguish master from track. A missing or unity figure restores 100%,
+    /// which is what "no saved fader" means.
+    /// </remarks>
+    private static void ApplyGain(MixGraph mix, PluginChainSnapshot saved)
+    {
+        float gain = PluginSnapshotSanitizer.SanitizeGain(saved.Gain) ?? 1f;
+
+        if (string.Equals(saved.TrackKey, MasterTrackKey, StringComparison.Ordinal))
+        {
+            mix.MasterGain = gain;
+            return;
+        }
+
+        var track = mix.FindTrack(saved.TrackKey);
+        if (track is not null)
+        {
+            track.Gain = gain;
+        }
     }
 }

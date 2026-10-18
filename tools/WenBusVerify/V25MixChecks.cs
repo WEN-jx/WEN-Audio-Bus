@@ -893,6 +893,104 @@ internal static class V25MixChecks
                     : CaseVerdict.Fail(string.Join("; ", problems), evidence);
             });
 
+        yield return new TestCase(
+            "V2-5-MIX-019",
+            "The track and master faders are WEN's own gain, 0-200%, and add no latency",
+            CaseKind.Model,
+            "Two tracks fed a constant 1.0, with the faders moved.",
+            "Sum at unity, boost one track to 150%, boost the master to 200%, then ask for 300% and -1.",
+            "The bus scales by exactly the fader; the request clamps to 200%; the alignment target never moves.",
+            ctx =>
+            {
+                const int frames = 64;
+
+                using var mix = new MixGraph(Stereo(SampleRate, frames));
+                var a = mix.AddTrack("a");
+                mix.AddTrack("b");
+                mix.Replan();
+
+                var ones = Constant(frames, 1f);
+
+                float Sum()
+                {
+                    mix.BeginBlock(frames);
+                    mix.ProcessTrack(0, ones, frames);
+                    mix.ProcessTrack(1, ones, frames);
+                    mix.EndBlock(frames);
+                    return mix.Bus[0];
+                }
+
+                int targetAtUnity = mix.AlignmentTargetFrames;
+                float atUnity = Sum();
+
+                a.Gain = 1.5f;
+                float trackBoosted = Sum();
+
+                mix.MasterGain = 2f;
+                float masterBoosted = Sum();
+                int targetAfter = mix.AlignmentTargetFrames;
+
+                a.Gain = 3f;
+                float clampedHigh = a.Gain;
+
+                a.Gain = -1f;
+                float clampedLow = a.Gain;
+                a.Gain = 1.5f;
+
+                mix.MasterGain = 1f;
+
+                var evidence = JsonSerializer.Serialize(new
+                {
+                    atUnity,
+                    trackBoosted,
+                    masterBoosted,
+                    clampedHigh,
+                    clampedLow,
+                    ceiling = GainStage.MaxGain,
+                    targetAtUnity,
+                    targetAfter,
+                });
+
+                ctx.WriteEvidence("V2-5-faders.json", evidence);
+
+                var problems = new List<string>();
+                if (Math.Abs(atUnity - 2f) > 1e-4f)
+                {
+                    problems.Add($"the sum at unity was {atUnity:0.####}, expected 2");
+                }
+
+                if (Math.Abs(trackBoosted - 2.5f) > 1e-4f)
+                {
+                    problems.Add($"a 150% track gave {trackBoosted:0.####}, expected 2.5");
+                }
+
+                if (Math.Abs(masterBoosted - 5f) > 1e-4f)
+                {
+                    problems.Add($"a 200% master gave {masterBoosted:0.####}, expected 5");
+                }
+
+                if (clampedHigh != GainStage.MaxGain)
+                {
+                    problems.Add($"300% resolved to {clampedHigh}, expected the {GainStage.MaxGain} ceiling");
+                }
+
+                if (clampedLow != 0f)
+                {
+                    problems.Add($"a negative fader resolved to {clampedLow}, expected silence");
+                }
+
+                if (targetAtUnity != targetAfter)
+                {
+                    problems.Add($"the fader moved the alignment target from {targetAtUnity} to {targetAfter}");
+                }
+
+                return problems.Count == 0
+                    ? CaseVerdict.Pass(
+                        $"unity={atUnity:0.##}, 150% track={trackBoosted:0.##}, "
+                        + $"200% master={masterBoosted:0.##}, ceiling={GainStage.MaxGain}", evidence)
+                    : CaseVerdict.Fail(string.Join("; ", problems), evidence);
+            });
+
         // ================= Model: memory and time =================
 
         yield return new TestCase(
