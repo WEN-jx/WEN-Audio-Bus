@@ -153,6 +153,13 @@
 | 内核驱动 / SysVAD / APO / IOCTL | **未实现（`archive\` 未改动）** |
 | Real Audio Verification | **APPLICABLE 且已实测** —— 通过独立见证程序验证 WEN 的写入真的改变了 Windows Session |
 
+> **V2 修订（2026-10-19，`8e0cbec`）** —— 本表记录的是 M1–M4 当时的边界。V2 加入了**只读**
+> `IAudioMeterInformation`（只调用 `GetPeakValue`），用于新的「输出音量平衡」提示：它 QueryInterface
+> 自 discovery 已持有的 session control 对象，不开流、不捕获、不写入、不存储读数，也不进入音频路径。
+> `S6-STA-002` 因此从「一律禁止」收紧为**更精确**的断言：该接口允许存在，但必须只声明读方法
+> （有 `Set` 即判失败）。本表其余各行（`IAudioClient` / Render / Capture / Loopback / 路由 / 驱动）
+> **维持原状不变**。
+
 ### 本阶段记录的产品级问题（未解决，留待产品决策）
 
 | 编号 | 问题 | 状态 |

@@ -152,6 +152,10 @@ M7 目标（施工单 §四）：实现 **系统主音量（Master Volume）与�
 | 是否引入 V1 范围外能力？ | **否。** 仅新增宪法 §4.1 明列的 Master Volume；未触碰 §4.1.1 排除项 |
 | 是否混用端点音量与 Session 音量？ | **否。** 两套类型、两套接口、两个 UI 位置（§5.1） |
 | 是否使用未公开接口？ | **否。** 只用 `IAudioEndpointVolume` / `IAudioEndpointVolumeCallback`（官方公开）。静态扫描确认无 `IPolicyConfig` / `IAudioPolicyConfigFactory` / `IAudioMeterInformation` / `IMMNotificationClient` / `IAudioClient` 声明 |
+
+> **V2 补记（2026-10-19，`8e0cbec`）** —— M7 当时的确如此。V2 之后静态扫描仍确认无
+> `IPolicyConfig` / `IAudioPolicyConfigFactory` / `IAudioClient` / Render / Capture；但
+> `IAudioMeterInformation` 已作为**只读**接口加入。本行因此是 M7 的历史结论，不再代表当前代码。
 | 是否新增常驻音频处理 / Loopback / DSP？ | **否** |
 | 是否新增计时器或后台轮询？ | **否**（§5.3） |
 | 是否破坏 §3 低功耗要求？ | 静态判断：**未新增任何周期性活动**，唯一新增事件源是 Windows 推送的端点变更回调（低频、被动）。**运行期功耗未实测 → NOT VERIFIED** |

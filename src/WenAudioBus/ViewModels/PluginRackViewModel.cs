@@ -3,7 +3,6 @@ using System.ComponentModel;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Windows.Threading;
-using WenAudioBus.Core.Audio;
 using WenAudioBus.Core.Dsp;
 using WenAudioBus.Core.Dsp.Stages;
 using WenAudioBus.Core.Plugins;
@@ -239,44 +238,36 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     private bool _gainCapturePosted;
     private float _outputAmount;
 
-    /// <summary>How per-application peaks are read. Null means metering is not wired up.</summary>
-    private readonly Func<IReadOnlyList<SessionPeak>>? _readPeaks;
-
-    /// <summary>
-    /// The metering timer, which runs only while the panel is open.
-    /// </summary>
+    /// <summary>How the balance verdict is obtained. Null means metering is not wired up.</summary>
     /// <remarks>
-    /// Gated on visibility on purpose: the hint is only useful to someone looking at the rack, so a
-    /// hidden panel costs nothing. That is also why the product can afford to poll at all — this is
-    /// not a timer that follows the audio path, and nothing in the mix depends on it.
+    /// A delegate rather than a service, because the rack must not know what is behind it: session
+    /// discovery belongs to the mixer, and the rack is handed only the conclusion. See
+    /// <see cref="LevelHintReading"/>.
     /// </remarks>
-    private DispatcherTimer? _hintTimer;
+    private readonly Func<LevelHintReading>? _readLevelHint;
 
     /// <summary>The last metering verdict, or null before the first reading.</summary>
-    private LevelBalanceAdvice? _advice;
-
-    /// <summary>How often peaks are compared. Slow enough to be free, fast enough to feel live.</summary>
-    private static readonly TimeSpan HintInterval = TimeSpan.FromMilliseconds(300);
+    private LevelHintReading? _hint;
 
     /// <param name="settings">The store the chains are saved in.</param>
     /// <param name="mix">The graph to edit, or null to make a default one.</param>
     /// <param name="createStage">
     /// How a plugin becomes a stage. Null uses the isolated host, which is the product path.
     /// </param>
-    /// <param name="readPeaks">
-    /// Reads the current per-application peak levels. Null means metering is not wired up, in which
-    /// case no balance hint is ever offered.
+    /// <param name="readLevelHint">
+    /// Reads the current output balance verdict. Null means metering is not wired up, in which case
+    /// no balance hint is ever offered.
     /// </param>
     public PluginRackViewModel(
         SettingsStore settings,
         MixGraph? mix = null,
         Func<string, int, DspStage?>? createStage = null,
-        Func<IReadOnlyList<SessionPeak>>? readPeaks = null)
+        Func<LevelHintReading>? readLevelHint = null)
     {
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _mix = mix ?? new MixGraph(DspFormat.Default);
         _createStage = createStage ?? LoadIsolated;
-        _readPeaks = readPeaks;
+        _readLevelHint = readLevelHint;
 
         _master = new RackTrackViewModel(
             MasterKey,
@@ -373,17 +364,10 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
             if (value)
             {
                 // Opening the panel is the moment to re-read the plugins: the engine's state may
-                // have moved on while the panel was closed and nothing polls it.
+                // have moved on while the panel was closed and nothing polls it. The balance hint is
+                // read at the same moment, so opening the rack always shows a current verdict.
                 RefreshChains();
-
-                // Metering starts with the panel and stops with it, so a closed rack is not polling
-                // the applications at all.
-                StartHintTimer();
                 UpdateLevelHint();
-            }
-            else
-            {
-                StopHintTimer();
             }
         }
     }
@@ -661,10 +645,10 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     /// rest of the time the panel says nothing at all. See <see cref="LevelBalanceAdvisor"/> for the
     /// thresholds and why they are set where they are.
     /// </remarks>
-    public bool HasLevelHint => _advice?.Suggest == true;
+    public bool HasLevelHint => _hint?.Suggest == true;
 
     /// <summary>The hint's sentence, or empty when there is nothing worth saying.</summary>
-    public string LevelHintText => _advice?.Reason ?? string.Empty;
+    public string LevelHintText => _hint?.Reason ?? string.Empty;
 
     /// <summary>
     /// Turns on the built-in compressor at a moderate strength, which is what the hint is offering.
@@ -683,57 +667,46 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     }
 
     /// <summary>Compares the applications' peaks and updates the hint if the verdict changed.</summary>
+    /// <remarks>
+    /// <b>There is no timer here.</b> The hint is refreshed on the mixer's existing session refresh,
+    /// which already fires on every session event and on the low-frequency reconcile — the same tick
+    /// that keeps the rack's engine state current. That is enough for a suggestion: the moment an
+    /// application starts playing it raises a session event, and the verdict for it follows. Polling
+    /// peaks twenty times a second would buy a smoother number and cost the product a fourth timer
+    /// for no decision the user actually makes.
+    /// </remarks>
     private void UpdateLevelHint()
     {
-        if (_readPeaks is null || _disposed)
+        if (_readLevelHint is null || _disposed)
         {
             return;
         }
 
-        LevelBalanceAdvice advice;
+        LevelHintReading reading;
         try
         {
-            advice = LevelBalanceAdvisor.Assess(_readPeaks());
+            reading = _readLevelHint();
         }
         catch (Exception ex)
         {
-            // Metering is a hint; it must never be able to take the panel with it. A failure stops
-            // the timer rather than retrying every tick, and says so once.
-            StopHintTimer();
+            // Metering is a hint; it must never be able to take the panel with it. The verdict is
+            // cleared so the panel offers nothing rather than something stale, and the failure is
+            // said rather than swallowed.
+            _hint = null;
+            Raise(nameof(HasLevelHint));
+            Raise(nameof(LevelHintText));
             StatusText = $"读取各软件音量失败：{ex.GetType().Name}";
             return;
         }
 
-        if (_advice == advice)
+        if (_hint == reading)
         {
             return;
         }
 
-        _advice = advice;
+        _hint = reading;
         Raise(nameof(HasLevelHint));
         Raise(nameof(LevelHintText));
-    }
-
-    private void StartHintTimer()
-    {
-        if (_readPeaks is null || _hintTimer is not null)
-        {
-            return;
-        }
-
-        _hintTimer = new DispatcherTimer(DispatcherPriority.Background, _dispatcher)
-        {
-            Interval = HintInterval,
-        };
-
-        _hintTimer.Tick += (_, _) => UpdateLevelHint();
-        _hintTimer.Start();
-    }
-
-    private void StopHintTimer()
-    {
-        _hintTimer?.Stop();
-        _hintTimer = null;
     }
 
     /// <summary>
@@ -906,6 +879,10 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
 
         Raise(nameof(ReductionDb));
         Raise(nameof(ReductionText));
+
+        // The balance hint is read on the same tick: session events already drive this refresh, so
+        // the moment an application starts or stops is exactly when the verdict is worth re-reading.
+        UpdateLevelHint();
     }
 
     /// <summary>
@@ -1260,9 +1237,6 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
         }
 
         _disposed = true;
-
-        // Metering is only a hint, and a disposed rack must not keep a timer alive.
-        StopHintTimer();
 
         // Presets are recorded by the application before the settings are flushed; this method
         // only ends the children. Doing it the other way round would either write to a store that

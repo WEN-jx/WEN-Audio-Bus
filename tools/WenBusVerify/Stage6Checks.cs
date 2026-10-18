@@ -40,12 +40,20 @@ internal static class Stage6Checks
 
     /// <summary>Every COM interface the product is allowed to declare.</summary>
     /// <remarks>
-    /// The last entry is the only non-Core-Audio interface: Stage 7 added a
-    /// read-only <c>IPropertyStore</c> lookup so the panel can name the default
-    /// output device (docs/V1/v1-scope.md M-02). It is a propsys control-plane
-    /// interface — it opens no stream and cannot process audio — and the
-    /// forbidden-token scan below still proves no render, capture, meter or
-    /// policy surface exists.
+    /// <para>
+    /// Two entries are not part of the original control-plane set. Stage 7 added a read-only
+    /// <c>IPropertyStore</c> lookup so the panel can name the default output device
+    /// (docs/V1/v1-scope.md M-02); it is a propsys control-plane interface that opens no stream and
+    /// cannot process audio. V2 added <c>IAudioMeterInformation</c> so the output balance hint can
+    /// compare what the applications are actually doing; it reads a level, opens no stream, has no
+    /// writer, and its reading is never stored.
+    /// </para>
+    /// <para>
+    /// The meter is the one entry that is neither a setting nor a name, so it is not left to this
+    /// list alone: <see cref="NoAudioDataPlane"/> also proves the interface is declared in its
+    /// read-only form. Adding a third interface is still a product decision, and this list is where
+    /// it has to be justified.
+    /// </para>
     /// </remarks>
     private static readonly string[] AllowedComInterfaces =
     [
@@ -62,16 +70,23 @@ internal static class Stage6Checks
         "IAudioEndpointVolumeCallback",
         "IMMNotificationClient",
         "IPropertyStore",
+        "IAudioMeterInformation",
     ];
 
     /// <summary>Audio interfaces and entry points that would mean a Data Plane had crept in.</summary>
+    /// <remarks>
+    /// <c>IAudioMeterInformation</c> was on this list through M9 and was removed for V2 by product
+    /// decision, in favour of the read-only guard in <see cref="NoAudioDataPlane"/>. Everything else
+    /// here is unchanged: an interface that can render, capture, change a channel volume or change
+    /// device policy is still forbidden outright, because those are the ones that would mean WEN had
+    /// started moving audio rather than describing it.
+    /// </remarks>
     private static readonly string[] ForbiddenAudioTokens =
     [
         "IAudioClient",
         "IAudioRenderClient",
         "IAudioCaptureClient",
         "IChannelAudioVolume",
-        "IAudioMeterInformation",
         "IAudioPolicyConfigFactory",
         "IPolicyConfig",
         "ActivateAudioInterfaceAsync",
@@ -95,11 +110,11 @@ internal static class Stage6Checks
 
         yield return new TestCase(
             "S6-STA-002",
-            "No audio-processing surface exists anywhere in the product",
+            "No audio render, capture or policy surface exists anywhere in the product",
             CaseKind.Static,
             "src/WenAudioBus present.",
-            "Enumerate the declared COM interfaces and look for render/capture/meter/policy entry points outside comments.",
-            "The declared interface set is exactly the control-plane set, and no forbidden audio token appears in code.",
+            "Enumerate the declared COM interfaces, check the meter is declared read-only, and look for render/capture/policy entry points outside comments.",
+            "The declared interface set is the control-plane set plus the read-only meter; the meter declares GetPeakValue and no writer; no render, capture or policy token appears in code.",
             ctx => NoAudioDataPlane(ctx));
 
         yield return new TestCase(
@@ -420,6 +435,28 @@ internal static class Stage6Checks
             return CaseVerdict.Fail($"expected control-plane interface(s) no longer declared: {string.Join(", ", missing)}");
         }
 
+        // The meter is allowed, but only as an observation. A blanket ban is what this check used to
+        // state; now that the balance hint needs a level, the precise statement is the stronger one:
+        // the interface may be declared, and it must declare the read and nothing that writes.
+        var meterIndex = interop.IndexOf("interface IAudioMeterInformation", StringComparison.Ordinal);
+        if (meterIndex < 0)
+        {
+            return CaseVerdict.Fail("IAudioMeterInformation is no longer declared, but the balance hint depends on it");
+        }
+
+        var meterEnd = interop.IndexOf("\n}", meterIndex, StringComparison.Ordinal);
+        var meterBody = meterEnd > meterIndex ? interop[meterIndex..meterEnd] : interop[meterIndex..];
+
+        if (!meterBody.Contains("GetPeakValue", StringComparison.Ordinal))
+        {
+            return CaseVerdict.Fail("IAudioMeterInformation no longer declares GetPeakValue");
+        }
+
+        if (meterBody.Contains("Set", StringComparison.Ordinal))
+        {
+            return CaseVerdict.Fail("IAudioMeterInformation declares a writer; the meter must stay read-only");
+        }
+
         var leaks = new List<string>();
         foreach (var file in ctx.SourceFiles())
         {
@@ -434,7 +471,7 @@ internal static class Stage6Checks
         }
 
         return leaks.Count == 0
-            ? CaseVerdict.Pass($"declared interfaces are exactly the {declared.Count} control-plane ones; no render, capture, meter or policy token in code")
+            ? CaseVerdict.Pass($"declared interfaces are the {declared.Count} control-plane ones plus the read-only meter, which declares GetPeakValue and no writer; no render, capture or policy token in code")
             : CaseVerdict.Fail($"audio data-plane token in code: {string.Join(" | ", leaks.Take(5))}");
     }
 

@@ -170,6 +170,11 @@ WEN Audio Bus（当前 = 纯 Control Plane）
 > // ActivateAudioInterfaceAsync / process loopback.
 > ```
 
+> **V2 补记（2026-10-19，`8e0cbec`）** —— 这段注释块已在 V2 修改：`IAudioMeterInformation`
+> 从「故意不存在」移出，仅以**只读**形态加入（只调用 `GetPeakValue`），供「输出音量平衡」提示
+> 比较各软件的实际响度。它不开流、不捕获、不写入、不存储，**不改变上面这句话的结论**：
+> 捕获、DSP、渲染三段仍然没有在同一个进程里串起来，产品里仍然没有音频数据通路。
+
 ### 2.3 十项逐条审计
 
 #### （1）Git 仓库 / 分支 / HEAD / 工作区

@@ -189,6 +189,11 @@ ActivateAudioInterfaceAsync / process loopback.
 
 → 这直接决定：**无音频流、无 Meter、无输出设备路由、无进程回环**。
 
+> **V2 补记（2026-10-19，`8e0cbec`）** —— 该注释块在 V2 已修改：`IAudioMeterInformation` 从
+> 「故意不存在」移出，仅以**只读**形态加入（只调用 `GetPeakValue`，不开流、不写入、不存储），
+> 供「输出音量平衡」提示使用。`IAudioClient` / Render / Capture / `IChannelAudioVolume` /
+> Loopback / 路由 / 策略 仍为「故意不存在」。
+
 ### 5.3 线程与计时器（低功耗关键）
 
 全 `src` 检索 `new Thread` / `Task.Run` / `DispatcherTimer` / `System.Timers` / `ThreadPool` / `avrt`：

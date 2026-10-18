@@ -190,6 +190,12 @@ dotnet build tools/WenBusVerify/WenBusVerify.csproj -c Release -o E:\Temp\v1buil
 | S6-STA-006 | App Identity 与 Asset Identity 严格分离 | 产品源码中 `AssetId` / `ContentId` / `sha256:` **0 命中**；申报身份为 `wen.audio-bus` + 空能力集 |
 | S6-STA-007 | 产品不对 Platform 建立构建依赖 | 无 `WEN.Audio` 引用、无 `PackageReference`、无 `ProjectReference` |
 | S6-STA-008 | 边界是具体类，非接口 / 占位 | `Integration/` **3 个具体文件**，零 `interface I`、零 `NotImplementedException`、零 `TODO`、零 `abstract` |
+
+> **V2 补记（2026-10-19，`8e0cbec`）** —— 上表是 S6 当时的实测结果。V2 之后：
+> `S6-STA-001` 仍为 **3 处** `DispatcherTimer`（未新增）；`S6-STA-002` 的允许集变为
+> 「控制平面接口 + **只读** `IAudioMeterInformation`」，并且该检查新增了一条更精确的断言：
+> 该接口必须声明 `GetPeakValue` 且**不得出现任何 `Set`**。`IAudioClient` / Render / Capture /
+> `IChannelAudioVolume` / Loopback / `IPolicyConfig` 等仍为 **代码中 0 命中**。
 | S6-STA-009 | 启动接线不可阻塞 / 不可抛出 / 不可被 await | 单次丢弃式 `ConnectAsync()`，`await _platform` **0 命中**，`OnExit` 有 `Dispose` |
 | S6-STA-010 | 所有出站方法经过冻结白名单 | 唯一漏斗含 `Allowed.Contains(method, StringComparer.Ordinal)` 前置拒绝 |
 | S6-STA-011 | 验证器仍零依赖 | 无 `PackageReference` |

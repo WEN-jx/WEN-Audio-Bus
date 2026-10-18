@@ -108,6 +108,12 @@
 | 依赖 | 需要 `IAudioMeterInformation` 或 Data Plane 能力，属与 Control Plane 不同的路线。 |
 | 禁止 | 不得为了补齐 P-3a 已记录的边界而在 V1 引入 Meter / Loopback / 高频轮询。 |
 
+> **V2 进展（2026-10-19，`8e0cbec`）** —— P-7 的**只读**部分已在 V2 落地，但**用途与 V1 设想的
+> 「谁在出声」不同**：`IAudioMeterInformation.GetPeakValue` 只被「输出音量平衡」提示用于比较
+> 各软件的实际响度，**不**用于改进 P-3a 的「是否存在音频」判定，也**不**做高频轮询
+> （它挂在 discovery 已有的刷新节拍上，产品未新增计时器）。P-7 中依赖 Data Plane 的部分
+> **仍未实现**。
+
 ## P-8 · WEN Audio Platform 接入边界
 
 | 项 | 内容 |

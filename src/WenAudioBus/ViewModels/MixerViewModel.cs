@@ -109,7 +109,7 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         // V2: the plugin rack edits the mix graph, one chain per channel plus the master bus. It
         // is built here rather than in Start because the windows are bound to it from the first
         // frame; nothing is loaded and no child process is started until a plugin is added.
-        Plugins = new PluginRackViewModel(settings, readPeaks: _discovery.ReadSessionPeaks);
+        Plugins = new PluginRackViewModel(settings, readLevelHint: ReadLevelHint);
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -477,6 +477,27 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         // tick, which is why the rack needs no timer of its own.
         Plugins.SyncTracks(mixer.Select(row => (row.Key, row.DisplayName)));
         Plugins.RefreshEngineStates();
+    }
+
+    /// <summary>
+    /// Reads the output balance verdict and hands the rack the conclusion.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The measurement lives here because session discovery does. The rack is told what was concluded
+    /// and never what was measured — it has no peak, no session and no handle — which is what keeps
+    /// its view model free of Core Audio (V2-7-STA-004) while still letting it offer the hint.
+    /// </para>
+    /// <para>
+    /// Read-only and cheap: one <c>GetPeakValue</c> per active session, on the dispatcher thread,
+    /// with no stream opened and nothing stored. It is called on the rack's existing refresh, so the
+    /// product gains no timer for it.
+    /// </para>
+    /// </remarks>
+    private LevelHintReading ReadLevelHint()
+    {
+        var advice = LevelBalanceAdvisor.Assess(_discovery.ReadSessionPeaks());
+        return new LevelHintReading(advice.Suggest, advice.Reason);
     }
 
     /// <summary>

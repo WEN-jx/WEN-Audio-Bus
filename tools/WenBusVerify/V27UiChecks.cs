@@ -77,7 +77,10 @@ internal static class V27UiChecks
 
                 var problems = new List<string>();
 
-                if (!mixerModel.Contains("Plugins = new PluginRackViewModel(settings)", StringComparison.Ordinal))
+                // The constructor call, not a pinned argument list: the mixer is where the rack is
+                // built and where everything it needs is supplied, and that stays true as what it
+                // needs grows.
+                if (!mixerModel.Contains("Plugins = new PluginRackViewModel(", StringComparison.Ordinal))
                 {
                     problems.Add("MixerViewModel does not construct the rack");
                 }
