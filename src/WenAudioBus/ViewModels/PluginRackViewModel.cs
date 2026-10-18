@@ -462,6 +462,7 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
             Raise(nameof(IsOutputPlugin));
             Raise(nameof(OutputModeText));
             Raise(nameof(OutputAmount));
+            Raise(nameof(ShowOutputPluginWarning));
             CaptureSoon();
         }
     }
@@ -557,8 +558,7 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
         {
             foreach (var row in Available)
             {
-                if (row.PluginClass.Category.Contains("Dynamics", StringComparison.OrdinalIgnoreCase)
-                    || row.DisplayName.Contains("compress", StringComparison.OrdinalIgnoreCase))
+                if (IsCompressor(row))
                 {
                     return row;
                 }
@@ -568,8 +568,39 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
         }
     }
 
+    /// <summary>
+    /// Whether a scanned class is a dynamics processor, which is what "a compressor" means here.
+    /// </summary>
+    /// <remarks>
+    /// Matched on the VST3 category and, failing that, on the display name, because a plugin that is a
+    /// compressor is not obliged to say so in a standard way. A false negative only means the user
+    /// picks it out of the list by hand; it never means anything runs twice, because the mode is what
+    /// prevents that and the warning below catches the rest.
+    /// </remarks>
+    private static bool IsCompressor(PluginCatalogRowViewModel row) =>
+        row.PluginClass.Category.Contains("Dynamics", StringComparison.OrdinalIgnoreCase)
+        || row.DisplayName.Contains("compress", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Whether the scan found a compressor to offer.</summary>
     public bool HasSuggestedCompressor => SuggestedCompressor is not null;
+
+    /// <summary>
+    /// True when the built-in compressor is on while the master chain also holds plugins.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The mode value makes "two compressors at once" unrepresentable through the mode buttons, and
+    /// adding a dynamics processor to the master bus switches the mode by itself. What this catches is
+    /// the leftover arrangement: a plugin already sitting on the bus — restored from a snapshot, or
+    /// added while the built-in compressor was off — with the built-in compressor chosen afterwards.
+    /// </para>
+    /// <para>
+    /// WEN does not silently rewrite the user's chain to resolve it. It says what it sees and leaves
+    /// the choice where it belongs.
+    /// </para>
+    /// </remarks>
+    public bool ShowOutputPluginWarning =>
+        _mix.OutputMode == OutputCompressorMode.Native && _master.Chain.HasPlugins;
 
     /// <summary>
     /// Puts a compressor the scan found onto the master chain and hands the output over to it.
@@ -815,6 +846,21 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
             // until the graph is replanned. Doing it here is what stops the mix drifting.
             _mix.Replan();
             Raise(nameof(AlignmentText));
+
+            // Putting a dynamics processor on the master bus is a request to compress the output, so
+            // the built-in compressor steps aside. This is the one path where "two compressors in
+            // series" could otherwise be set up by hand, and it is why the check lives here rather
+            // than only on the mode buttons.
+            if (ReferenceEquals(_selectedChain, _master)
+                && _selectedPlugin is { } plugin
+                && IsCompressor(plugin)
+                && OutputMode != OutputCompressorMode.Plugin)
+            {
+                OutputMode = OutputCompressorMode.Plugin;
+                StatusText = "主链上有了压缩器插件：内置压缩器已让位（两者不会同时工作）。";
+            }
+
+            Raise(nameof(ShowOutputPluginWarning));
         }
 
         return added;
@@ -838,6 +884,11 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
             _host?.Release(remote);
         }
 
+        if (removed)
+        {
+            Raise(nameof(ShowOutputPluginWarning));
+        }
+
         return removed;
     }
 
@@ -859,6 +910,7 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
         Raise(nameof(IsOutputPlugin));
         Raise(nameof(OutputModeText));
         Raise(nameof(OutputAmount));
+        Raise(nameof(ShowOutputPluginWarning));
         RaiseCompressorParameters();
     }
 

@@ -392,6 +392,26 @@
                                                Margin="8,0,0,0" />
                                 </Grid>
 
+                                <!--
+                                    Shown only when the built-in compressor is on while the master chain
+                                    also holds plugins. WEN says what it sees rather than reaching in and
+                                    rewriting the user's chain.
+                                -->
+                                <TextBlock Margin="0,4,0,0" FontSize="9.5" Foreground="#FFE0B47A"
+                                           TextWrapping="Wrap"
+                                           Text="主链上还有插件。若其中有压缩器，它会和内置压缩器同时工作——请二选一。">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding ShowOutputPluginWarning}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+
                                 <Grid Margin="0,4,0,0">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="34" />
