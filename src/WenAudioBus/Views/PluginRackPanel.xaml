@@ -310,6 +310,34 @@
                                         ToolTip="把输出交给插件链上的压缩器；内置会同时让位" />
                             </WrapPanel>
 
+                            <!--
+                                The balance hint. Collapsed unless the measured gap between the
+                                applications is genuinely large, so a mix that is already even says
+                                nothing at all.
+                            -->
+                            <Border Margin="0,6,0,0" Padding="6,4" CornerRadius="4"
+                                    Background="#FF2C2620" BorderBrush="#FF4A3F2A" BorderThickness="1">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasLevelHint}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{Binding LevelHintText}" FontSize="9.5"
+                                               Foreground="#FFD8C8A8" VerticalAlignment="Center"
+                                               TextWrapping="Wrap" MaxWidth="230" />
+                                    <Button Content="一键平衡" Style="{StaticResource RackMiniButton}"
+                                            Margin="8,0,0,0" Click="OnApplyLevelHint"
+                                            ToolTip="打开内置压缩器，把过响的软件压下来" />
+                                </StackPanel>
+                            </Border>
+
                             <!-- The plugin path: offer the first compressor the scan found. -->
                             <StackPanel Margin="0,6,0,0">
                                 <StackPanel.Style>

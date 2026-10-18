@@ -109,7 +109,7 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         // V2: the plugin rack edits the mix graph, one chain per channel plus the master bus. It
         // is built here rather than in Start because the windows are bound to it from the first
         // frame; nothing is loaded and no child process is started until a plugin is added.
-        Plugins = new PluginRackViewModel(settings);
+        Plugins = new PluginRackViewModel(settings, readPeaks: _discovery.ReadSessionPeaks);
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

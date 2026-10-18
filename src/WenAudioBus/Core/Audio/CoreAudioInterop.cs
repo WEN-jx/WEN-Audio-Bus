@@ -42,6 +42,7 @@ namespace WenAudioBus.Core.Audio;
 //     OnSessionDisconnected / OnSimpleVolumeChanged      (implemented)
 //   ISimpleAudioVolume.GetMasterVolume / SetMasterVolume /
 //     GetMute / SetMute                                  (M3)
+//   IAudioMeterInformation.GetPeakValue                   (V2, read-only)
 //   IAudioEndpointVolume.GetMasterVolumeLevelScalar /
 //     SetMasterVolumeLevelScalar / GetMute / SetMute /
 //     RegisterControlChangeNotify /
@@ -51,9 +52,16 @@ namespace WenAudioBus.Core.Audio;
 //     OnDeviceStateChanged / OnDeviceRemoved             (M9, implemented)
 //
 // Deliberately absent: IAudioClient, IAudioRenderClient, IAudioCaptureClient,
-// IChannelAudioVolume, IAudioMeterInformation,
-// IPolicyConfig, IAudioPolicyConfigFactory,
+// IChannelAudioVolume, IPolicyConfig, IAudioPolicyConfigFactory,
 // ActivateAudioInterfaceAsync / process loopback.
+//
+// V2 adds IAudioMeterInformation (read-only peak metering). It was on the
+// absent list through M9, and its arrival is a widening of what the product
+// reads, so it is stated here rather than folded in quietly. It exists for
+// exactly one purpose: the output balance hint needs to know whether the
+// applications on the machine are wildly different in loudness, which cannot
+// be answered from settings alone. It reads a level and changes nothing —
+// no stream is opened, no buffer is touched, and no level is ever stored.
 //
 // IPropertyStore is the one non-Core-Audio interface declared here. It is a
 // propsys control-plane interface, used for a single read-only lookup: the
@@ -349,6 +357,43 @@ internal interface ISimpleAudioVolume
     void GetMasterVolume(out float level);
     void SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid eventContext);
     void GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
+}
+
+// ---------------------------------------------------------------------------
+// V2 — read-only per-session peak metering
+// ---------------------------------------------------------------------------
+
+/// <summary>
+/// A peak meter on one audio session.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Obtained by QueryInterface on the same session control object discovery already holds, exactly
+/// like <see cref="ISimpleAudioVolume"/>. It reports the loudest sample seen in the preceding
+/// metering period, normalised to [0, 1] — an observation, not a control: there is no method here
+/// that changes anything.
+/// </para>
+/// <para>
+/// This is the one place the product reads a level rather than a setting, and it is why the interop
+/// header's absent list changed for V2. Nothing in the audio path uses it and no reading is stored.
+/// </para>
+/// </remarks>
+[ComImport]
+[Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064")]
+[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IAudioMeterInformation
+{
+    /// <summary>
+    /// The loudest sample value across the stream's channels, in [0, 1]. A device without a hardware
+    /// meter has it implemented in software by the audio engine.
+    /// </summary>
+    float GetPeakValue();
+
+    uint GetMeteringChannelCount();
+
+    [PreserveSig] int GetChannelsPeakValues(uint u32ChannelCount, IntPtr afPeakValues);
+
+    void QueryHardwareSupport(out uint pdwHardwareSupportMask);
 }
 
 // ---------------------------------------------------------------------------

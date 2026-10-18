@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using WenAudioBus.Core.Audio;
 using WenAudioBus.Core.Dsp;
 using WenAudioBus.Core.Dsp.Stages;
 using WenAudioBus.Core.Settings;
@@ -1097,6 +1098,108 @@ internal static class V25MixChecks
                     : CaseVerdict.Fail(string.Join("; ", problems), evidence);
             });
 
+        yield return new TestCase(
+            "V2-5-MIX-021",
+            "The balance hint is offered only when the applications really are uneven",
+            CaseKind.Model,
+            "Five situations: one application alone, two at the same level, a large gap, a quiet outlier, and two quiet applications.",
+            "Feed each set of measured peaks to the advisor and read its verdict.",
+            "Only the genuinely large gap suggests compressing; a quiet outlier is ignored; the meter clamps its input.",
+            ctx =>
+            {
+                var alone = LevelBalanceAdvisor.Assess(new[] { new SessionPeak("A", 0.5f) });
+
+                var even = LevelBalanceAdvisor.Assess(new[]
+                {
+                    new SessionPeak("A", 0.50f),
+                    new SessionPeak("B", 0.45f),
+                });
+
+                var uneven = LevelBalanceAdvisor.Assess(new[]
+                {
+                    new SessionPeak("网易云音乐", 0.80f),
+                    new SessionPeak("聊天软件", 0.08f),
+                });
+
+                var outlier = LevelBalanceAdvisor.Assess(new[]
+                {
+                    new SessionPeak("A", 0.80f),
+                    new SessionPeak("B", 0.45f),
+                    new SessionPeak("C", 0.50f),
+                    new SessionPeak("D", 0.01f),
+                });
+
+                var bothQuiet = LevelBalanceAdvisor.Assess(new[]
+                {
+                    new SessionPeak("A", 0.10f),
+                    new SessionPeak("B", 0.03f),
+                });
+
+                float clampedHigh = SessionMeter.Sanitize(1.5f);
+                float clampedLow = SessionMeter.Sanitize(-1f);
+                float clampedNaN = SessionMeter.Sanitize(float.NaN);
+
+                var evidence = JsonSerializer.Serialize(new
+                {
+                    alone = alone.Suggest,
+                    even = even.Suggest,
+                    uneven = uneven.Suggest,
+                    unevenSpreadDb = uneven.SpreadDb,
+                    outlier = outlier.Suggest,
+                    outlierSpreadDb = outlier.SpreadDb,
+                    bothQuiet = bothQuiet.Suggest,
+                    clampedHigh,
+                    clampedLow,
+                    clampedNaN,
+                });
+
+                ctx.WriteEvidence("V2-5-balance-hint.json", evidence);
+
+                var problems = new List<string>();
+                if (alone.Suggest)
+                {
+                    problems.Add("one application was enough to suggest balancing");
+                }
+
+                if (even.Suggest)
+                {
+                    problems.Add($"two applications 0.9 dB apart were called uneven");
+                }
+
+                if (!uneven.Suggest)
+                {
+                    problems.Add($"a 20 dB gap was not offered (spread {uneven.SpreadDb:0.0} dB)");
+                }
+
+                if (uneven.LoudestName != "网易云音乐")
+                {
+                    problems.Add($"the loudest application was named '{uneven.LoudestName}'");
+                }
+
+                // The quiet outlier is not playing; counting it would make this look uneven too.
+                if (outlier.Suggest)
+                {
+                    problems.Add($"a quiet outlier made an even mix look uneven (spread {outlier.SpreadDb:0.0} dB)");
+                }
+
+                // A gap between two quiet applications is not worth compressing.
+                if (bothQuiet.Suggest)
+                {
+                    problems.Add("a gap between two quiet applications was offered");
+                }
+
+                if (clampedHigh != 1f || clampedLow != 0f || clampedNaN != 0f)
+                {
+                    problems.Add($"the meter sanitiser returned {clampedHigh} / {clampedLow} / {clampedNaN}");
+                }
+
+                return problems.Count == 0
+                    ? CaseVerdict.Pass(
+                        $"gap {uneven.SpreadDb:0.0} dB offered (loudest '{uneven.LoudestName}'); "
+                        + $"even, outlier and quiet gaps stay silent", evidence)
+                    : CaseVerdict.Fail(string.Join("; ", problems), evidence);
+            });
+
         // ================= Model: memory and time =================
 
         yield return new TestCase(
@@ -1679,6 +1782,68 @@ internal static class V25MixChecks
                         $"21.3333 ms = {at48} frames at 48 kHz and {at44} at 44.1 kHz; "
                         + "the plan followed the rate")
                     : CaseVerdict.Fail(string.Join("; ", problems), evidence);
+            });
+
+        yield return new TestCase(
+            "V2-5-RUN-001",
+            "Per-application peak metering reads the live sessions without changing anything",
+            CaseKind.Runtime,
+            "Discovery is started on the real Core Audio stack and at least one session is active.",
+            "Start discovery, ask for the current per-application peaks, and compare the answer with the sessions it knows about.",
+            "The read completes, every peak is inside [0, 1], and no more applications are reported than are active. Whether this machine's endpoint offers meters at all is recorded as evidence, not assumed.",
+            ctx =>
+            {
+                using var discovery = new AudioSessionDiscovery(ctx.Dispatcher);
+                discovery.Start();
+
+                if (discovery.LastError is not null)
+                {
+                    return CaseVerdict.Blocked($"discovery did not start: {discovery.LastError}");
+                }
+
+                var sessions = discovery.Snapshot();
+                var active = sessions.Count(s => s.State == AudioSessionStateKind.Active);
+                if (active == 0)
+                {
+                    return CaseVerdict.Blocked("no active audio session on this machine to meter");
+                }
+
+                IReadOnlyList<SessionPeak> peaks;
+                try
+                {
+                    peaks = discovery.ReadSessionPeaks();
+                }
+                catch (Exception ex)
+                {
+                    return CaseVerdict.Fail($"reading peaks threw {ex.GetType().Name}: {ex.Message}");
+                }
+
+                var outside = peaks.Where(p => !float.IsFinite(p.Peak) || p.Peak < 0f || p.Peak > 1f).ToList();
+                if (outside.Count > 0)
+                {
+                    return CaseVerdict.Fail($"{outside.Count} peak(s) outside [0, 1], first {outside[0].Peak}");
+                }
+
+                if (peaks.Count > active)
+                {
+                    return CaseVerdict.Fail($"{peaks.Count} peaks reported for {active} active session(s)");
+                }
+
+                var evidence = JsonSerializer.Serialize(new
+                {
+                    activeSessions = active,
+                    meteredSessions = peaks.Count,
+                    peaks = peaks.Select(p => new { p.Name, Peak = Math.Round(p.Peak, 4) }).ToArray(),
+                });
+
+                ctx.WriteEvidence("V2-5-session-peaks.json", evidence);
+
+                // An active session that is silent reads 0, and a session whose endpoint offers no
+                // meter is simply absent — so a short answer is a fact about this machine rather than
+                // a failure of the read. What is asserted is that the read itself is safe and sane.
+                return CaseVerdict.Pass(
+                    $"{peaks.Count} of {active} active session(s) offered a meter; "
+                    + "every peak was in range", evidence);
             });
     }
 

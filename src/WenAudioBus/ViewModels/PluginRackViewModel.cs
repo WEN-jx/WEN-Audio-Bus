@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Windows.Threading;
+using WenAudioBus.Core.Audio;
 using WenAudioBus.Core.Dsp;
 using WenAudioBus.Core.Dsp.Stages;
 using WenAudioBus.Core.Plugins;
@@ -238,19 +239,44 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     private bool _gainCapturePosted;
     private float _outputAmount;
 
+    /// <summary>How per-application peaks are read. Null means metering is not wired up.</summary>
+    private readonly Func<IReadOnlyList<SessionPeak>>? _readPeaks;
+
+    /// <summary>
+    /// The metering timer, which runs only while the panel is open.
+    /// </summary>
+    /// <remarks>
+    /// Gated on visibility on purpose: the hint is only useful to someone looking at the rack, so a
+    /// hidden panel costs nothing. That is also why the product can afford to poll at all — this is
+    /// not a timer that follows the audio path, and nothing in the mix depends on it.
+    /// </remarks>
+    private DispatcherTimer? _hintTimer;
+
+    /// <summary>The last metering verdict, or null before the first reading.</summary>
+    private LevelBalanceAdvice? _advice;
+
+    /// <summary>How often peaks are compared. Slow enough to be free, fast enough to feel live.</summary>
+    private static readonly TimeSpan HintInterval = TimeSpan.FromMilliseconds(300);
+
     /// <param name="settings">The store the chains are saved in.</param>
     /// <param name="mix">The graph to edit, or null to make a default one.</param>
     /// <param name="createStage">
     /// How a plugin becomes a stage. Null uses the isolated host, which is the product path.
     /// </param>
+    /// <param name="readPeaks">
+    /// Reads the current per-application peak levels. Null means metering is not wired up, in which
+    /// case no balance hint is ever offered.
+    /// </param>
     public PluginRackViewModel(
         SettingsStore settings,
         MixGraph? mix = null,
-        Func<string, int, DspStage?>? createStage = null)
+        Func<string, int, DspStage?>? createStage = null,
+        Func<IReadOnlyList<SessionPeak>>? readPeaks = null)
     {
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _mix = mix ?? new MixGraph(DspFormat.Default);
         _createStage = createStage ?? LoadIsolated;
+        _readPeaks = readPeaks;
 
         _master = new RackTrackViewModel(
             MasterKey,
@@ -349,6 +375,15 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
                 // Opening the panel is the moment to re-read the plugins: the engine's state may
                 // have moved on while the panel was closed and nothing polls it.
                 RefreshChains();
+
+                // Metering starts with the panel and stops with it, so a closed rack is not polling
+                // the applications at all.
+                StartHintTimer();
+                UpdateLevelHint();
+            }
+            else
+            {
+                StopHintTimer();
             }
         }
     }
@@ -612,6 +647,93 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
         float span = CompressorStage.MaxThresholdDb - CompressorStage.PresetTopThresholdDb;
         float amount = (CompressorStage.MaxThresholdDb - thresholdDb) / span;
         return float.IsFinite(amount) ? Math.Clamp(amount, 0f, 1f) : 0f;
+    }
+
+    // ------------------------------------------------------------------
+    // The balance hint
+    // ------------------------------------------------------------------
+
+    /// <summary>
+    /// True when the applications playing right now are uneven enough to be worth compressing.
+    /// </summary>
+    /// <remarks>
+    /// A <b>suggestion</b>, not a warning: it is true only when the measured gap is large, and the
+    /// rest of the time the panel says nothing at all. See <see cref="LevelBalanceAdvisor"/> for the
+    /// thresholds and why they are set where they are.
+    /// </remarks>
+    public bool HasLevelHint => _advice?.Suggest == true;
+
+    /// <summary>The hint's sentence, or empty when there is nothing worth saying.</summary>
+    public string LevelHintText => _advice?.Reason ?? string.Empty;
+
+    /// <summary>
+    /// Turns on the built-in compressor at a moderate strength, which is what the hint is offering.
+    /// </summary>
+    /// <remarks>
+    /// It turns on the <i>built-in</i> compressor rather than reaching for a plugin, because that is
+    /// the low-overhead option and the one that works without the user owning anything. The strength
+    /// lands in the middle of the range: a gap worth mentioning is handled comfortably there, and the
+    /// knob is right there to move.
+    /// </remarks>
+    public void ApplyLevelHint()
+    {
+        OutputMode = OutputCompressorMode.Native;
+        OutputAmount = 0.6f;
+        StatusText = "已打开内置压缩器来平衡音量；可以用“强度”再微调。";
+    }
+
+    /// <summary>Compares the applications' peaks and updates the hint if the verdict changed.</summary>
+    private void UpdateLevelHint()
+    {
+        if (_readPeaks is null || _disposed)
+        {
+            return;
+        }
+
+        LevelBalanceAdvice advice;
+        try
+        {
+            advice = LevelBalanceAdvisor.Assess(_readPeaks());
+        }
+        catch (Exception ex)
+        {
+            // Metering is a hint; it must never be able to take the panel with it. A failure stops
+            // the timer rather than retrying every tick, and says so once.
+            StopHintTimer();
+            StatusText = $"读取各软件音量失败：{ex.GetType().Name}";
+            return;
+        }
+
+        if (_advice == advice)
+        {
+            return;
+        }
+
+        _advice = advice;
+        Raise(nameof(HasLevelHint));
+        Raise(nameof(LevelHintText));
+    }
+
+    private void StartHintTimer()
+    {
+        if (_readPeaks is null || _hintTimer is not null)
+        {
+            return;
+        }
+
+        _hintTimer = new DispatcherTimer(DispatcherPriority.Background, _dispatcher)
+        {
+            Interval = HintInterval,
+        };
+
+        _hintTimer.Tick += (_, _) => UpdateLevelHint();
+        _hintTimer.Start();
+    }
+
+    private void StopHintTimer()
+    {
+        _hintTimer?.Stop();
+        _hintTimer = null;
     }
 
     /// <summary>
@@ -1138,6 +1260,9 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
         }
 
         _disposed = true;
+
+        // Metering is only a hint, and a disposed rack must not keep a timer alive.
+        StopHintTimer();
 
         // Presets are recorded by the application before the settings are flushed; this method
         // only ends the children. Doing it the other way round would either write to a store that

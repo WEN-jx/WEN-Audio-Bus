@@ -105,6 +105,68 @@ internal sealed class AudioSessionDiscovery : IDisposable
     public IReadOnlyList<AudioSessionSnapshot> Snapshot()
         => _sessions.Values.Select(t => t.Snapshot).ToList();
 
+    /// <summary>
+    /// Reads the current peak level of every session that is playing.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Read-only, and the only place in the product that looks at audio content rather than at a
+    /// setting. It exists so the output balance hint can compare what the applications are actually
+    /// doing instead of guessing from their volume settings; nothing in the audio path consumes it
+    /// and no reading is ever stored.
+    /// </para>
+    /// <para>
+    /// Deliberately separate from <see cref="Snapshot"/>: a peak changes many times a second, so
+    /// folding it into the snapshot record would re-enumerate every channel on every reading. This
+    /// is a pull, not a notification — the caller decides how often to ask.
+    /// </para>
+    /// <para>
+    /// Called on the owning dispatcher thread, like every other Core Audio call here. Sessions whose
+    /// endpoint offers no meter are simply absent from the result rather than reported as silence.
+    /// </para>
+    /// </remarks>
+    public IReadOnlyList<SessionPeak> ReadSessionPeaks()
+    {
+        var peaks = new List<SessionPeak>();
+
+        if (_disposed)
+        {
+            return peaks;
+        }
+
+        foreach (var tracked in _sessions.Values)
+        {
+            if (tracked.Snapshot.State != AudioSessionStateKind.Active
+                || tracked.Meter is not { } meter
+                || !meter.TryReadPeak(out var peak))
+            {
+                continue;
+            }
+
+            peaks.Add(new SessionPeak(DisplayNameOf(tracked.Snapshot), peak));
+        }
+
+        return peaks;
+    }
+
+    /// <summary>The friendliest name a snapshot can offer, for the hint's sentence.</summary>
+    private static string DisplayNameOf(AudioSessionSnapshot snapshot)
+    {
+        if (!string.IsNullOrWhiteSpace(snapshot.FileDescription))
+        {
+            return snapshot.FileDescription;
+        }
+
+        if (!string.IsNullOrWhiteSpace(snapshot.ProcessName))
+        {
+            return snapshot.ProcessName;
+        }
+
+        return string.IsNullOrWhiteSpace(snapshot.SessionDisplayName)
+            ? "一个软件"
+            : snapshot.SessionDisplayName;
+    }
+
     public void Start()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -483,6 +545,7 @@ internal sealed class AudioSessionDiscovery : IDisposable
         var tracked = new TrackedSession(this, control, snapshot)
         {
             VolumeControl = SessionVolumeControl.TryCreate(control),
+            Meter = SessionMeter.TryCreate(control),
         };
 
         if (tracked.VolumeControl is { IsAvailable: true } newVolumeControl
@@ -530,9 +593,11 @@ internal sealed class AudioSessionDiscovery : IDisposable
         {
         }
 
-        // Drop the control reference so a dead session is never written to again.
+        // Drop the control references so a dead session is never written to or read again.
         tracked.VolumeControl?.Release();
         tracked.VolumeControl = null;
+        tracked.Meter?.Release();
+        tracked.Meter = null;
     }
 
     // ---------------------------------------------------------------------
@@ -786,6 +851,8 @@ internal sealed class AudioSessionDiscovery : IDisposable
 
             tracked.VolumeControl?.Release();
             tracked.VolumeControl = null;
+            tracked.Meter?.Release();
+            tracked.Meter = null;
         }
 
         _sessions.Clear();
@@ -812,6 +879,9 @@ internal sealed class AudioSessionDiscovery : IDisposable
 
         /// <summary>M3 control side. Null when the session offers no volume control.</summary>
         public SessionVolumeControl? VolumeControl { get; set; }
+
+        /// <summary>V2 observation side. Null when the session offers no peak meter.</summary>
+        public SessionMeter? Meter { get; set; }
     }
 
     private sealed class DeviceContext

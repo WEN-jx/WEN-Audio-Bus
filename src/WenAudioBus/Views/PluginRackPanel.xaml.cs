@@ -64,6 +64,10 @@ public partial class PluginRackPanel : UserControl
     private void OnAddCompressorPlugin(object sender, RoutedEventArgs e) =>
         Rack?.AddSuggestedCompressor();
 
+    /// <summary>Turns on the built-in compressor to answer the balance hint.</summary>
+    private void OnApplyLevelHint(object sender, RoutedEventArgs e) =>
+        Rack?.ApplyLevelHint();
+
     private void SetOutputMode(OutputCompressorMode mode)
     {
         if (Rack is { } rack)
