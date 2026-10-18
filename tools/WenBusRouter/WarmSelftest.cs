@@ -66,8 +66,8 @@ internal static class WarmSelftest
         var unalignedX = results[3];
 
         Log.Write("=== CLAIMS ===");
-        Log.Write($"V11-1 lag estimate     : {alignedHard.EstimatedLag} vs injected {InjectedLag} -> error " +
-                  $"{Math.Abs(alignedHard.EstimatedLag - InjectedLag)} frame(s)   (peak {alignedHard.Peak:0.000})");
+        Log.Write($"V11-1 lag estimate     : {alignedHard.LagFrac:0.000} vs injected {InjectedLag} -> error " +
+                  $"{Math.Abs(alignedHard.LagFrac - InjectedLag):0.000} frame(s)   (peak {alignedHard.Peak:0.000})");
         Log.Write($"V11-2 hard-swap seam   : aligned {alignedHard.SeamStep:0.00000} vs unaligned {unalignedHard.SeamStep:0.00000}; " +
                   $"reduction = {Db(unalignedHard.SeamStep / Math.Max(alignedHard.SeamStep, 1e-9)):0.0} dB");
         Log.Write($"V11-3 warm-switch gap  : exact-zero frames in 3.0..5.0 s = {alignedX.ZeroSwitch} " +
@@ -86,6 +86,7 @@ internal static class WarmSelftest
         public string Label = "";
         public string Engine = "";
         public int EstimatedLag;
+        public double LagFrac;
         public double Peak;
         public double SeamStep;        // max |x[i]-x[i-1]| around the 3 s switch
         public double SteadyStep;      // max |x[i]-x[i-1]| in a steady window (baseline)
@@ -147,7 +148,8 @@ internal static class WarmSelftest
 
         var mono = outMono.ToArray();
         var r = new Result { Label = label, Engine = eng.Describe() };
-        r.EstimatedLag = eng.Stats.LastLag;
+        r.EstimatedLag = (int)Math.Round(eng.Stats.LastLag);
+        r.LagFrac = eng.Stats.LastLag;
         r.Peak = eng.Stats.LastPeak;
         r.SeamStep = MaxStep(mono, (int)(2.998 * Rate), (int)(3.020 * Rate));
         r.SteadyStep = MaxStep(mono, (int)(1.0 * Rate), (int)(2.0 * Rate));

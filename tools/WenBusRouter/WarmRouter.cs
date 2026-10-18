@@ -86,6 +86,35 @@ internal sealed class DelayLine
         return frames - missing;
     }
 
+    /// <summary>
+    /// Reads <paramref name="frames"/> frames starting at a fractional absolute index
+    /// <paramref name="absStart"/>, linearly interpolating between neighbouring samples.
+    /// Used to hold sub-sample alignment and to chase slow clock drift smoothly.
+    /// </summary>
+    public int ReadInterp(float[] dst, int frames, double absStart, out int missing)
+    {
+        int i0 = (int)Math.Floor(absStart);
+        double frac = absStart - i0;
+        missing = 0;
+        for (int i = 0; i < frames; i++)
+        {
+            long a0 = i0 + i;
+            int d = i * _ch;
+            bool have0 = a0 >= _oldestAbs && a0 < _written;
+            bool have1 = a0 + 1 >= _oldestAbs && a0 + 1 < _written;
+            if (!have0) missing++;
+            int p0 = have0 ? (int)(a0 % _cap) * _ch : -1;
+            int p1 = have1 ? (int)((a0 + 1) % _cap) * _ch : -1;
+            for (int c = 0; c < _ch; c++)
+            {
+                float v0 = p0 >= 0 ? _buf[p0 + c] : 0f;
+                float v1 = p1 >= 0 ? _buf[p1 + c] : 0f;
+                dst[d + c] = (float)(v0 * (1 - frac) + v1 * frac);
+            }
+        }
+        return frames - missing;
+    }
+
     public void Clear()
     {
         Array.Clear(_buf, 0, _buf.Length);
@@ -124,7 +153,7 @@ internal sealed class MonoHistory
 /// </summary>
 internal static class OffsetEstimator
 {
-    public static (int Lag, double Peak, bool Ok) Estimate(MonoHistory a, MonoHistory b, int window, int maxLag)
+    public static (double Lag, double Peak, bool Ok) Estimate(MonoHistory a, MonoHistory b, int window, int maxLag)
     {
         long lo = Math.Max(a.Start, b.Start) + maxLag;   // room for -maxLag
         long hi = Math.Min(a.End, b.End) - maxLag;       // room for +maxLag
@@ -139,7 +168,21 @@ internal static class OffsetEstimator
             double c = Corr(a, b, start, w, lag);
             if (c > best) { best = c; bestLag = lag; }
         }
-        return (bestLag, best, true);
+
+        // Parabolic sub-sample refinement around the peak.
+        double lagF = bestLag;
+        if (bestLag > -maxLag && bestLag < maxLag)
+        {
+            double ym = Corr(a, b, start, w, bestLag - 1);
+            double yp = Corr(a, b, start, w, bestLag + 1);
+            double denom = ym - 2 * best + yp;
+            if (Math.Abs(denom) > 1e-12)
+            {
+                double delta = 0.5 * (ym - yp) / denom;
+                if (Math.Abs(delta) < 1.0) lagF = bestLag + delta;
+            }
+        }
+        return (lagF, best, true);
     }
 
     private static double Corr(MonoHistory a, MonoHistory b, long start, int n, int lag)
@@ -174,6 +217,8 @@ internal sealed class WarmConfig
     public int DwellFrames = 24000;         // 500 ms before switching back to a recovered source
     public int FreshTimeoutFrames = 24000;  // 500 ms of no data marks a tap unhealthy
     public bool EnableAlignment = true;     // false == V2-10 "read both at the same offset" (A/B proof)
+    public double PeakThreshold = 0.5;      // below this correlation peak the estimate is rejected (hold last)
+    public double SlewPerBlock = 4.0;       // max samples of alignment change per output block
 
     public int DelayCapacity => BaseDelayFrames + MaxLagFrames + EstimateWindow + 8192;
 }
@@ -194,8 +239,9 @@ internal sealed class WarmStats
     public long FramesInSafe;
     public long FramesOutputWhileBothDead;
     public int Estimates;
-    public int LastLag;
+    public double LastLag;
     public double LastPeak;
+    public int RejectedEstimates;
     public string StateName = "Primary";
 }
 
@@ -212,7 +258,9 @@ internal sealed class WarmRouterEngine
     private readonly bool[] _extFailed = new bool[2];
     private readonly long[] _lastPushClock = new long[2] { -1, -1 };
     private readonly long[] _healthySince = new long[2] { -1, -1 };
-    private readonly int[] _alignDelay = new int[2];   // from the estimator
+    private readonly int[] _alignDelay = new int[2];   // from the estimator (integer view)
+    private readonly double[] _alignFrac = new double[2];    // target alignment (fractional samples)
+    private readonly double[] _appliedAlign = new double[2]; // slewed, actually applied
     private readonly int _base;                        // common latency
 
     private long _tout;                                // absolute output frame
@@ -245,6 +293,8 @@ internal sealed class WarmRouterEngine
     public bool InSafeState => _state == RouterState.Safe || _state == RouterState.FadeToSafe;
     public int AlignDelayA => _alignDelay[SrcA];
     public int AlignDelayB => _alignDelay[SrcB];
+    public double AppliedAlignA => _appliedAlign[SrcA];
+    public double AppliedAlignB => _appliedAlign[SrcB];
     public long WrittenA => _line[SrcA].Written;
     public long WrittenB => _line[SrcB].Written;
     public long Tout => _tout;
@@ -254,12 +304,20 @@ internal sealed class WarmRouterEngine
     public void Push(int src, float[] interleaved, int frames)
     {
         var line = _line[src];
+        var h = _hist[src];
+
         // Re-anchor a tap that was absent: the new data belongs to "now", so fill the
-        // gap with silence instead of letting its cursor fall permanently behind.
-        if (line.Written < _tout) line.AdvanceZeros((int)(_tout - line.Written));
+        // gap with silence instead of letting its cursor fall permanently behind. The
+        // correlation history must be padded by the SAME amount so that both the delay
+        // line and the history are indexed on one common timeline.
+        if (line.Written < _tout)
+        {
+            int gap = (int)(_tout - line.Written);
+            line.AdvanceZeros(gap);
+            for (int i = 0; i < gap; i++) h.Append(0f);
+        }
 
         line.Push(interleaved, frames);
-        var h = _hist[src];
         for (int i = 0; i < frames; i++)
         {
             float sum = 0;
@@ -282,8 +340,16 @@ internal sealed class WarmRouterEngine
         MaybeEstimate();
         Decide();
 
-        _line[SrcA].Read(_bufA, frames, _tout - (_base + _alignDelay[SrcA]), out int missingA);
-        _line[SrcB].Read(_bufB, frames, _tout - (_base + _alignDelay[SrcB]), out int missingB);
+        // Chase the target alignment smoothly (sub-sample) so drift correction never steps.
+        for (int s = 0; s < 2; s++)
+        {
+            double d = _alignFrac[s] - _appliedAlign[s];
+            if (Math.Abs(d) > _cfg.SlewPerBlock) d = Math.Sign(d) * _cfg.SlewPerBlock;
+            _appliedAlign[s] += d;
+        }
+
+        _line[SrcA].ReadInterp(_bufA, frames, _tout - (_base + _appliedAlign[SrcA]), out int missingA);
+        _line[SrcB].ReadInterp(_bufB, frames, _tout - (_base + _appliedAlign[SrcB]), out int missingB);
         Stats.MissingFrames += missingA + missingB;
         Stats.MissingA += missingA;
         Stats.MissingB += missingB;
@@ -325,16 +391,18 @@ internal sealed class WarmRouterEngine
         _sinceEstimate = 0;
         var (lag, peak, ok) = OffsetEstimator.Estimate(_hist[SrcA], _hist[SrcB], _cfg.EstimateWindow, _cfg.MaxLagFrames);
         Stats.Estimates++;
-        if (!ok) return;                 // keep the last good alignment while a tap is stalled
+        if (!ok || peak < _cfg.PeakThreshold) { Stats.RejectedEstimates++; return; }  // hold last good alignment
         Stats.LastLag = lag;
         Stats.LastPeak = peak;
 
         if (_cfg.EnableAlignment)
         {
-            _alignDelay[SrcA] = Math.Max(lag, 0);
-            _alignDelay[SrcB] = Math.Max(-lag, 0);
+            _alignFrac[SrcA] = Math.Max(lag, 0);
+            _alignFrac[SrcB] = Math.Max(-lag, 0);
         }
-        else { _alignDelay[SrcA] = 0; _alignDelay[SrcB] = 0; }
+        else { _alignFrac[SrcA] = 0; _alignFrac[SrcB] = 0; }
+        _alignDelay[SrcA] = (int)Math.Round(_alignFrac[SrcA]);
+        _alignDelay[SrcB] = (int)Math.Round(_alignFrac[SrcB]);
     }
 
     private void AdvanceFades()
@@ -429,9 +497,10 @@ internal sealed class WarmRouterEngine
     public string Describe()
     {
         var sb = new StringBuilder();
-        sb.Append($"state={_state} alignA={_alignDelay[SrcA]} alignB={_alignDelay[SrcB]} base={_base} ");
-        sb.Append($"crossfades={Stats.Crossfades} safeEntries={Stats.SafeEntries} estimates={Stats.Estimates} ");
-        sb.Append($"lastLag={Stats.LastLag} peak={Stats.LastPeak:0.000}");
+        sb.Append($"state={_state} alignA={_appliedAlign[SrcA]:0.00} alignB={_appliedAlign[SrcB]:0.00} ");
+        sb.Append($"base={_base} crossfades={Stats.Crossfades} safeEntries={Stats.SafeEntries} ");
+        sb.Append($"estimates={Stats.Estimates} rejected={Stats.RejectedEstimates} ");
+        sb.Append($"lastLag={Stats.LastLag:0.000} peak={Stats.LastPeak:0.000}");
         return sb.ToString();
     }
 }

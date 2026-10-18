@@ -281,6 +281,7 @@ internal static class Program
             opts.ContainsKey("switchtest") ? "switchtest" :
             opts.ContainsKey("selftest") ? "selftest" :
             opts.ContainsKey("warm-selftest") ? "warm-selftest" :
+            opts.ContainsKey("warm-soak") ? "warm-soak" :
             "list";
         Log.Open(opts.TryGetValue("log", out var lp) ? lp : null);
 
@@ -295,6 +296,7 @@ internal static class Program
                 case "switchtest": return SwitchTest.Run(opts);
                 case "selftest": RunSelfTest(opts); return 0;
                 case "warm-selftest": return WarmSelftest.Run(opts);
+                case "warm-soak": return WarmSoak.Run(opts);
                 default:
                     Log.Write($"unknown mode '{mode}'");
                     return 2;
