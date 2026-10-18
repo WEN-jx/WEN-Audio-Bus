@@ -205,6 +205,7 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
 
@@ -262,8 +263,166 @@
                                    VerticalAlignment="Center" />
                     </Grid>
 
+                    <!--
+                        The output compressor. Shown only for the master bus, because there is
+                        exactly one output and the compressor belongs to it rather than to a track.
+                        One of the three modes runs at a time: the built-in compressor and a
+                        compressor plugin on the chain must never both process the same signal.
+                    -->
+                    <Border Grid.Row="2" Margin="0,8,0,0" Padding="8,6" CornerRadius="5"
+                            Background="#FF232830" BorderBrush="#FF323A46" BorderThickness="1">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsMasterSelected}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <TextBlock Grid.Column="0" Text="输出压缩" FontSize="11.5"
+                                           FontWeight="SemiBold" Foreground="#FFDCDCDC"
+                                           VerticalAlignment="Center" />
+
+                                <TextBlock Grid.Column="1" Text="{Binding OutputModeText}" FontSize="9.5"
+                                           Foreground="#FF6F7A88" Margin="8,0,0,0"
+                                           VerticalAlignment="Center" TextWrapping="Wrap" />
+                            </Grid>
+
+                            <!-- One of these three, never two at once. -->
+                            <WrapPanel Margin="0,6,0,0">
+                                <Button Content="关闭" Style="{StaticResource RackMiniButton}"
+                                        Click="OnOutputOff" ToolTip="输出不做压缩" />
+                                <Button Content="内置（推荐）" Style="{StaticResource RackMiniButton}"
+                                        Click="OnOutputNative"
+                                        ToolTip="WEN 自带的简易压缩器：零延迟、开销极小、不用装插件" />
+                                <Button Content="用 VST3" Style="{StaticResource RackMiniButton}"
+                                        Click="OnOutputPlugin"
+                                        ToolTip="把输出交给插件链上的压缩器；内置会同时让位" />
+                            </WrapPanel>
+
+                            <!-- The plugin path: offer the first compressor the scan found. -->
+                            <StackPanel Margin="0,6,0,0">
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsOutputPlugin}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
+
+                                <Button Content="把扫描到的压缩器加进主链" HorizontalAlignment="Left"
+                                        Style="{StaticResource RackMiniButton}"
+                                        IsEnabled="{Binding HasSuggestedCompressor}"
+                                        Click="OnAddCompressorPlugin"
+                                        ToolTip="从已扫描的 VST3 里挑一个压缩器，加到主总线链上" />
+                            </StackPanel>
+
+                            <!-- The built-in path: strength, the live readout, and two parameters. -->
+                            <StackPanel Margin="0,6,0,0">
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsOutputNative}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="34" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <TextBlock Grid.Column="0" Text="强度" FontSize="9.5" Foreground="#FF7A8490"
+                                               VerticalAlignment="Center" />
+
+                                    <controls:ClickSlider Grid.Column="1" Height="18"
+                                                          Style="{StaticResource MasterVolumeSlider}"
+                                                          Minimum="0" Maximum="1"
+                                                          Value="{Binding OutputAmount, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                          ToolTip="一个旋钮：同时设定阈值、比率、起始/释放和补偿量" />
+
+                                    <TextBlock Grid.Column="2" Text="{Binding ReductionText}" FontSize="9.5"
+                                               Foreground="#FF8E97A6" VerticalAlignment="Center"
+                                               Margin="8,0,0,0" />
+                                </Grid>
+
+                                <Grid Margin="0,4,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="34" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="52" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <TextBlock Grid.Column="0" Text="阈值" FontSize="9.5" Foreground="#FF7A8490"
+                                               VerticalAlignment="Center" />
+                                    <Slider Grid.Column="1" Style="{StaticResource RackParameterSlider}"
+                                            Minimum="-60" Maximum="0"
+                                            Value="{Binding ThresholdDb, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                            ToolTip="超过这个电平就开始压。越接近 0，压得越早。" />
+                                    <TextBlock Grid.Column="2" Text="{Binding ThresholdDb, StringFormat={}{0:0} dB}"
+                                               FontSize="9.5" Foreground="#FF8E97A6"
+                                               TextAlignment="Right" VerticalAlignment="Center" />
+                                </Grid>
+
+                                <Grid Margin="0,4,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="34" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="52" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <TextBlock Grid.Column="0" Text="比率" FontSize="9.5" Foreground="#FF7A8490"
+                                               VerticalAlignment="Center" />
+                                    <Slider Grid.Column="1" Style="{StaticResource RackParameterSlider}"
+                                            Minimum="1" Maximum="20"
+                                            Value="{Binding Ratio, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                            ToolTip="超过阈值后压多少：1 等于不压，越大越狠。" />
+                                    <TextBlock Grid.Column="2" Text="{Binding Ratio, StringFormat={}{0:0.0}:1}"
+                                               FontSize="9.5" Foreground="#FF8E97A6"
+                                               TextAlignment="Right" VerticalAlignment="Center" />
+                                </Grid>
+
+                                <Grid Margin="0,4,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="34" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="52" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <TextBlock Grid.Column="0" Text="补偿" FontSize="9.5" Foreground="#FF7A8490"
+                                               VerticalAlignment="Center" />
+                                    <Slider Grid.Column="1" Style="{StaticResource RackParameterSlider}"
+                                            Minimum="0" Maximum="24"
+                                            Value="{Binding MakeupDb, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                            ToolTip="压完整体抬回来多少，避免只是变小声。" />
+                                    <TextBlock Grid.Column="2" Text="{Binding MakeupDb, StringFormat={}{0:0.0} dB}"
+                                               FontSize="9.5" Foreground="#FF8E97A6"
+                                               TextAlignment="Right" VerticalAlignment="Center" />
+                                </Grid>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
                     <!-- Add a plugin to the selected chain. -->
-                    <Grid Grid.Row="2" Margin="0,8,0,0">
+                    <Grid Grid.Row="3" Margin="0,8,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
@@ -281,7 +440,7 @@
                     </Grid>
 
                     <!-- The chain itself. -->
-                    <ScrollViewer Grid.Row="3" Margin="0,8,0,0" VerticalScrollBarVisibility="Auto">
+                    <ScrollViewer Grid.Row="4" Margin="0,8,0,0" VerticalScrollBarVisibility="Auto">
                         <StackPanel>
                             <ItemsControl ItemsSource="{Binding SelectedChain.Chain.Slots}"
                                           ItemTemplate="{StaticResource RackPluginTemplate}" />

@@ -103,6 +103,9 @@ internal sealed class WenSettings
     /// </remarks>
     public string? StateBlob { get; set; }
 
+    /// <summary>The output compressor's mode and settings.</summary>
+    public OutputSnapshot Output { get; set; } = new();
+
     // ---- Runtime-only, never serialised ----
 
     /// <summary>How this instance was obtained. Diagnostics only.</summary>
@@ -164,6 +167,7 @@ internal sealed class WenSettings
         // The chains are sanitised before the early return below, so an unusable application list
         // cannot also cost the plugin snapshot.
         Chains = PluginSnapshotSanitizer.Sanitize(Chains);
+        Output = OutputSnapshot.Sanitized(Output);
 
         if (StateBlob is { Length: > 0 } blob
             && !string.Equals(blob, PluginSnapshotCaps.StateBlobFileName, StringComparison.Ordinal))

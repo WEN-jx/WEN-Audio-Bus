@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using WenAudioBus.Core.Dsp;
 using WenAudioBus.ViewModels;
 
 namespace WenAudioBus.Views;
@@ -46,4 +47,28 @@ public partial class PluginRackPanel : UserControl
 
     /// <summary>Asks the host to show the plugin's own window.</summary>
     private void OnOpenEditor(object sender, RoutedEventArgs e) => SlotOf(sender)?.OpenEditor();
+
+    /// <summary>Output compression off.</summary>
+    private void OnOutputOff(object sender, RoutedEventArgs e) =>
+        SetOutputMode(OutputCompressorMode.Off);
+
+    /// <summary>Hands the output to WEN's built-in compressor.</summary>
+    private void OnOutputNative(object sender, RoutedEventArgs e) =>
+        SetOutputMode(OutputCompressorMode.Native);
+
+    /// <summary>Hands the output to a compressor plugin on the master chain.</summary>
+    private void OnOutputPlugin(object sender, RoutedEventArgs e) =>
+        SetOutputMode(OutputCompressorMode.Plugin);
+
+    /// <summary>Adds the first compressor the scan found to the master chain and hands the output to it.</summary>
+    private void OnAddCompressorPlugin(object sender, RoutedEventArgs e) =>
+        Rack?.AddSuggestedCompressor();
+
+    private void SetOutputMode(OutputCompressorMode mode)
+    {
+        if (Rack is { } rack)
+        {
+            rack.OutputMode = mode;
+        }
+    }
 }

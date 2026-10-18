@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using WenAudioBus.Core.Dsp;
 using WenAudioBus.Core.Dsp.Stages;
+using WenAudioBus.Core.Settings;
 
 namespace WenBusVerify;
 
@@ -988,6 +989,111 @@ internal static class V25MixChecks
                     ? CaseVerdict.Pass(
                         $"unity={atUnity:0.##}, 150% track={trackBoosted:0.##}, "
                         + $"200% master={masterBoosted:0.##}, ceiling={GainStage.MaxGain}", evidence)
+                    : CaseVerdict.Fail(string.Join("; ", problems), evidence);
+            });
+
+        yield return new TestCase(
+            "V2-5-MIX-020",
+            "The output compressor is one of three modes, and only the built-in one processes",
+            CaseKind.Model,
+            "A one-track mix fed a constant 0.5, with the output mode walked through all three values.",
+            "Run the same block with the output compressor off, native and plugin; also read a saved mode back.",
+            "Off and plugin leave the bus untouched; native pulls it down; a saved section round-trips and clamps.",
+            ctx =>
+            {
+                const int frames = 4096;
+
+                using var mix = new MixGraph(Stereo(SampleRate, frames));
+                mix.AddTrack("a");
+                mix.Replan();
+
+                var ones = Constant(frames, 0.5f);
+
+                // Full strength, so the effect is unmistakable rather than at the edge of a tolerance.
+                mix.OutputCompressor.SetAmount(1f);
+
+                float Run(OutputCompressorMode mode)
+                {
+                    mix.OutputMode = mode;
+                    mix.OutputCompressor.Reset();
+                    mix.BeginBlock(frames);
+                    mix.ProcessTrack(0, ones, frames);
+                    mix.EndBlock(frames);
+
+                    // The end of the block, not the start: the attack has finished there, so this is
+                    // the steady state rather than the compressor's behaviour before it has reacted.
+                    return MathF.Abs(mix.Bus[(frames - 1) * 2]);
+                }
+
+                float off = Run(OutputCompressorMode.Off);
+                float native = Run(OutputCompressorMode.Native);
+                bool enabledInNative = mix.OutputCompressorEnabled;
+                float reduction = mix.OutputCompressor.GainReductionDb;
+                float plugin = Run(OutputCompressorMode.Plugin);
+                bool enabledInPlugin = mix.OutputCompressorEnabled;
+
+                var saved = OutputSnapshot.Sanitized(new OutputSnapshot
+                {
+                    Mode = OutputCompressorMode.Native,
+                    Ratio = 1000f,
+                    ThresholdDb = float.NaN,
+                });
+
+                var evidence = JsonSerializer.Serialize(new
+                {
+                    off,
+                    native,
+                    plugin,
+                    reduction,
+                    savedMode = saved.Mode.ToString(),
+                    savedRatio = saved.Ratio,
+                    savedThreshold = saved.ThresholdDb,
+                });
+
+                ctx.WriteEvidence("V2-5-output-compressor.json", evidence);
+
+                var problems = new List<string>();
+                if (Math.Abs(off - 0.5f) > 1e-4f)
+                {
+                    problems.Add($"with the compressor off the bus was {off:0.####}, expected 0.5");
+                }
+
+                if (!(native < off - 0.05f))
+                {
+                    problems.Add($"native mode did not pull the bus down: {native:0.####}");
+                }
+
+                if (!enabledInNative)
+                {
+                    problems.Add("native mode did not report the built-in compressor as engaged");
+                }
+
+                if (reduction < 1f)
+                {
+                    problems.Add($"native mode reported only {reduction:0.##} dB of reduction");
+                }
+
+                if (Math.Abs(plugin - off) > 1e-4f)
+                {
+                    problems.Add($"plugin mode left the bus at {plugin:0.####}, expected the untouched {off:0.####}");
+                }
+
+                if (enabledInPlugin)
+                {
+                    problems.Add("plugin mode still ran the built-in compressor");
+                }
+
+                if (saved.Mode != OutputCompressorMode.Native
+                    || saved.Ratio != CompressorStage.MaxRatio
+                    || saved.ThresholdDb != -18f)
+                {
+                    problems.Add("a saved output section did not sanitise as expected");
+                }
+
+                return problems.Count == 0
+                    ? CaseVerdict.Pass(
+                        $"off {off:0.###}, native {native:0.###} ({reduction:0.#} dB down), "
+                        + $"plugin {plugin:0.###}; the saved mode round-trips", evidence)
                     : CaseVerdict.Fail(string.Join("; ", problems), evidence);
             });
 

@@ -1,4 +1,5 @@
 using System.Text;
+using WenAudioBus.Core.Dsp;
 using WenAudioBus.Core.Dsp.Stages;
 
 namespace WenAudioBus.Core.Settings;
@@ -146,6 +147,69 @@ internal sealed class PluginSlotSnapshot
 
     /// <summary>True when this slot claims to have a preset at all.</summary>
     public bool HasState => StateBytes > 0 || !string.IsNullOrEmpty(StateBase64);
+}
+
+/// <summary>The output compressor's settings, as they survive a restart.</summary>
+/// <remarks>
+/// One object, not one per track: there is exactly one output, so there is exactly one of these.
+/// Like the faders, it records a choice the user made and nothing about the audio that resulted.
+/// </remarks>
+internal sealed class OutputSnapshot
+{
+    /// <summary>Which compressor is in charge of the output.</summary>
+    public OutputCompressorMode Mode { get; set; } = OutputCompressorMode.Off;
+
+    public float ThresholdDb { get; set; } = -18f;
+
+    public float Ratio { get; set; } = 3f;
+
+    public float AttackMs { get; set; } = 10f;
+
+    public float ReleaseMs { get; set; } = 150f;
+
+    public float MakeupDb { get; set; }
+
+    /// <summary>
+    /// Normalises a saved output section: an unknown mode becomes Off and every figure is clamped to
+    /// the range the stage itself enforces, so a hand-edited file cannot put the compressor into a
+    /// state the product would never have written.
+    /// </summary>
+    public static OutputSnapshot Sanitized(OutputSnapshot? saved)
+    {
+        var result = saved ?? new OutputSnapshot();
+
+        if (!Enum.IsDefined(result.Mode))
+        {
+            result.Mode = OutputCompressorMode.Off;
+        }
+
+        result.ThresholdDb = Clamp(
+            result.ThresholdDb, CompressorStage.MinThresholdDb, CompressorStage.MaxThresholdDb, -18f);
+        result.Ratio = Clamp(result.Ratio, CompressorStage.MinRatio, CompressorStage.MaxRatio, 3f);
+        result.AttackMs = Clamp(
+            result.AttackMs, CompressorStage.MinAttackMs, CompressorStage.MaxAttackMs, 10f);
+        result.ReleaseMs = Clamp(
+            result.ReleaseMs, CompressorStage.MinReleaseMs, CompressorStage.MaxReleaseMs, 150f);
+        result.MakeupDb = Clamp(result.MakeupDb, 0f, CompressorStage.MaxMakeupDb, 0f);
+
+        return result;
+    }
+
+    /// <summary>Clamps to a range, replacing a non-finite value with the stage's own default.</summary>
+    private static float Clamp(float value, float min, float max, float fallback)
+    {
+        if (!float.IsFinite(value))
+        {
+            return fallback;
+        }
+
+        if (value < min)
+        {
+            return min;
+        }
+
+        return value > max ? max : value;
+    }
 }
 
 /// <summary>Sanitising for the plugin half of the settings file.</summary>

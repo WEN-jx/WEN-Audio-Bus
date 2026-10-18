@@ -113,6 +113,7 @@ internal sealed class PluginSnapshotService
 
         settings.Chains = chains;
         CapturedChains = chains.Count;
+        settings.Output = CaptureOutput(mix);
 
         var inlineCost = PluginSnapshotSanitizer.InlineCost(chains);
         if (inlineCost <= PluginSnapshotCaps.MaxInlineStateBytes)
@@ -167,6 +168,8 @@ internal sealed class PluginSnapshotService
                 ApplySlot(chain, saved.TrackKey, slot, settings);
             }
         }
+
+        ApplyOutput(mix, settings.Output);
     }
 
     /// <summary>Writes the presets to the sidecar and leaves references in the JSON.</summary>
@@ -382,5 +385,40 @@ internal sealed class PluginSnapshotService
         {
             track.Gain = gain;
         }
+    }
+
+    /// <summary>Reads the output compressor's mode and settings off the mix.</summary>
+    private static OutputSnapshot CaptureOutput(MixGraph mix)
+    {
+        var compressor = mix.OutputCompressor;
+        return new OutputSnapshot
+        {
+            Mode = mix.OutputMode,
+            ThresholdDb = compressor.ThresholdDb,
+            Ratio = compressor.Ratio,
+            AttackMs = compressor.AttackMs,
+            ReleaseMs = compressor.ReleaseMs,
+            MakeupDb = compressor.MakeupDb,
+        };
+    }
+
+    /// <summary>Puts the saved output compressor settings back on the mix.</summary>
+    /// <remarks>
+    /// The mode is restored <b>last</b>, because it is what makes the stage audible. Writing the
+    /// settings first means a restore never briefly runs the compressor at whoever's parameters were
+    /// lying around before the saved ones arrived.
+    /// </remarks>
+    private static void ApplyOutput(MixGraph mix, OutputSnapshot saved)
+    {
+        var snapshot = OutputSnapshot.Sanitized(saved);
+        var compressor = mix.OutputCompressor;
+
+        compressor.ThresholdDb = snapshot.ThresholdDb;
+        compressor.Ratio = snapshot.Ratio;
+        compressor.AttackMs = snapshot.AttackMs;
+        compressor.ReleaseMs = snapshot.ReleaseMs;
+        compressor.MakeupDb = snapshot.MakeupDb;
+
+        mix.OutputMode = snapshot.Mode;
     }
 }

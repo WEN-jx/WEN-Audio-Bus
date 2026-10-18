@@ -236,6 +236,7 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
 
     private bool _gainCapturePosted;
+    private float _outputAmount;
 
     /// <param name="settings">The store the chains are saved in.</param>
     /// <param name="mix">The graph to edit, or null to make a default one.</param>
@@ -299,6 +300,7 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
             Raise();
             Raise(nameof(SelectedChainTitle));
             Raise(nameof(HasSelection));
+            Raise(nameof(IsMasterSelected));
         }
     }
 
@@ -407,6 +409,211 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     /// <summary>How many chains the rack is holding.</summary>
     public int ChainCount => Chains.Count;
 
+    // ------------------------------------------------------------------
+    // The output compressor
+    // ------------------------------------------------------------------
+
+    /// <summary>True when the master bus chain is the one being edited.</summary>
+    /// <remarks>
+    /// The output compressor belongs to the output, not to a track, so its controls are shown only
+    /// when the master row is selected. Binding the panel's visibility to this is what lets the same
+    /// panel serve both "one track's chain" and "the output".
+    /// </remarks>
+    public bool IsMasterSelected => _selectedChain?.IsMaster == true;
+
+    /// <summary>Which compressor is looking after the output.</summary>
+    public OutputCompressorMode OutputMode
+    {
+        get => _mix.OutputMode;
+        set
+        {
+            if (_mix.OutputMode == value)
+            {
+                return;
+            }
+
+            _mix.OutputMode = value;
+
+            // The knob is not stored, so it is re-derived from whichever parameters are in force.
+            _outputAmount = AmountFromThreshold(_mix.OutputCompressor.ThresholdDb);
+
+            Raise(nameof(OutputMode));
+            Raise(nameof(IsOutputOff));
+            Raise(nameof(IsOutputNative));
+            Raise(nameof(IsOutputPlugin));
+            Raise(nameof(OutputModeText));
+            Raise(nameof(OutputAmount));
+            CaptureSoon();
+        }
+    }
+
+    public bool IsOutputOff => _mix.OutputMode == OutputCompressorMode.Off;
+
+    public bool IsOutputNative => _mix.OutputMode == OutputCompressorMode.Native;
+
+    public bool IsOutputPlugin => _mix.OutputMode == OutputCompressorMode.Plugin;
+
+    /// <summary>One line saying what is currently compressing the output.</summary>
+    public string OutputModeText => _mix.OutputMode switch
+    {
+        OutputCompressorMode.Native => "内置压缩器：只用 WEN 自己，开销最小。",
+        OutputCompressorMode.Plugin => "插件压缩器：把压缩器插件加到本链（内置已让位，两者不会同时工作）。",
+        _ => "输出未压缩。",
+    };
+
+    /// <summary>
+    /// The built-in compressor's one-knob strength, 0..1.
+    /// </summary>
+    /// <remarks>
+    /// A preset, not stored state: it writes the four shaping parameters, and moving one of those by
+    /// hand afterwards does not move this back. Held here rather than on the stage for that reason —
+    /// the stage has no opinion about where a preset came from.
+    /// </remarks>
+    public float OutputAmount
+    {
+        get => _outputAmount;
+        set
+        {
+            float clamped = float.IsFinite(value) ? Math.Clamp(value, 0f, 1f) : 0f;
+            if (Math.Abs(_outputAmount - clamped) < 0.0005f)
+            {
+                return;
+            }
+
+            _outputAmount = clamped;
+            _mix.OutputCompressor.SetAmount(clamped);
+            Raise(nameof(OutputAmount));
+            RaiseCompressorParameters();
+            CaptureSoon();
+        }
+    }
+
+    public float ThresholdDb
+    {
+        get => _mix.OutputCompressor.ThresholdDb;
+        set => SetCompressorParameter(() => _mix.OutputCompressor.ThresholdDb = value, nameof(ThresholdDb));
+    }
+
+    public float Ratio
+    {
+        get => _mix.OutputCompressor.Ratio;
+        set => SetCompressorParameter(() => _mix.OutputCompressor.Ratio = value, nameof(Ratio));
+    }
+
+    public float AttackMs
+    {
+        get => _mix.OutputCompressor.AttackMs;
+        set => SetCompressorParameter(() => _mix.OutputCompressor.AttackMs = value, nameof(AttackMs));
+    }
+
+    public float ReleaseMs
+    {
+        get => _mix.OutputCompressor.ReleaseMs;
+        set => SetCompressorParameter(() => _mix.OutputCompressor.ReleaseMs = value, nameof(ReleaseMs));
+    }
+
+    public float MakeupDb
+    {
+        get => _mix.OutputCompressor.MakeupDb;
+        set => SetCompressorParameter(() => _mix.OutputCompressor.MakeupDb = value, nameof(MakeupDb));
+    }
+
+    /// <summary>How hard the built-in compressor worked on the most recent block, in dB.</summary>
+    public float ReductionDb => _mix.OutputCompressor.GainReductionDb;
+
+    /// <summary>The reduction as a sentence, for the readout beside the strength slider.</summary>
+    public string ReductionText => ReductionDb < 0.05f
+        ? "此刻未在压缩"
+        : $"此刻正在压缩 {ReductionDb:0.0} dB";
+
+    /// <summary>The first scanned compressor the "use a plugin" path can offer, or null.</summary>
+    /// <remarks>
+    /// Matched on the VST3 category and on the display name, because a plugin that is a compressor is
+    /// not obliged to say so in a standard way; a false negative only means the user picks it from
+    /// the list by hand.
+    /// </remarks>
+    public PluginCatalogRowViewModel? SuggestedCompressor
+    {
+        get
+        {
+            foreach (var row in Available)
+            {
+                if (row.PluginClass.Category.Contains("Dynamics", StringComparison.OrdinalIgnoreCase)
+                    || row.DisplayName.Contains("compress", StringComparison.OrdinalIgnoreCase))
+                {
+                    return row;
+                }
+            }
+
+            return null;
+        }
+    }
+
+    /// <summary>Whether the scan found a compressor to offer.</summary>
+    public bool HasSuggestedCompressor => SuggestedCompressor is not null;
+
+    /// <summary>
+    /// Puts a compressor the scan found onto the master chain and hands the output over to it.
+    /// </summary>
+    /// <remarks>
+    /// Adding the plugin and switching the mode are two steps on purpose: if the plugin fails to
+    /// load, the mode is never switched, so a failure leaves the output exactly as it was rather than
+    /// pointing at a compressor that is not there.
+    /// </remarks>
+    public bool AddSuggestedCompressor()
+    {
+        var suggested = SuggestedCompressor;
+        if (suggested is null)
+        {
+            StatusText = "没有找到压缩器插件：先“扫描 VST3”，或者直接用内置压缩器。";
+            return false;
+        }
+
+        SelectedChain = _master;
+        SelectedPlugin = suggested;
+
+        if (!AddSelected())
+        {
+            return false;
+        }
+
+        OutputMode = OutputCompressorMode.Plugin;
+        return true;
+    }
+
+    private void SetCompressorParameter(Action apply, string name)
+    {
+        apply();
+        Raise(name);
+        CaptureSoon();
+    }
+
+    private void RaiseCompressorParameters()
+    {
+        Raise(nameof(ThresholdDb));
+        Raise(nameof(Ratio));
+        Raise(nameof(AttackMs));
+        Raise(nameof(ReleaseMs));
+        Raise(nameof(MakeupDb));
+    }
+
+    /// <summary>
+    /// The strength a set of parameters most likely came from, so the one-knob control lands
+    /// somewhere sensible when a snapshot is restored.
+    /// </summary>
+    /// <remarks>
+    /// The exact inverse of the preset is not recoverable — the parameters are the stored truth and
+    /// the strength is not — so this reads the threshold, which the preset moves first and furthest.
+    /// A user who only ever turned individual parameters therefore sees the knob land near where
+    /// those parameters imply, rather than snapping to zero.
+    /// </remarks>
+    private static float AmountFromThreshold(float thresholdDb)
+    {
+        float span = CompressorStage.MaxThresholdDb - CompressorStage.PresetTopThresholdDb;
+        float amount = (CompressorStage.MaxThresholdDb - thresholdDb) / span;
+        return float.IsFinite(amount) ? Math.Clamp(amount, 0f, 1f) : 0f;
+    }
+
     /// <summary>
     /// Brings the rack's track rows in line with the applications the mixer is showing.
     /// </summary>
@@ -476,6 +683,7 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
                 : string.Empty;
 
             Raise(nameof(CanAdd));
+            Raise(nameof(HasSuggestedCompressor));
             return Available.Count > 0;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -550,6 +758,13 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
         Raise(nameof(GraphText));
         Raise(nameof(LivePluginCount));
         Raise(nameof(LiveProcessCount));
+        Raise(nameof(OutputMode));
+        Raise(nameof(IsOutputOff));
+        Raise(nameof(IsOutputNative));
+        Raise(nameof(IsOutputPlugin));
+        Raise(nameof(OutputModeText));
+        Raise(nameof(OutputAmount));
+        RaiseCompressorParameters();
     }
 
     /// <summary>
@@ -566,6 +781,9 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
         {
             chain.Chain.RefreshEngineState();
         }
+
+        Raise(nameof(ReductionDb));
+        Raise(nameof(ReductionText));
     }
 
     /// <summary>
@@ -651,6 +869,10 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
 
         _snapshots.Apply(_mix, _settings);
         _mix.Replan();
+
+        // The strength knob is not stored, so it is re-derived from the restored parameters.
+        _outputAmount = AmountFromThreshold(_mix.OutputCompressor.ThresholdDb);
+
         RefreshChains();
 
         StatusText = missing == 0
@@ -783,26 +1005,26 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     private void SetMasterGain(float gain)
     {
         _mix.MasterGain = gain;
-        OnGainEdited();
+        CaptureSoon();
     }
 
     /// <summary>Applies a track's fader and records it.</summary>
     private void SetTrackGain(DspTrack track, float gain)
     {
         track.Gain = gain;
-        OnGainEdited();
+        CaptureSoon();
     }
 
     /// <summary>
-    /// Records a fader change.
+    /// Records a mixing change — a fader, or a compressor control.
     /// </summary>
     /// <remarks>
-    /// The mix already has the new value: a fader is a plain multiply with no latency, so there is
-    /// nothing to re-plan. Only the <i>capture</i> is deferred and coalesced, because a drag raises
-    /// this once per frame and capturing a preset on every frame would spend the whole gesture
-    /// reading plugin state.
+    /// The mix already has the new value: none of these controls has any latency, so there is nothing
+    /// to re-plan. Only the <i>capture</i> is deferred and coalesced, because a drag raises this once
+    /// per frame and capturing a preset on every frame would spend the whole gesture reading plugin
+    /// state.
     /// </remarks>
-    private void OnGainEdited()
+    private void CaptureSoon()
     {
         if (_disposed || _updating || !_readyToCapture || _gainCapturePosted || _dispatcher.HasShutdownStarted)
         {

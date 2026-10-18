@@ -1081,6 +1081,90 @@ internal static class V2DspChecks
                 return CaseVerdict.Pass(
                     "0 + 64 + 1024 = 1088; an unreported latency sets AllLatencyKnown=false; disabled stages do not count");
             });
+
+        yield return new TestCase(
+            "V2-2-DSP-021",
+            "The built-in compressor pulls down loud material, leaves quiet material alone and adds no latency",
+            CaseKind.Model,
+            "A compressor at -18 dB / 4:1, fed a block well under the threshold and a block well over it.",
+            "Process each through the same prepared stage and read back the peak and the reported reduction.",
+            "The quiet block is bit-identical; the loud one is reduced; the reduction is reported in dB; latency is zero.",
+            ctx =>
+            {
+                var problems = new List<string>();
+                const int frames = 2048;
+
+                var stage = new CompressorStage
+                {
+                    ThresholdDb = -18f,
+                    Ratio = 4f,
+                    AttackMs = 1f,
+                    ReleaseMs = 50f,
+                    MakeupDb = 0f,
+                };
+                stage.Prepare(Stereo());
+
+                // About -30 dBFS: comfortably under the threshold.
+                var quiet = new float[frames * 2];
+                Array.Fill(quiet, 0.0316f);
+                stage.Process(quiet, 0, frames);
+                float quietPeak = quiet[quiet.Length - 1];
+                float quietReduction = stage.GainReductionDb;
+
+                // About -6 dBFS: comfortably over it.
+                var loud = new float[frames * 2];
+                Array.Fill(loud, 0.5f);
+                stage.Reset();
+                stage.Process(loud, 0, frames);
+
+                // Read the end of the block, not the start: during the attack the detector has not
+                // risen yet, so the first milliseconds are not the steady state being asserted here.
+                float loudPeak = loud[loud.Length - 1];
+                float loudReduction = stage.GainReductionDb;
+
+                // -6 dBFS over a -18 dB threshold is 12 dB over, and 4:1 keeps 3/4 of that: ~9 dB.
+                if (Math.Abs(quietPeak - 0.0316f) > 1e-6f)
+                {
+                    problems.Add($"the quiet block was altered: {quietPeak:0.000000}");
+                }
+
+                if (quietReduction > 0.01f)
+                {
+                    problems.Add($"a block under the threshold reported {quietReduction:0.##} dB of reduction");
+                }
+
+                if (!(loudPeak < 0.5f))
+                {
+                    problems.Add($"the loud block was not reduced: peak {loudPeak:0.####}");
+                }
+
+                if (Math.Abs(loudReduction - 9f) > 0.5f)
+                {
+                    problems.Add($"the loud block reported {loudReduction:0.##} dB, expected about 9");
+                }
+
+                // Above the ceiling clamps; non-finite becomes the default rather than a NaN.
+                if (new CompressorStage { Ratio = 100f }.Ratio != CompressorStage.MaxRatio)
+                {
+                    problems.Add("a ratio past the ceiling was not clamped");
+                }
+
+                if (new CompressorStage { ThresholdDb = float.NaN }.ThresholdDb != -18f)
+                {
+                    problems.Add("a non-finite threshold was not replaced with the default");
+                }
+
+                if (stage.LatencySamples != 0 || !stage.LatencyIsKnown)
+                {
+                    problems.Add($"the compressor reports {stage.LatencySamples} frame(s) of latency");
+                }
+
+                return problems.Count == 0
+                    ? CaseVerdict.Pass(
+                        $"quiet {quietPeak:0.###} untouched, loud {loudPeak:0.###} from 0.5 "
+                        + $"({loudReduction:0.##} dB), zero latency")
+                    : CaseVerdict.Fail(string.Join("; ", problems));
+            });
     }
 
     // ---------------------------------------------------------------------

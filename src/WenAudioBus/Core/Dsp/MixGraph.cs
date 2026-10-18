@@ -57,6 +57,15 @@ internal sealed class MixGraph : IDisposable
     private readonly PluginChain _masterChain = new();
     private readonly DspEngine _masterEngine = new();
 
+    /// <summary>
+    /// The built-in output compressor. It is not part of <see cref="_masterChain"/>: it belongs to
+    /// the product, not to the user's plugin rack, and it must survive the rack being bypassed or
+    /// emptied. See <see cref="OutputCompressorEnabled"/>.
+    /// </summary>
+    private readonly CompressorStage _outputCompressor = new();
+
+    private OutputCompressorMode _outputMode = OutputCompressorMode.Off;
+
     private DspFormat _format;
     private float[] _bus;
     private float[] _scratch;
@@ -86,6 +95,10 @@ internal sealed class MixGraph : IDisposable
 
         _masterChain.SetFormat(format);
         _masterChain.ApplyTo(_masterEngine);
+
+        // The output compressor is driven directly by EndBlock rather than through an engine, so it
+        // is prepared here and at every format change instead of by a chain.
+        _outputCompressor.Prepare(format);
     }
 
     /// <summary>The format every track and the master bus are configured for.</summary>
@@ -143,6 +156,35 @@ internal sealed class MixGraph : IDisposable
         get => _masterGain;
         set => _masterGain = GainStage.Sanitize(value);
     }
+
+    /// <summary>The built-in output compressor, whether or not it is currently engaged.</summary>
+    public CompressorStage OutputCompressor => _outputCompressor;
+
+    /// <summary>
+    /// Which compressor is looking after the output: none, WEN's built-in one, or a plugin the user
+    /// placed on the master chain.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The built-in compressor is kept apart from <see cref="MasterChain"/> on purpose: it belongs to
+    /// the product, not to the user's rack, so it must survive the rack being bypassed or emptied.
+    /// The mode is what makes the two mutually exclusive — see <see cref="Dsp.OutputCompressorMode"/>
+    /// for why that is one value rather than two switches.
+    /// </para>
+    /// <para>
+    /// Like <see cref="MasterGain"/>, the built-in compressor is independent of
+    /// <see cref="MasterBypassed"/>: reaching for the rack's bypass must not silently disarm the
+    /// product's own safety net.
+    /// </para>
+    /// </remarks>
+    public OutputCompressorMode OutputMode
+    {
+        get => _outputMode;
+        set => _outputMode = Enum.IsDefined(value) ? value : OutputCompressorMode.Off;
+    }
+
+    /// <summary>True when the built-in compressor is the one processing the output.</summary>
+    public bool OutputCompressorEnabled => _outputMode == OutputCompressorMode.Native;
 
     /// <summary>The summed bus. Valid once <see cref="EndBlock"/> has run for the current block.</summary>
     public float[] Bus => _bus;
@@ -423,6 +465,7 @@ internal sealed class MixGraph : IDisposable
         }
 
         _masterChain.SetFormat(format);
+        _outputCompressor.Prepare(format);
 
         // The target may have moved with the rate, so the plan is recomputed and the master
         // re-attached as part of the same edit.
@@ -525,7 +568,7 @@ internal sealed class MixGraph : IDisposable
         return true;
     }
 
-    /// <summary>Applies the master chain to the summed bus, in place.</summary>
+    /// <summary>Applies the master chain, the fader and the output compressor to the summed bus.</summary>
     public void EndBlock(int frames)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -554,6 +597,14 @@ internal sealed class MixGraph : IDisposable
                     bus[i] *= gain;
                 }
             }
+
+            // The output compressor is the last thing before the device, so nothing after it can
+            // clip. It runs after the fader on purpose: a boost dialled in on the fader is then
+            // caught here rather than reaching the device unmanaged.
+            if (OutputCompressorEnabled)
+            {
+                _outputCompressor.Process(_bus, 0, frames);
+            }
         }
 
         _blockOpen = false;
@@ -568,6 +619,7 @@ internal sealed class MixGraph : IDisposable
         }
 
         _masterEngine.ResetChain();
+        _outputCompressor.Reset();
     }
 
     /// <summary>
