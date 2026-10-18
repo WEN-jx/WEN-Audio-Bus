@@ -219,8 +219,16 @@ internal sealed class SharedStream : IDisposable
         return s;
     }
 
+    private bool _disposed;
+
     public void Dispose()
     {
+        // Idempotent on purpose: the cold-switch path disposes the outgoing stream on the
+        // producer thread, and the outer scope still owns it. Releasing a COM object twice
+        // throws, so the guard is load-bearing, not cosmetic.
+        if (_disposed) return;
+        _disposed = true;
+
         try { Client?.Stop(); } catch { }
         if (EventHandle != IntPtr.Zero) Native.CloseHandle(EventHandle);
         if (Capture != null) Marshal.ReleaseComObject(Capture);
@@ -257,7 +265,7 @@ internal static class Log
 
 internal static class Program
 {
-    private static volatile bool _stop;
+    internal static volatile bool _stop;
 
     private static int Main(string[] args)
     {
@@ -270,6 +278,7 @@ internal static class Program
             opts.ContainsKey("tone") ? "tone" :
             opts.ContainsKey("record") ? "record" :
             opts.ContainsKey("run") ? "run" :
+            opts.ContainsKey("switchtest") ? "switchtest" :
             opts.ContainsKey("selftest") ? "selftest" :
             "list";
         Log.Open(opts.TryGetValue("log", out var lp) ? lp : null);
@@ -282,6 +291,7 @@ internal static class Program
                 case "tone": RunTone(opts); return 0;
                 case "record": RunRecord(opts); return 0;
                 case "run": RunRouter(opts); return 0;
+                case "switchtest": return SwitchTest.Run(opts);
                 case "selftest": RunSelfTest(opts); return 0;
                 default:
                     Log.Write($"unknown mode '{mode}'");
@@ -321,6 +331,11 @@ internal static class Program
 
     private static string ReqOpt(Dictionary<string, string> o, string k) =>
         o.TryGetValue(k, out var v) && v != "true" ? v : throw new InvalidOperationException($"missing --{k}");
+
+    // The switch prototype lives in its own file but shares these parsers.
+    internal static int IntOptPublic(Dictionary<string, string> o, string k, int def) => IntOpt(o, k, def);
+    internal static double DblOptPublic(Dictionary<string, string> o, string k, double def) => DblOpt(o, k, def);
+    internal static string ReqOptPublic(Dictionary<string, string> o, string k) => ReqOpt(o, k);
 
     // ---------------------------------------------------------------- list
 
