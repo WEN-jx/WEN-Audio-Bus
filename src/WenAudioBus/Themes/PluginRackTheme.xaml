@@ -130,6 +130,13 @@
 
     <!-- ================= plugin picker ================= -->
 
+    <!--
+        The picker needs its own template, not just a Background. The stock ComboBox template draws
+        the closed box from the system theme, so setting Background on it left a white rectangle in
+        the middle of an otherwise hand-drawn dark panel — the one place the rack showed a control
+        that had not been styled. The item style is inline for the same reason: the dropdown would
+        otherwise be white with white text.
+    -->
     <Style x:Key="RackCombo" TargetType="ComboBox">
         <Setter Property="Height" Value="22" />
         <Setter Property="FontSize" Value="10.5" />
@@ -138,6 +145,105 @@
         <Setter Property="BorderBrush" Value="{StaticResource RackEdgeBrush}" />
         <Setter Property="Padding" Value="5,1" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="ItemContainerStyle">
+            <Setter.Value>
+                <Style TargetType="ComboBoxItem">
+                    <Setter Property="Padding" Value="6,3" />
+                    <Setter Property="Foreground" Value="#FFDCDCDC" />
+                    <Setter Property="FontSize" Value="10.5" />
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="ComboBoxItem">
+                                <Border x:Name="Chrome" Background="Transparent"
+                                        Padding="{TemplateBinding Padding}">
+                                    <ContentPresenter />
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsHighlighted" Value="True">
+                                        <Setter TargetName="Chrome" Property="Background"
+                                                Value="{StaticResource RackAccentBrush}" />
+                                        <Setter Property="Foreground" Value="#FF12161C" />
+                                    </Trigger>
+                                    <Trigger Property="IsEnabled" Value="False">
+                                        <Setter Property="Opacity" Value="0.4" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+            </Setter.Value>
+        </Setter>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ComboBox">
+                    <Grid>
+                        <ToggleButton x:Name="ToggleButton" Focusable="False" ClickMode="Press"
+                                      IsChecked="{Binding IsDropDownOpen, Mode=TwoWay,
+                                                          RelativeSource={RelativeSource TemplatedParent}}">
+                            <ToggleButton.Template>
+                                <ControlTemplate TargetType="ToggleButton">
+                                    <Border x:Name="Chrome" CornerRadius="3"
+                                            Background="{StaticResource RackSurfaceBrush}"
+                                            BorderBrush="{StaticResource RackEdgeBrush}"
+                                            BorderThickness="1">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="16" />
+                                            </Grid.ColumnDefinitions>
+
+                                            <Path Grid.Column="1" HorizontalAlignment="Center"
+                                                  VerticalAlignment="Center"
+                                                  Data="M 0 0 L 4 4 L 8 0"
+                                                  Stroke="#FF8E97A6" StrokeThickness="1.4" />
+                                        </Grid>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Chrome" Property="BorderBrush"
+                                                    Value="{StaticResource RackAccentBrush}" />
+                                        </Trigger>
+                                        <Trigger Property="IsEnabled" Value="False">
+                                            <Setter Property="Opacity" Value="0.4" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </ToggleButton.Template>
+                        </ToggleButton>
+
+                        <ContentPresenter x:Name="ContentSite" IsHitTestVisible="False"
+                                          Content="{TemplateBinding SelectionBoxItem}"
+                                          ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                          Margin="{TemplateBinding Padding}"
+                                          HorizontalAlignment="Left" VerticalAlignment="Center" />
+
+                        <!--
+                            No PopupAnimation: the panel is deliberately static, and the low-power
+                            check counts animation in the product.
+                        -->
+                        <Popup x:Name="PART_Popup" AllowsTransparency="True" Placement="Bottom"
+                               Focusable="False" IsOpen="{TemplateBinding IsDropDownOpen}">
+                            <Border MinWidth="{TemplateBinding ActualWidth}"
+                                    MaxHeight="{TemplateBinding MaxDropDownHeight}"
+                                    CornerRadius="3"
+                                    Background="{StaticResource RackRailBrush}"
+                                    BorderBrush="{StaticResource RackEdgeBrush}"
+                                    BorderThickness="1">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                    <ItemsPresenter />
+                                </ScrollViewer>
+                            </Border>
+                        </Popup>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="ContentSite" Property="Opacity" Value="0.4" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 
     <!-- ================= parameter slider ================= -->

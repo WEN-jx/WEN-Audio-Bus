@@ -75,7 +75,7 @@ internal sealed class RackTrackViewModel : INotifyPropertyChanged
         Action<float> writeGain)
     {
         Key = key ?? throw new ArgumentNullException(nameof(key));
-        _displayName = string.IsNullOrWhiteSpace(displayName) ? key : displayName;
+        _displayName = ReadableName(Key, displayName);
         IsMaster = isMaster;
 
         _gain = readGain();
@@ -154,6 +154,8 @@ internal sealed class RackTrackViewModel : INotifyPropertyChanged
 
     internal void MarkLive(string displayName, bool live)
     {
+        displayName = ReadableName(Key, displayName);
+
         if (!string.IsNullOrWhiteSpace(displayName) && !string.Equals(_displayName, displayName, StringComparison.Ordinal))
         {
             _displayName = displayName;
@@ -166,6 +168,61 @@ internal sealed class RackTrackViewModel : INotifyPropertyChanged
             Raise(nameof(IsLive));
             Raise(nameof(DetailText));
         }
+    }
+
+    /// <summary>
+    /// A readable row name, unpacked from the key when nothing friendlier was ever learned.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// An application that is not playing has no session, and a session is the only place the product
+    /// learns a name from (System Sounds, the session's own name, the file description, the process
+    /// name). A chain restored from settings for an application that has not come back yet therefore
+    /// arrives with nothing but its key — and a key is an identity, deliberately not a label. Showing
+    /// it verbatim put <c>exe:c:\users\...\opencode.exe</c> in the middle of the panel.
+    /// </para>
+    /// <para>
+    /// This <b>unpacks the key rather than inventing anything</b>: it drops the scheme, and for a path
+    /// it takes the file's own name. The key itself is never touched — it is what the chain is stored
+    /// under, and what the mixer and the engine match on.
+    /// </para>
+    /// </remarks>
+    internal static string ReadableName(string key, string? name)
+    {
+        if (!string.IsNullOrWhiteSpace(name) && !string.Equals(name, key, StringComparison.Ordinal))
+        {
+            return name;
+        }
+
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            return name ?? string.Empty;
+        }
+
+        if (key.StartsWith("sys:", StringComparison.Ordinal))
+        {
+            return "System Sounds";
+        }
+
+        if (key.StartsWith("exe:", StringComparison.Ordinal))
+        {
+            string path = key[4..];
+            string file = path[(path.LastIndexOf('\\') + 1)..];
+            int dot = file.LastIndexOf('.');
+            return dot > 0 ? file[..dot] : file;
+        }
+
+        if (key.StartsWith("proc:", StringComparison.Ordinal))
+        {
+            return key[5..];
+        }
+
+        if (key.StartsWith("inst:", StringComparison.Ordinal))
+        {
+            return key[5..];
+        }
+
+        return key;
     }
 
     private void Raise([CallerMemberName] string? name = null) =>
@@ -755,6 +812,7 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     public void SyncTracks(IEnumerable<(string Key, string Name)> live)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
         bool refused = false;
 
         foreach (var (key, name) in live)
@@ -765,12 +823,26 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
             }
 
             seen.Add(key);
+
+            if (!string.IsNullOrWhiteSpace(name))
+            {
+                names[key] = name;
+            }
+
             refused |= !EnsureTrack(key, name);
         }
 
         foreach (var track in _tracks.Values)
         {
-            track.MarkLive(track.DisplayName, seen.Contains(track.Key));
+            // The fresh name is passed through, not the row's own: a row has to follow an application
+            // that has been renamed (or whose description Windows only learns once it plays) rather
+            // than freeze the name it was created with. When the application is not live there is no
+            // fresh name, and the row keeps the last one it knew.
+            string name = names.TryGetValue(track.Key, out var live_)
+                ? live_
+                : track.DisplayName;
+
+            track.MarkLive(name, seen.Contains(track.Key));
         }
 
         if (refused)

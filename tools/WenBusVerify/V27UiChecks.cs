@@ -885,6 +885,88 @@ internal static class V27UiChecks
                 }
             }));
 
+        yield return new TestCase(
+            "V2-7-MOD-015",
+            "A chain with no live application shows a readable name, not its key",
+            CaseKind.Model,
+            "Keys in each of the forms the product builds: sys:, proc:, exe: and inst:.",
+            "Ask the row's name helper what each key should show, then ask it about a name it has already learned.",
+            "Every key unpacks to something a person can read, a real name is never replaced, and the key itself is untouched.",
+            ctx =>
+            {
+                string[] keys =
+                [
+                    "sys:sounds",
+                    "proc:cloudmusic",
+                    "proc:pallas",
+                    @"exe:c:\users\w e n\appdata\local\programs\@opencodedesktop\opencode.exe",
+                    @"exe:E:\WEN Sound Library\src\WenSoundLibrary.App\bin\Release\net10.0-windows\WenSoundLibrary.App.exe",
+                    "inst:{8a1f3c2e}",
+                ];
+
+                var unpacked = keys
+                    .Select(k => new { Key = k, Name = RackTrackViewModel.ReadableName(k, k) })
+                    .ToArray();
+
+                // A name the product has learned from a live session must survive untouched.
+                string learned = RackTrackViewModel.ReadableName("proc:neteasemusic", "网易云音乐");
+
+                // An empty name is the same as "only the key is known".
+                string empty = RackTrackViewModel.ReadableName("proc:cloudmusic", null);
+
+                var evidence =
+                    $"keys: {string.Join(" | ", unpacked.Select(u => $"{u.Key} -> {u.Name}"))}; "
+                    + $"learned: {learned}; empty: {empty}";
+
+                ctx.WriteEvidence("V2-7-chain-names.txt", evidence);
+
+                var problems = new List<string>();
+
+                foreach (var row in unpacked)
+                {
+                    if (row.Key.StartsWith("sys:", StringComparison.Ordinal) && row.Name != "System Sounds")
+                    {
+                        problems.Add($"{row.Key} showed '{row.Name}'");
+                    }
+
+                    if (row.Key.StartsWith("proc:", StringComparison.Ordinal)
+                        && row.Name != row.Key[5..])
+                    {
+                        problems.Add($"{row.Key} showed '{row.Name}'");
+                    }
+
+                    if (row.Key.StartsWith("exe:", StringComparison.Ordinal))
+                    {
+                        // The file's own name, without the folder and without the extension.
+                        if (row.Name.Contains('\\') || row.Name.Contains(':'))
+                        {
+                            problems.Add($"{row.Key} still showed a path: '{row.Name}'");
+                        }
+
+                        if (row.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                        {
+                            problems.Add($"{row.Key} still showed an extension: '{row.Name}'");
+                        }
+                    }
+                }
+
+                if (learned != "网易云音乐")
+                {
+                    problems.Add($"a learned name was replaced by '{learned}'");
+                }
+
+                if (empty != "cloudmusic")
+                {
+                    problems.Add($"an empty name produced '{empty}'");
+                }
+
+                return problems.Count == 0
+                    ? CaseVerdict.Pass(
+                        $"keys unpack to {string.Join(", ", unpacked.Select(u => u.Name))}; "
+                        + "a learned name is kept", evidence)
+                    : CaseVerdict.Fail(string.Join("; ", problems), evidence);
+            });
+
         // ================= Runtime: the real plugin, in a real child process =================
 
         yield return new TestCase(

@@ -214,3 +214,22 @@ dotnet build tools\WenBusRouter\WenBusRouter.csproj -c Release
 - **未做**：没有维护「哪些插件是压缩器」的持久记录，因此上面第 3 层的识别依赖扫描目录信息；
   重启后仅凭快照恢复的插件不会再被自动识别为压缩器（第 1、2 层不受影响）。
 
+### 8.5 看真实界面时发现并修掉的两处缺陷
+
+这两处都不是新功能，是**把新版真正跑起来、截图看**才发现的：
+
+1. **插件选择框是白底的一块**。`RackCombo` 只设了 `Background`，而 WPF 默认 ComboBox 模板在 Aero
+   下**忽略**它——机架里其它控件都是手绘模板的，只有它漏了，于是在深色面板中间留了一个白洞。
+   已改为完整 `ControlTemplate` + 内联 `ComboBoxItem` 样式（下拉项也会跟着深色）。
+   刻意**不加** `PopupAnimation`：产品的低功耗检查会数动画。
+2. **链条名显示的是原始 key**（`proc:cloudmusic`、`exe:c:\users\...\opencode.exe`）。
+   根因有二：不在播放的应用没有 session，而 session 是产品**唯一**能学到友好名的地方，所以恢复出来的
+   链条只剩 key；而且 `SyncTracks` 里写的是 `track.MarkLive(track.DisplayName, …)`——把行**自己**的名字
+   传回去，等于永远不更新。已加 `ReadableName`：**只从 key 解包、不发明任何东西**
+   （去 scheme、取文件名去扩展名），并修正 `SyncTracks` 传递真实名字。
+   证据：新增 `V2-7-MOD-015`，用本机真实 key 验证
+   （`exe:…\opencode.exe → opencode`、`sys:sounds → System Sounds`、真实中文名不被覆盖）。
+
+**未做（更彻底的修法）**：把友好名**存进设置**，这样恢复时显示的是用户当时看到的那个名字，
+而不是从 key 反推。这需要动设置结构，留作后续。
+
