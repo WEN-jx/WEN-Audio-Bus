@@ -1,3 +1,5 @@
+using WenAudioBus.Core.Dsp;
+
 namespace WenAudioBus.ViewModels;
 
 /// <summary>
@@ -19,3 +21,26 @@ namespace WenAudioBus.ViewModels;
 /// <param name="Suggest">True when the user should be offered the output compressor.</param>
 /// <param name="Reason">A sentence explaining the conclusion, ready to show.</param>
 internal readonly record struct LevelHintReading(bool Suggest, string Reason);
+
+/// <summary>
+/// When the balance hint is worth offering.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The hint proposes turning compression on. The measurement behind it describes what the
+/// applications are producing, and that does not change when WEN compresses its own output — so once
+/// a compressor mode has been chosen, the same verdict would be reached again on every refresh and
+/// the strip would keep coming back to ask for something the user has already answered.
+/// </para>
+/// <para>
+/// The rule is therefore one line: offer it only while the output compressor is off. It lives here,
+/// away from both the meter and the panel, so it can be stated once and checked directly.
+/// </para>
+/// </remarks>
+internal static class LevelHintPolicy
+{
+    /// <param name="advisorSuggests">The measurement's verdict.</param>
+    /// <param name="mode">The output compressor setting the user has chosen.</param>
+    public static bool ShouldOffer(bool advisorSuggests, OutputCompressorMode mode) =>
+        advisorSuggests && mode == OutputCompressorMode.Off;
+}

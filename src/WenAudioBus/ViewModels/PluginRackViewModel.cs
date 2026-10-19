@@ -463,6 +463,10 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
             Raise(nameof(OutputModeText));
             Raise(nameof(OutputAmount));
             Raise(nameof(ShowOutputPluginWarning));
+
+            // Choosing a mode answers the balance hint, so the strip goes away the moment it is
+            // clicked rather than waiting for the next measurement to agree.
+            Raise(nameof(HasLevelHint));
             CaptureSoon();
         }
     }
@@ -674,9 +678,10 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     /// <remarks>
     /// A <b>suggestion</b>, not a warning: it is true only when the measured gap is large, and the
     /// rest of the time the panel says nothing at all. See <see cref="LevelBalanceAdvisor"/> for the
-    /// thresholds and why they are set where they are.
+    /// thresholds and why they are set where they are, and <see cref="LevelHintPolicy"/> for why it
+    /// also goes quiet as soon as a compressor mode has been chosen.
     /// </remarks>
-    public bool HasLevelHint => _hint?.Suggest == true;
+    public bool HasLevelHint => LevelHintPolicy.ShouldOffer(_hint?.Suggest == true, OutputMode);
 
     /// <summary>The hint's sentence, or empty when there is nothing worth saying.</summary>
     public string LevelHintText => _hint?.Reason ?? string.Empty;

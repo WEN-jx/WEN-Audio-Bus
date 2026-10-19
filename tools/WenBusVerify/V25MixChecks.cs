@@ -4,6 +4,7 @@ using WenAudioBus.Core.Audio;
 using WenAudioBus.Core.Dsp;
 using WenAudioBus.Core.Dsp.Stages;
 using WenAudioBus.Core.Settings;
+using WenAudioBus.ViewModels;
 
 namespace WenBusVerify;
 
@@ -1100,11 +1101,11 @@ internal static class V25MixChecks
 
         yield return new TestCase(
             "V2-5-MIX-021",
-            "The balance hint is offered only when the applications really are uneven",
+            "The balance hint is offered only when the applications really are uneven, and only while no compressor is running",
             CaseKind.Model,
-            "Five situations: one application alone, two at the same level, a large gap, a quiet outlier, and two quiet applications.",
-            "Feed each set of measured peaks to the advisor and read its verdict.",
-            "Only the genuinely large gap suggests compressing; a quiet outlier is ignored; the meter clamps its input.",
+            "Five measuring situations, plus the offer/withhold decision in each of the three output modes.",
+            "Feed each set of measured peaks to the advisor, then put its verdict through the offer policy.",
+            "Only the genuinely large gap suggests compressing; a quiet outlier is ignored; the meter clamps its input; the offer is withheld once any compressor mode is chosen.",
             ctx =>
             {
                 var alone = LevelBalanceAdvisor.Assess(new[] { new SessionPeak("A", 0.5f) });
@@ -1139,6 +1140,14 @@ internal static class V25MixChecks
                 float clampedLow = SessionMeter.Sanitize(-1f);
                 float clampedNaN = SessionMeter.Sanitize(float.NaN);
 
+                // The same verdict, put through the offer policy in each mode. The measurement does not
+                // change when WEN compresses, so without this gate the strip would return on every
+                // refresh to ask for something the user has already answered.
+                bool offeredOff = LevelHintPolicy.ShouldOffer(uneven.Suggest, OutputCompressorMode.Off);
+                bool offeredNative = LevelHintPolicy.ShouldOffer(uneven.Suggest, OutputCompressorMode.Native);
+                bool offeredPlugin = LevelHintPolicy.ShouldOffer(uneven.Suggest, OutputCompressorMode.Plugin);
+                bool offeredWhenEven = LevelHintPolicy.ShouldOffer(even.Suggest, OutputCompressorMode.Off);
+
                 var evidence = JsonSerializer.Serialize(new
                 {
                     alone = alone.Suggest,
@@ -1151,6 +1160,10 @@ internal static class V25MixChecks
                     clampedHigh,
                     clampedLow,
                     clampedNaN,
+                    offeredOff,
+                    offeredNative,
+                    offeredPlugin,
+                    offeredWhenEven,
                 });
 
                 ctx.WriteEvidence("V2-5-balance-hint.json", evidence);
@@ -1193,10 +1206,18 @@ internal static class V25MixChecks
                     problems.Add($"the meter sanitiser returned {clampedHigh} / {clampedLow} / {clampedNaN}");
                 }
 
+                if (!offeredOff || offeredNative || offeredPlugin || offeredWhenEven)
+                {
+                    problems.Add(
+                        $"the offer policy returned off={offeredOff}, native={offeredNative}, "
+                        + $"plugin={offeredPlugin}, even={offeredWhenEven}; only off-and-uneven may offer");
+                }
+
                 return problems.Count == 0
                     ? CaseVerdict.Pass(
                         $"gap {uneven.SpreadDb:0.0} dB offered (loudest '{uneven.LoudestName}'); "
-                        + $"even, outlier and quiet gaps stay silent", evidence)
+                        + "even, outlier and quiet gaps stay silent; the offer is withheld in the "
+                        + "native and plugin modes", evidence)
                     : CaseVerdict.Fail(string.Join("; ", problems), evidence);
             });
 
