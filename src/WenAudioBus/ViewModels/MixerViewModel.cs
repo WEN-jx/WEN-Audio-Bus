@@ -110,6 +110,10 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         // is built here rather than in Start because the windows are bound to it from the first
         // frame; nothing is loaded and no child process is started until a plugin is added.
         Plugins = new PluginRackViewModel(settings, readLevelHint: ReadLevelHint);
+
+        // The console strips show each chain's gain and plugin count, so the mixer follows the rack's
+        // own change notice. Same objects, same thread: nothing is copied and no clock is added.
+        Plugins.PropertyChanged += OnPluginsChanged;
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -420,7 +424,8 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
                     app,
                     QueueVolume,
                     (id, mute) => TrySetMute(id, mute),
-                    OnRowDragStateChanged);
+                    OnRowDragStateChanged,
+                    SetChannelGain);
                 _rows[app.Key] = row;
             }
 
@@ -477,6 +482,7 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         // tick, which is why the rack needs no timer of its own.
         Plugins.SyncTracks(mixer.Select(row => (row.Key, row.DisplayName)));
         Plugins.RefreshEngineStates();
+        RefreshChainSummaries();
     }
 
     /// <summary>
@@ -498,6 +504,64 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     {
         var advice = LevelBalanceAdvisor.Assess(_discovery.ReadSessionPeaks());
         return new LevelHintReading(advice.Suggest, advice.Reason);
+    }
+
+    /// <summary>
+    /// Keeps every strip's insert line and gain fader in step with the rack.
+    /// </summary>
+    /// <remarks>
+    /// Both values belong to the chain row — the chain is the rack's object and the gain is the mix
+    /// graph's fader. The mixer only reads them across, on the tick it already runs. The rack's own
+    /// change notice is followed as well, so a plugin added while the rack is open is already on the
+    /// strip when the console comes back; that is a notification, not a clock.
+    /// </remarks>
+    private void RefreshChainSummaries()
+    {
+        foreach (var row in MixerChannels)
+        {
+            SyncChain(row);
+        }
+
+        foreach (var row in OtherApps)
+        {
+            SyncChain(row);
+        }
+    }
+
+    private void SyncChain(AudioAppViewModel row)
+    {
+        var track = Plugins.FindRow(row.Key);
+        row.ApplyGain(track is not null, track?.Gain ?? 1f);
+        row.ApplyChain(track?.Chain.Slots.Count ?? 0);
+    }
+
+    private void OnPluginsChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(PluginRackViewModel.GraphText))
+        {
+            RefreshChainSummaries();
+        }
+    }
+
+    /// <summary>Writes a channel strip's gain through to its chain row.</summary>
+    private void SetChannelGain(string key, float gain)
+    {
+        if (Plugins.FindRow(key) is { } track)
+        {
+            track.Gain = gain;
+        }
+    }
+
+    /// <summary>
+    /// Opens the rack on one channel's chain — what a strip's insert line is for.
+    /// </summary>
+    public void OpenChain(string key)
+    {
+        if (Plugins.FindRow(key) is { } track)
+        {
+            Plugins.SelectedChain = track;
+            Plugins.IsVisible = true;
+        }
     }
 
     /// <summary>
@@ -558,6 +622,7 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         _registry.Dispose();
         _rows.Clear();
 
+        Plugins.PropertyChanged -= OnPluginsChanged;
         Plugins.Dispose();
     }
 }

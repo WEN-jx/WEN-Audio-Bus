@@ -5,250 +5,543 @@
         xmlns:views="clr-namespace:WenAudioBus.Views"
         Title="WEN Audio Bus"
         AutomationProperties.AutomationId="WenFullMixer"
-        Width="900" Height="640"
-        MinWidth="620" MinHeight="480"
+        Width="1200" Height="700"
+        MinWidth="820" MinHeight="560"
         WindowStartupLocation="CenterScreen"
         Background="#FF1B1E24">
 
     <!--
-        The full mixer. Same rows, same control objects and same ordering as the
-        compact panel - only more room, and no channel limit.
+        The full mixer, drawn as a console: one column per application, plus the output as a column
+        of its own on the right.
+
+        The column shape is V1's — icon, name, vertical fader, percentage, mute — with the room the
+        full window has used to put something above the fader (what is inserted on that channel) and
+        below it (its two volumes and its switches). Each column therefore reads in signal order, top
+        to bottom, and the master column puts the output compressor under the master fader because
+        that is where it sits in the chain.
+
+        Two volumes per channel, never one: 音量 is the Windows session volume (0-100%, capped by the
+        operating system) and 增益 is WEN's own gain in the mix graph (0-200%, the only way past
+        100%). They are drawn in different colours for that reason.
 
         Closing this window only hides it; WEN keeps running in the tray.
     -->
     <Window.Resources>
         <!--
-            Identities the mixer is deliberately not showing as channels. They are
-            still listed, read-only, so nothing WEN knows about becomes invisible.
+            An identity WEN knows about but is not showing as a channel. Kept, read-only, so nothing
+            the product has discovered becomes invisible. Drawn as a chip: the console has no column
+            for an application that is not using the audio device.
         -->
-        <DataTemplate x:Key="OtherAppTemplate">
-            <Grid Margin="0,3,0,3">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-
-                <TextBlock Text="{Binding Glyph}" Foreground="{Binding StateBrush}"
-                           FontSize="11" Margin="0,0,8,0" VerticalAlignment="Center" />
-
-                <StackPanel Grid.Column="1">
-                    <TextBlock Text="{Binding DisplayName}" FontSize="12"
-                               Foreground="#FF9A9A9A" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Text="{Binding DiagnosticText}" FontSize="10"
-                               Foreground="#FF6A6A6A" TextTrimming="CharacterEllipsis" Margin="0,1,0,0" />
+        <DataTemplate x:Key="OtherAppChipTemplate">
+            <Border Margin="0,0,6,0" Padding="7,3" CornerRadius="4"
+                    Background="#FF20242B" BorderBrush="#FF2E353F" BorderThickness="1">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="{Binding Glyph}" Foreground="{Binding StateBrush}"
+                               FontSize="9" Margin="0,0,5,0" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding DisplayName}" ToolTip="{Binding DiagnosticText}"
+                               FontSize="10" Foreground="#FF8E97A6" MaxWidth="180"
+                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding StateText}" Foreground="{Binding StateBrush}"
+                               FontSize="9" Margin="6,0,0,0" VerticalAlignment="Center" />
                 </StackPanel>
+            </Border>
+        </DataTemplate>
 
-                <TextBlock Grid.Column="2" Text="{Binding StateText}" FontSize="11"
-                           Foreground="{Binding StateBrush}" Margin="10,0,0,0"
-                           VerticalAlignment="Center" />
-            </Grid>
+        <!--
+            One console column.
+
+            It lives here rather than in the shared theme because the insert line is a button with a
+            handler, and a handler needs a code-behind: the compact panel's channel template stays in
+            the theme untouched, which is also what keeps V1 exactly as it was.
+        -->
+        <DataTemplate x:Key="ConsoleChannelTemplate">
+            <Border Width="112" Margin="0,0,8,0" CornerRadius="6"
+                    Background="#FF232830" BorderBrush="#FF323A46" BorderThickness="1"
+                    Padding="8,8,8,6">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Icon, with a glyph stand-in when the shell could not supply one. -->
+                    <Grid Grid.Row="0" Width="30" Height="30" HorizontalAlignment="Center">
+                        <TextBlock Text="{Binding IconGlyph}"
+                                   FontFamily="Segoe MDL2 Assets" FontSize="19"
+                                   Foreground="#FF8E97A6"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasIcon}" Value="False">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+
+                        <Image Source="{Binding Icon}" Width="28" Height="28" Stretch="Uniform">
+                            <Image.Style>
+                                <Style TargetType="Image">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasIcon}" Value="False">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Image.Style>
+                        </Image>
+                    </Grid>
+
+                    <TextBlock Grid.Row="1" Margin="0,6,0,0"
+                               Text="{Binding DisplayName}"
+                               ToolTip="{Binding DisplayName}"
+                               FontSize="10.5" Foreground="{StaticResource PanelTextBrush}"
+                               TextAlignment="Center" TextTrimming="CharacterEllipsis" />
+
+                    <!-- What is inserted on this channel; clicking it opens the chain. -->
+                    <Button Grid.Row="2" Margin="0,5,0,0"
+                            Style="{StaticResource ConsoleInsertButton}"
+                            Content="{Binding InsertText}"
+                            Foreground="{Binding InsertBrush}"
+                            ToolTip="这条通道的插件链：点一下在机架里打开"
+                            Click="OnOpenChainForChannel" />
+
+                    <!-- The two volumes, side by side and labelled, so neither can be mistaken. -->
+                    <Grid Grid.Row="3" Margin="0,6,0,0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <Grid Grid.Row="0" HorizontalAlignment="Center">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="38" />
+                                <ColumnDefinition Width="34" />
+                            </Grid.ColumnDefinitions>
+
+                            <TextBlock Grid.Column="0" Text="音量"
+                                       FontSize="9" Foreground="#FF7A8490" TextAlignment="Center" />
+
+                            <TextBlock Grid.Column="1" Text="增益"
+                                       FontSize="9" Foreground="#FF7A8490" TextAlignment="Center" />
+                        </Grid>
+
+                        <!-- A groove, so the filled part of each fader reads as travel. -->
+                        <Border Grid.Row="1" Margin="0,3,0,0" CornerRadius="4" Padding="0,6"
+                                HorizontalAlignment="Center"
+                                Background="{StaticResource ConsoleWellBrush}">
+                            <Grid HorizontalAlignment="Center">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="38" />
+                                    <ColumnDefinition Width="34" />
+                                </Grid.ColumnDefinitions>
+
+                                <controls:ClickSlider Grid.Column="0"
+                                                      Value="{Binding Volume, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                      IsEnabled="{Binding VolumeAvailable}"
+                                                      ToolTip="音量：这个应用在 Windows 里的音量（0–100%）">
+                                    <controls:ClickSlider.Style>
+                                        <Style TargetType="controls:ClickSlider"
+                                               BasedOn="{StaticResource ConsoleVolumeSlider}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding VolumeAvailable}" Value="False">
+                                                    <Setter Property="Opacity" Value="0.22" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </controls:ClickSlider.Style>
+                                </controls:ClickSlider>
+
+                                <controls:ClickSlider Grid.Column="1" Margin="6,0,0,0"
+                                                      Value="{Binding Gain, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                      IsEnabled="{Binding GainAvailable}"
+                                                      ToolTip="增益：WEN 自己加的，100% 为默认，可到 200%（+6 dB）。只有音频流经 WEN 时才生效。">
+                                    <controls:ClickSlider.Style>
+                                        <Style TargetType="controls:ClickSlider"
+                                               BasedOn="{StaticResource ConsoleGainSlider}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding GainAvailable}" Value="False">
+                                                    <Setter Property="Opacity" Value="0.22" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </controls:ClickSlider.Style>
+                                </controls:ClickSlider>
+                            </Grid>
+                        </Border>
+                    </Grid>
+
+                    <Grid Grid.Row="4" Margin="0,4,0,0" HorizontalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="38" />
+                            <ColumnDefinition Width="34" />
+                        </Grid.ColumnDefinitions>
+
+                        <TextBlock Grid.Column="0" Text="{Binding VolumeText}"
+                                   FontSize="10.5" Foreground="{Binding VolumeBrush}"
+                                   TextAlignment="Center" />
+
+                        <TextBlock Grid.Column="1" Text="{Binding GainText}" Margin="6,1,0,0"
+                                   FontSize="9" Foreground="{Binding GainBrush}"
+                                   TextAlignment="Center" />
+                    </Grid>
+
+                    <ToggleButton Grid.Row="5" Margin="0,6,0,0" HorizontalAlignment="Center"
+                                  Style="{StaticResource MixerMuteButton}"
+                                  IsChecked="{Binding Mute, Mode=TwoWay}"
+                                  IsEnabled="{Binding VolumeAvailable}"
+                                  Content="{Binding MuteGlyph}"
+                                  Foreground="{Binding VolumeBrush}"
+                                  ToolTip="静音 / 取消静音" />
+                </Grid>
+            </Border>
         </DataTemplate>
     </Window.Resources>
 
-    <Grid Margin="24">
+    <Grid x:Name="Root" Margin="14">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- Identity, and the way into the plugin rack. -->
+        <!-- Identity, the diagnostics, and the way into the plugin rack. -->
         <Grid Grid.Row="0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <StackPanel Grid.Column="0">
+            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                 <TextBlock Text="{Binding ProductName}"
-                           FontSize="20" FontWeight="SemiBold" Foreground="#FFF0F0F0" />
-                <TextBlock Margin="0,3,0,0" FontSize="11.5" Foreground="#FF9A9A9A">
+                           FontSize="18" FontWeight="SemiBold" Foreground="#FFF0F0F0" />
+                <TextBlock Margin="12,2,0,0" FontSize="10.5" Foreground="#FF7A8490">
                     <Run Text="{Binding VersionText, Mode=OneWay}" />
                     <Run Text="  ·  " />
                     <Run Text="{Binding StageText, Mode=OneWay}" />
                 </TextBlock>
             </StackPanel>
 
-            <!--
-                The rack is a second view of the same window rather than a second window: the
-                channels and the chains belong to the same set of applications, and putting them
-                side by side would halve the room for both in a 900-pixel-wide panel.
-            -->
-            <ToggleButton Grid.Column="1" VerticalAlignment="Top"
-                          Content="插件链"
-                          Style="{StaticResource RackMiniToggle}"
-                          IsChecked="{Binding Plugins.IsVisible, Mode=TwoWay}"
-                          ToolTip="显示 / 隐藏插件链" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                <ToggleButton x:Name="DiagnosticsToggle" Content="诊断" Margin="0,0,6,0"
+                              Style="{StaticResource RackMiniToggle}"
+                              ToolTip="显示 / 隐藏诊断信息" />
+
+                <!--
+                    The rack is a second view of the same window rather than a second window: the
+                    channels and the chains belong to the same applications. It replaces the console
+                    only while it is open, and it starts hidden.
+                -->
+                <ToggleButton Content="插件链"
+                              Style="{StaticResource RackMiniToggle}"
+                              IsChecked="{Binding Plugins.IsVisible, Mode=TwoWay}"
+                              ToolTip="显示 / 隐藏插件链" />
+            </StackPanel>
         </Grid>
 
-        <!-- Scope statement -->
-        <Border Grid.Row="1" Margin="0,14,0,0" Padding="12" CornerRadius="6"
-                Background="#FF232830" BorderBrush="#FF323A46" BorderThickness="1">
-            <TextBlock Text="{Binding BoundaryText}"
-                       FontSize="11.5" Foreground="#FF9AA3B0"
-                       TextWrapping="Wrap" LineHeight="17" />
-        </Border>
+        <!-- The console, or the rack in its place. -->
+        <Grid Grid.Row="1" Margin="0,12,0,0">
+            <Border Padding="10" CornerRadius="8"
+                    Background="#FF1E2229" BorderBrush="#FF2A313A" BorderThickness="1">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Visibility" Value="Visible" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Plugins.IsVisible}" Value="True">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
 
-        <!--
-            System master volume: the volume of the current default output
-            device. Deliberately its own bordered section, above the channels and
-            visually distinct from them, because it is an endpoint value and not
-            one application's value. The two must never read as the same thing.
-        -->
-        <Border Grid.Row="2" Margin="0,14,0,0" Padding="12,10" CornerRadius="6"
-                Background="#FF232830" BorderBrush="#FF323A46" BorderThickness="1"
-                DataContext="{Binding MasterRow}">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
+                <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+    
+                    <!-- The channel columns: as many as the applications, scrolling sideways. -->
+                    <Grid Grid.Column="0">
+                        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                            <ItemsControl ItemsSource="{Binding MixerChannels}"
+                                          ItemTemplate="{StaticResource ConsoleChannelTemplate}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                            </ItemsControl>
+                        </ScrollViewer>
+    
+                        <TextBlock Text="当前没有 App 正在输出声音"
+                                   FontSize="12" Foreground="#FF6A6A6A"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasMixerChannels}" Value="False">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Grid>
+    
+                    <!--
+                        The output, as a column of its own.
+    
+                        This is the endpoint value, not one application's, so it is divided off rather
+                        than placed among the channels (docs/Product Constitution.md §4.3). Reading top
+                        to bottom it is also the output chain: the system volume, then the compressor
+                        that sits after it.
+                    -->
+                    <!-- A divider, so the output reads as the end of the console and not as another app. -->
+                    <Border Grid.Column="1" Width="1" HorizontalAlignment="Left"
+                            Margin="8,4,0,4" Background="#FF333B46" />
+    
+                    <Border Grid.Column="1" Width="184" Margin="20,0,0,0" CornerRadius="6"
+                            Background="#FF212630" BorderBrush="#FF3A4453" BorderThickness="1"
+                            Padding="10">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+    
+                            <StackPanel Grid.Row="0" DataContext="{Binding MasterRow}">
+                                <TextBlock Text="输出" FontSize="10" Foreground="#FF7A8490" />
+    
+                                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                    <TextBlock Text="&#xE767;" FontFamily="Segoe MDL2 Assets" FontSize="13"
+                                               Foreground="{Binding VolumeBrush}"
+                                               VerticalAlignment="Center" Margin="0,0,7,0" />
+                                    <TextBlock Text="系统主音量" FontSize="12" FontWeight="SemiBold"
+                                               Foreground="#FFDCDCDC" VerticalAlignment="Center" />
+                                </StackPanel>
+    
+                                <TextBlock Text="{Binding DeviceName}" ToolTip="{Binding DeviceName}"
+                                           FontSize="9.5" Foreground="#FF8E97A6" Margin="0,3,0,0"
+                                           TextWrapping="Wrap" MaxHeight="28" />
+    
+                                <TextBlock Text="{Binding ControlNote}" FontSize="9" Foreground="#FFD9A441"
+                                           TextWrapping="Wrap" Margin="0,2,0,0">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding HasControlNote}" Value="False">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </StackPanel>
+    
+                            <Grid Grid.Row="1" Margin="0,8,0,0" DataContext="{Binding MasterRow}">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+    
+                                <TextBlock Grid.Row="0" Text="音量" FontSize="9" Foreground="#FF7A8490"
+                                           TextAlignment="Center" />
+    
+                                <Border Grid.Row="1" Margin="0,3,0,0" CornerRadius="4" Padding="0,6"
+                                        Width="52" HorizontalAlignment="Center"
+                                        Background="{StaticResource ConsoleWellBrush}">
+                                    <controls:ClickSlider Width="40"
+                                                          Value="{Binding Volume, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                          IsEnabled="{Binding VolumeAvailable}"
+                                                          ToolTip="系统主音量（当前默认输出设备，0–100%）">
+                                        <controls:ClickSlider.Style>
+                                            <Style TargetType="controls:ClickSlider"
+                                                   BasedOn="{StaticResource ConsoleVolumeSlider}">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding VolumeAvailable}" Value="False">
+                                                        <Setter Property="Opacity" Value="0.22" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </controls:ClickSlider.Style>
+                                    </controls:ClickSlider>
+                                </Border>
+                            </Grid>
+    
+                            <StackPanel Grid.Row="2" DataContext="{Binding MasterRow}">
+                                <TextBlock Text="{Binding VolumeText}" FontSize="14"
+                                           Foreground="{Binding VolumeBrush}" TextAlignment="Center" />
+    
+                                <ToggleButton Margin="0,6,0,0" HorizontalAlignment="Center"
+                                              Style="{StaticResource MixerMuteButton}"
+                                              IsChecked="{Binding Mute, Mode=TwoWay}"
+                                              IsEnabled="{Binding VolumeAvailable}"
+                                              Content="{Binding MuteGlyph}"
+                                              Foreground="{Binding VolumeBrush}"
+                                              ToolTip="系统静音 / 取消静音" />
+                            </StackPanel>
+    
+                            <!--
+                                The output stage. Bound to the rack, because the compressor is the rack's
+                                and there is exactly one of it; this is a second place to reach the same
+                                value, not a second setting.
+                            -->
+                            <StackPanel Grid.Row="3" Margin="0,10,0,0"
+                                        DataContext="{Binding DataContext.Plugins, ElementName=Root}">
+                                <Border Height="1" Background="#FF323A46" Margin="0,0,0,8" />
+    
+                                <TextBlock Text="输出压缩" FontSize="10" Foreground="#FF7A8490" />
+    
+                                <TextBlock Text="{Binding OutputModeText}" FontSize="9.5"
+                                           Foreground="#FF6F7A88" Margin="0,3,0,0" TextWrapping="Wrap" />
+    
+                                <WrapPanel Margin="0,5,0,0">
+                                    <Button Content="关闭" Style="{StaticResource RackMiniButton}"
+                                            Click="OnOutputOff" ToolTip="输出不做压缩" />
+                                    <Button Content="内置" Style="{StaticResource RackMiniButton}"
+                                            Click="OnOutputNative"
+                                            ToolTip="WEN 自带的简易压缩器：零延迟、开销极小、不用装插件" />
+                                    <Button Content="VST3" Style="{StaticResource RackMiniButton}"
+                                            Click="OnOutputPlugin"
+                                            ToolTip="把输出交给插件链上的压缩器；内置会同时让位" />
+                                </WrapPanel>
+    
+                                <StackPanel Margin="0,6,0,0">
+                                    <StackPanel.Style>
+                                        <Style TargetType="StackPanel">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsOutputNative}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </StackPanel.Style>
+    
+                                    <TextBlock Text="强度" FontSize="9.5" Foreground="#FF7A8490" />
+    
+                                    <controls:ClickSlider Height="16" Margin="0,2,0,0"
+                                                          Style="{StaticResource MasterVolumeSlider}"
+                                                          Minimum="0" Maximum="1"
+                                                          Value="{Binding OutputAmount, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                          ToolTip="一个旋钮：同时设定阈值、比率、起始/释放和补偿量" />
+    
+                                    <TextBlock Text="{Binding ReductionText}" FontSize="9"
+                                               Foreground="#FF8E97A6" Margin="0,2,0,0" />
+                                </StackPanel>
+    
+                                <!-- The balance hint, where the output is: this is the thing it offers to fix. -->
+                                <Border Margin="0,8,0,0" Padding="6,5" CornerRadius="4"
+                                        Background="#FF2C2620" BorderBrush="#FF4A3F2A" BorderThickness="1">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding HasLevelHint}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+    
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding LevelHintText}" FontSize="9"
+                                                   Foreground="#FFD8C8A8" TextWrapping="Wrap" />
+    
+                                        <Button Content="一键平衡" HorizontalAlignment="Left" Margin="0,5,0,0"
+                                                Style="{StaticResource RackMiniButton}"
+                                                Click="OnApplyLevelHint"
+                                                ToolTip="打开内置压缩器，把过响的软件压下来" />
+                                    </StackPanel>
+                                </Border>
+    
+                                <TextBlock Margin="0,6,0,0" FontSize="9" Foreground="#FFE0B47A"
+                                           TextWrapping="Wrap"
+                                           Text="主链上还有插件。若其中有压缩器，它会和内置压缩器同时工作——请二选一。">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding ShowOutputPluginWarning}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </Border>
 
-                <TextBlock Grid.Column="0" Text="&#xE767;"
-                           FontFamily="Segoe MDL2 Assets" FontSize="15"
-                           Foreground="{Binding VolumeBrush}"
-                           VerticalAlignment="Center" Margin="0,0,10,0" />
-
-                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                    <TextBlock FontSize="12.5" FontWeight="SemiBold"
-                               Foreground="#FFDCDCDC" TextTrimming="CharacterEllipsis">
-                        <Run Text="{Binding Title, Mode=OneWay}" />
-                        <Run Text="  ·  " Foreground="#FF7A8490" FontWeight="Normal" />
-                        <Run Text="{Binding DeviceName, Mode=OneWay}"
-                             Foreground="#FF9A9A9A" FontWeight="Normal" />
-                    </TextBlock>
-                    <TextBlock Text="{Binding ControlNote}" FontSize="10" Foreground="#FF7A8490"
-                               TextTrimming="CharacterEllipsis" Margin="0,1,0,0">
-                        <TextBlock.Style>
-                            <Style TargetType="TextBlock">
+            <!-- The plugin rack, in the same slot as the console. -->
+            <views:PluginRackPanel DataContext="{Binding Plugins}">
+                <views:PluginRackPanel.Style>
+                    <Style TargetType="views:PluginRackPanel">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsVisible}" Value="True">
                                 <Setter Property="Visibility" Value="Visible" />
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding HasControlNote}" Value="False">
-                                        <Setter Property="Visibility" Value="Collapsed" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </TextBlock.Style>
-                    </TextBlock>
-                </StackPanel>
-
-                <controls:ClickSlider Grid.Column="2" Width="200" Margin="14,0,12,0"
-                                      Style="{StaticResource MasterVolumeSlider}"
-                                      VerticalAlignment="Center"
-                                      Value="{Binding Volume, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                      IsEnabled="{Binding VolumeAvailable}"
-                                      ToolTip="系统主音量（当前默认输出设备，0–100%）" />
-
-                <TextBlock Grid.Column="3" Text="{Binding VolumeText}"
-                           Width="42" TextAlignment="Right"
-                           FontSize="12" Foreground="{Binding VolumeBrush}"
-                           VerticalAlignment="Center" />
-
-                <ToggleButton Grid.Column="4" Margin="10,0,0,0"
-                              Style="{StaticResource MixerMuteButton}"
-                              VerticalAlignment="Center"
-                              IsChecked="{Binding Mute, Mode=TwoWay}"
-                              IsEnabled="{Binding VolumeAvailable}"
-                              Content="{Binding MuteGlyph}"
-                              Foreground="{Binding VolumeBrush}"
-                              ToolTip="系统静音 / 取消静音" />
-            </Grid>
-        </Border>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </views:PluginRackPanel.Style>
+            </views:PluginRackPanel>
+        </Grid>
 
         <!--
-            The same space holds either the channels or the plugin rack, never both: a 900-pixel
-            panel split in two would leave neither half usable. The rack is hidden by default, which
-            is also the V2-7 rollback: with the toggle off, this window is the V1 window.
+            Everything WEN knows about that is not using the device right now. Chips rather than
+            columns: the console is the applications that are actually producing sound.
         -->
-        <Grid Grid.Row="3" Margin="0,16,0,0">
-        <ScrollViewer VerticalScrollBarVisibility="Auto">
-            <ScrollViewer.Style>
-                <Style TargetType="ScrollViewer">
-                    <Setter Property="Visibility" Value="Visible" />
-                    <Style.Triggers>
-                        <DataTrigger Binding="{Binding Plugins.IsVisible}" Value="True">
-                            <Setter Property="Visibility" Value="Collapsed" />
-                        </DataTrigger>
-                    </Style.Triggers>
-                </Style>
-            </ScrollViewer.Style>
-            <StackPanel>
-                <TextBlock Text="当前音频活动" FontSize="13" FontWeight="SemiBold" Foreground="#FFCFCFCF" />
+        <Grid Grid.Row="2" Margin="0,8,0,0"
+              Visibility="{Binding HasOtherApps, Converter={StaticResource BoolToVis}}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
 
-                <ItemsControl ItemsSource="{Binding MixerChannels}" Margin="0,10,0,0"
-                              ItemTemplate="{StaticResource MixerChannelTemplate}">
+            <TextBlock Grid.Column="0" Text="其他已发现的应用（无近期音频活动）"
+                       FontSize="10" Foreground="#FF6A6A6A" VerticalAlignment="Center"
+                       Margin="0,0,10,0" />
+
+            <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Auto"
+                          VerticalScrollBarVisibility="Disabled">
+                <ItemsControl ItemsSource="{Binding OtherApps}"
+                              ItemTemplate="{StaticResource OtherAppChipTemplate}">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
-                            <WrapPanel Orientation="Horizontal" />
+                            <StackPanel Orientation="Horizontal" />
                         </ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                 </ItemsControl>
-
-                <TextBlock Text="当前没有 App 正在输出声音" FontSize="12"
-                           Foreground="#FF6A6A6A" Margin="0,8,0,0">
-                    <TextBlock.Style>
-                        <Style TargetType="TextBlock">
-                            <Setter Property="Visibility" Value="Collapsed" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding HasMixerChannels}" Value="False">
-                                    <Setter Property="Visibility" Value="Visible" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </TextBlock.Style>
-                </TextBlock>
-
-                <TextBlock Text="其他已发现的应用（无近期音频活动）"
-                           FontSize="13" FontWeight="SemiBold" Foreground="#FFCFCFCF"
-                           Margin="0,22,0,0">
-                    <TextBlock.Style>
-                        <Style TargetType="TextBlock">
-                            <Setter Property="Visibility" Value="Visible" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding HasOtherApps}" Value="False">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </TextBlock.Style>
-                </TextBlock>
-
-                <ItemsControl ItemsSource="{Binding OtherApps}" Margin="0,8,0,0"
-                              ItemTemplate="{StaticResource OtherAppTemplate}" />
-            </StackPanel>
-        </ScrollViewer>
-
-        <!-- The plugin rack, in the same slot as the channels. -->
-        <views:PluginRackPanel DataContext="{Binding Plugins}">
-            <views:PluginRackPanel.Style>
-                <Style TargetType="views:PluginRackPanel">
-                    <Setter Property="Visibility" Value="Collapsed" />
-                    <Style.Triggers>
-                        <DataTrigger Binding="{Binding IsVisible}" Value="True">
-                            <Setter Property="Visibility" Value="Visible" />
-                        </DataTrigger>
-                    </Style.Triggers>
-                </Style>
-            </views:PluginRackPanel.Style>
-        </views:PluginRackPanel>
+            </ScrollViewer>
         </Grid>
 
-        <!-- Discovery / control diagnostics (not part of the product model) -->
-        <Border Grid.Row="4" Margin="0,14,0,0" Padding="10,8" CornerRadius="6"
-                Background="#FF20252C" BorderBrush="#FF2C333C" BorderThickness="1">
+        <!-- Diagnostics: folded away, because a console is not a log. -->
+        <Border Grid.Row="3" Margin="0,8,0,0" Padding="10,8" CornerRadius="6"
+                Background="#FF20252C" BorderBrush="#FF2C333C" BorderThickness="1"
+                Visibility="{Binding IsChecked, ElementName=DiagnosticsToggle, Converter={StaticResource BoolToVis}}">
             <TextBlock Text="{Binding DiagnosticsText}"
                        FontSize="10.5" Foreground="#FF7A8490"
                        TextWrapping="Wrap" LineHeight="16" />
         </Border>
 
-        <TextBlock Grid.Row="5" Margin="0,8,0,0"
+        <TextBlock Grid.Row="4" Margin="0,8,0,0"
                    Text="关闭窗口只是隐藏；WEN 仍在后台运行，请从托盘图标退出。"
                    FontSize="10.5" Foreground="#FF6A6A6A" />
     </Grid>

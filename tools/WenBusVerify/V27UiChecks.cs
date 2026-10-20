@@ -142,6 +142,86 @@ internal static class V27UiChecks
             });
 
         yield return new TestCase(
+            "V2-7-STA-006",
+            "The full mixer is a console: one column per application, and the output in a column of its own",
+            CaseKind.Static,
+            "MixerWindow.xaml, MixerWindow.xaml.cs, CompactWindow.xaml and MixerTheme.xaml present.",
+            "Read the mixer's column template, its two faders, its insert line and the master column.",
+            "Every application is drawn as a column with its own volume and gain, the chain line opens that channel, "
+            + "the output is a column, and the compact panel still uses V1's template.",
+            ctx =>
+            {
+                var view = ReadProduct(ctx, "Views", "MixerWindow.xaml");
+                var code = ReadProduct(ctx, "Views", "MixerWindow.xaml.cs");
+                var compact = ReadProduct(ctx, "Views", "CompactWindow.xaml");
+                var theme = ReadProduct(ctx, "Themes", "MixerTheme.xaml");
+
+                var problems = new List<string>();
+
+                // The strips: a template of their own, used for the channel list, laid out sideways.
+                if (!view.Contains("x:Key=\"ConsoleChannelTemplate\"", StringComparison.Ordinal))
+                {
+                    problems.Add("the console column template is missing");
+                }
+
+                if (!view.Contains("ItemTemplate=\"{StaticResource ConsoleChannelTemplate}\"", StringComparison.Ordinal))
+                {
+                    problems.Add("the channel list does not use the console column template");
+                }
+
+                if (!view.Contains("ItemsSource=\"{Binding MixerChannels}\"", StringComparison.Ordinal))
+                {
+                    problems.Add("the console does not bind the channel list");
+                }
+
+                // Two volumes per column, both two-way: one channel really does carry two.
+                if (!view.Contains("Binding Volume, Mode=TwoWay", StringComparison.Ordinal))
+                {
+                    problems.Add("the Windows volume fader is missing or is not two-way");
+                }
+
+                if (!view.Contains("Binding Gain, Mode=TwoWay", StringComparison.Ordinal))
+                {
+                    problems.Add("the WEN gain fader is missing or is not two-way");
+                }
+
+                // The content above the fader: what is inserted, and a way into that channel's chain.
+                if (!view.Contains("Click=\"OnOpenChainForChannel\"", StringComparison.Ordinal)
+                    || !code.Contains("OpenChain(", StringComparison.Ordinal))
+                {
+                    problems.Add("the insert line does not open the channel's chain");
+                }
+
+                // The output is a column too, not a row above the channels.
+                if (!view.Contains("DataContext=\"{Binding MasterRow}\"", StringComparison.Ordinal))
+                {
+                    problems.Add("the output column does not bind the master row");
+                }
+
+                if (!view.Contains("ConsoleVolumeSlider", StringComparison.Ordinal))
+                {
+                    problems.Add("the output column does not use a vertical fader");
+                }
+
+                // V1 keeps its own channel template: the console is an addition, not a re-skin of the
+                // compact panel, whose shape is ratified.
+                if (!compact.Contains("MixerChannelTemplate", StringComparison.Ordinal))
+                {
+                    problems.Add("the compact panel stopped using V1's channel template");
+                }
+
+                if (!theme.Contains("x:Key=\"MixerChannelTemplate\"", StringComparison.Ordinal)
+                    || !theme.Contains("x:Key=\"VerticalVolumeSlider\"", StringComparison.Ordinal))
+                {
+                    problems.Add("V1's shared channel template or fader style was removed from the theme");
+                }
+
+                return problems.Count == 0
+                    ? CaseVerdict.Pass("console columns, two faders, chain line, master column; V1 template intact")
+                    : CaseVerdict.Fail(string.Join("; ", problems));
+            });
+
+        yield return new TestCase(
             "V2-7-STA-003",
             "The rack spends none of the product's timer or thread budget",
             CaseKind.Static,

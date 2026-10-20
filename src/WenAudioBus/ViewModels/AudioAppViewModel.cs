@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows.Media;
 using WenAudioBus.Core.Apps;
+using WenAudioBus.Core.Dsp.Stages;
 using WenAudioBus.Platform;
 
 namespace WenAudioBus.ViewModels;
@@ -32,10 +33,13 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
     private static readonly Brush ExitedBrush = Freeze("#FF5C5C5C");
     private static readonly Brush EnabledBrush = Freeze("#FFCFCFCF");
     private static readonly Brush DisabledBrush = Freeze("#FF5C5C5C");
+    private static readonly Brush ChainOnBrush = Freeze("#FF6FCF97");
+    private static readonly Brush ChainOffBrush = Freeze("#FF7A8490");
 
     private readonly Action<string?, float> _setVolume;
     private readonly Action<string?, bool> _setMute;
     private readonly Action<bool>? _dragStateChanged;
+    private readonly Action<string, float>? _setGain;
 
     /// <summary>True while the model is being pushed into this row (prevents write-back).</summary>
     private bool _applyingModel;
@@ -75,16 +79,23 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
     private ImageSource? _icon;
     private bool _hasIcon;
 
+    private float _gain = 1f;
+    private bool _gainAvailable;
+    private bool _hasInserts;
+    private string _insertText = "无插件";
+
     public AudioAppViewModel(
         AudioAppSnapshot snapshot,
         Action<string?, float> setVolume,
         Action<string?, bool> setMute,
-        Action<bool>? dragStateChanged = null)
+        Action<bool>? dragStateChanged = null,
+        Action<string, float>? setGain = null)
     {
         Key = snapshot.Key;
         _setVolume = setVolume;
         _setMute = setMute;
         _dragStateChanged = dragStateChanged;
+        _setGain = setGain;
         Apply(snapshot);
     }
 
@@ -262,6 +273,89 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
     public string MuteGlyph => _mute ? "\uE74F" : "\uE767";
 
     /// <summary>
+    /// This channel's WEN gain, 0–200%, default 100%.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>A second, separate volume.</b> <see cref="Volume"/> is the Windows session volume, which
+    /// the operating system hard-caps at 0–100%. This one is WEN's own gain inside the mix graph,
+    /// which is the only way past 100% — and it only affects audio that is actually flowing through
+    /// WEN.
+    /// </para>
+    /// <para>
+    /// The value belongs to the chain row, not to this row: the row shows it and forwards a change,
+    /// exactly as it already does for volume and mute. Reading it back is the mixer's job, on the
+    /// tick it already runs, so neither the row nor the panel grows a clock.
+    /// </para>
+    /// </remarks>
+    public float Gain
+    {
+        get => _gain;
+        set
+        {
+            if (!float.IsFinite(value))
+            {
+                return;
+            }
+
+            float clamped = GainStage.Sanitize(value);
+            if (Math.Abs(_gain - clamped) < 0.0005f)
+            {
+                return;
+            }
+
+            _gain = clamped;
+            Raise(nameof(Gain));
+            Raise(nameof(GainText));
+
+            if (!_applyingModel)
+            {
+                _setGain?.Invoke(Key, clamped);
+            }
+        }
+    }
+
+    /// <summary>Gain as a percentage, the way a fader is read.</summary>
+    public string GainText => $"{Math.Round(_gain * 100)}%";
+
+    /// <summary>False when this identity has no chain row, so its gain cannot be changed.</summary>
+    public bool GainAvailable
+    {
+        get => _gainAvailable;
+        private set
+        {
+            if (Set(ref _gainAvailable, value))
+            {
+                Raise(nameof(GainBrush));
+            }
+        }
+    }
+
+    public Brush GainBrush => _gainAvailable ? EnabledBrush : DisabledBrush;
+
+    /// <summary>What the strip's insert line says: how many plugins this channel's chain holds.</summary>
+    public string InsertText
+    {
+        get => _insertText;
+        private set => Set(ref _insertText, value);
+    }
+
+    /// <summary>True when the chain holds at least one plugin, so the insert line reads as active.</summary>
+    public bool HasInserts
+    {
+        get => _hasInserts;
+        private set
+        {
+            if (Set(ref _hasInserts, value))
+            {
+                Raise(nameof(InsertBrush));
+            }
+        }
+    }
+
+    public Brush InsertBrush => _hasInserts ? ChainOnBrush : ChainOffBrush;
+
+    /// <summary>
     /// Tells the row the user has taken hold of its slider. While this is set,
     /// model-driven volume updates are ignored so a background reconcile cannot
     /// pull the thumb away from the pointer.
@@ -377,6 +471,27 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
         {
             _applyingModel = false;
         }
+    }
+
+    /// <summary>Pushes the chain's gain into the row, without writing it back.</summary>
+    internal void ApplyGain(bool available, float gain)
+    {
+        GainAvailable = available;
+
+        float clamped = GainStage.Sanitize(gain);
+        if (Math.Abs(_gain - clamped) >= 0.0005f)
+        {
+            _gain = clamped;
+            Raise(nameof(Gain));
+            Raise(nameof(GainText));
+        }
+    }
+
+    /// <summary>Records how many plugins this channel's chain holds.</summary>
+    internal void ApplyChain(int pluginCount)
+    {
+        HasInserts = pluginCount > 0;
+        InsertText = pluginCount > 0 ? $"{pluginCount} 个插件" : "无插件";
     }
 
     private static string DescribeUnavailability(AudioAppSnapshot snapshot) => snapshot.VolumeAvailability switch

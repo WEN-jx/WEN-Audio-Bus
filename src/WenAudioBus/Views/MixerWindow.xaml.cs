@@ -1,5 +1,7 @@
 using System.ComponentModel;
 using System.Windows;
+using WenAudioBus.Core.Dsp;
+using WenAudioBus.ViewModels;
 
 namespace WenAudioBus.Views;
 
@@ -7,12 +9,54 @@ namespace WenAudioBus.Views;
 /// The full mixer window.
 /// </summary>
 /// <remarks>
-/// Closing it hides it, exactly like the compact panel: WEN is a resident
-/// program, and only the tray's Exit command ends it.
+/// <para>
+/// Closing it hides it, exactly like the compact panel: WEN is a resident program, and only the
+/// tray's Exit command ends it.
+/// </para>
+/// <para>
+/// Every handler here is thin on purpose — it names what the user did and forwards it to the view
+/// model. The output handlers mirror the rack panel's to the letter, because both are places that
+/// reach the same value: one compressor, one mode, whichever view set it.
+/// </para>
 /// </remarks>
 public partial class MixerWindow : Window
 {
     public MixerWindow() => InitializeComponent();
+
+    private MixerViewModel? Model => DataContext as MixerViewModel;
+
+    /// <summary>Opens the rack on the chain of the column whose insert line was clicked.</summary>
+    private void OnOpenChainForChannel(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is AudioAppViewModel row)
+        {
+            Model?.OpenChain(row.Key);
+        }
+    }
+
+    /// <summary>Output compression off.</summary>
+    private void OnOutputOff(object sender, RoutedEventArgs e) =>
+        SetOutputMode(OutputCompressorMode.Off);
+
+    /// <summary>Hands the output to WEN's built-in compressor.</summary>
+    private void OnOutputNative(object sender, RoutedEventArgs e) =>
+        SetOutputMode(OutputCompressorMode.Native);
+
+    /// <summary>Hands the output to a compressor plugin on the master chain.</summary>
+    private void OnOutputPlugin(object sender, RoutedEventArgs e) =>
+        SetOutputMode(OutputCompressorMode.Plugin);
+
+    /// <summary>Turns on the built-in compressor to answer the balance hint.</summary>
+    private void OnApplyLevelHint(object sender, RoutedEventArgs e) =>
+        Model?.Plugins.ApplyLevelHint();
+
+    private void SetOutputMode(OutputCompressorMode mode)
+    {
+        if (Model is { } model)
+        {
+            model.Plugins.OutputMode = mode;
+        }
+    }
 
     protected override void OnClosing(CancelEventArgs e)
     {
