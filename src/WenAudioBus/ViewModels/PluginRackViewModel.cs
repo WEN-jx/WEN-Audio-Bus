@@ -44,6 +44,13 @@ internal sealed class PluginCatalogRowViewModel
 
     /// <summary>The class index the child uses to instantiate this module.</summary>
     public int ClassIndex => PluginClass.ClassIndex;
+
+    /// <summary>
+    /// The name the closed list shows. A WPF ComboBox that is not given a display path falls back
+    /// to <c>ToString</c>, and the default for a class is its type name — which is what the rack's
+    /// selection box showed until this existed.
+    /// </summary>
+    public override string ToString() => DisplayName;
 }
 
 /// <summary>

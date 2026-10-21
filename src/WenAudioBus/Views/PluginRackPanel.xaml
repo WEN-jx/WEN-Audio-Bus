@@ -239,30 +239,14 @@
                     </Grid>
 
                     <!--
-                        The track fader: WEN's own gain, 0–200%, default 100%. It is a summing trim
-                        inside the mix, not the Windows volume, so pushing it past 100% is the only
-                        way this product boosts above what Windows permits.
+                        No gain slider here.
+
+                        The track's gain is the fader on its console strip, and it always was the
+                        same value: this slider and that fader were two views of one number, which
+                        meant two places to move and no way to tell which one was authoritative.
+                        The strip keeps the fader (0-200%, 100% = 0 dB, up to +6 dB of headroom);
+                        the rack only shows the plugins.
                     -->
-                    <Grid Grid.Row="1" Margin="0,8,0,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="46" />
-                        </Grid.ColumnDefinitions>
-
-                        <TextBlock Grid.Column="0" Text="增益" FontSize="9.5" Foreground="#FF7A8490"
-                                   VerticalAlignment="Center" Margin="0,0,8,0" />
-
-                        <controls:ClickSlider Grid.Column="1" Height="18"
-                                              Style="{StaticResource MasterVolumeSlider}"
-                                              Maximum="2"
-                                              Value="{Binding SelectedChain.Gain, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                              ToolTip="本轨在 WEN 内部的增益：100% 为默认，可拉到 200%（+6 dB）。只有音频流经 WEN 时才生效。" />
-
-                        <TextBlock Grid.Column="2" Text="{Binding SelectedChain.GainText}" FontSize="10"
-                                   Foreground="#FFDCDCDC" TextAlignment="Right"
-                                   VerticalAlignment="Center" />
-                    </Grid>
 
                     <!--
                         The output compressor. Shown only for the master bus, because there is

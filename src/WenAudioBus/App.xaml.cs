@@ -100,6 +100,13 @@ public partial class App : Application
             return;
         }
 
+        // 0c. A view probe answers one question about one plugin: does it create an editor? It is a
+        //     diagnostic, and it must run before the mutex for the same reason as the scan child.
+        if (PluginHostRole.TryRunViewProbe(e.Args))
+        {
+            return;
+        }
+
         // 1. Only one WEN may be resident.
         _instance = SingleInstance.Acquire();
 

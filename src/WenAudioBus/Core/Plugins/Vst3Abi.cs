@@ -189,6 +189,19 @@ internal static class Vst3InterfaceIds
     public static readonly byte[] IBStream = Tuid.From(0xC3BF6EA2, 0x30994752, 0x9B6BF990, 0x1EE33E9B);
 
     public static readonly byte[] IPlugView = Tuid.From(0x5BC32507, 0xD06049EA, 0xA6151B52, 0x2B755B29);
+
+    /// <summary>
+    /// The handler a controller talks back to. The host must supply one before the controller is
+    /// used; without it several plugins on this machine refuse to build their editor at all.
+    /// </summary>
+    public static readonly byte[] IComponentHandler = Tuid.From(0x93A0BEA0, 0x3F5D4B5E, 0x8B7E4A0E, 0x1B4E6E7F);
+
+    /// <summary>
+    /// The link between a component and a separate controller. The ABI requires the host to connect
+    /// the two; an unconnected pair still processes audio, but the controller's editor is built on
+    /// state the connection carries, and plugins answer <c>createView</c> with null without it.
+    /// </summary>
+    public static readonly byte[] IConnectionPoint = Tuid.From(0x70A4156F, 0x6E6E4026, 0x989148BF, 0xAA608257);
 }
 
 /// <summary>Builds and formats TUIDs — the 16-byte identifiers VST3 uses for classes and interfaces.</summary>
@@ -433,6 +446,9 @@ internal delegate int SetComponentHandlerFn(IntPtr self, IntPtr handler);       
 
 [UnmanagedFunctionPointer(CallingConvention.Winapi)]
 internal delegate IntPtr CreateViewFn(IntPtr self, IntPtr name);                          // IEditController [17]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int ConnectFn(IntPtr self, IntPtr other);                               // IConnectionPoint [3]
 
 [UnmanagedFunctionPointer(CallingConvention.Winapi)]
 internal delegate int GetFactoryInfoFn(IntPtr self, IntPtr info);                         // IPluginFactory [3]

@@ -1,3 +1,4 @@
+using System.IO;
 using System.Runtime.InteropServices;
 
 namespace WenAudioBus.PluginHost;
@@ -263,6 +264,45 @@ internal sealed class PluginEditorWindow : IDisposable
         Marshal.GetFunctionPointerForDelegate(WindowProcDelegate);
 
     private static IntPtr DefaultWindowProc(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam)
+    {
+        try
+        {
+            return HandleMessage(hwnd, message, wParam, lParam);
+        }
+        catch (Exception ex)
+        {
+            // A managed exception that escapes a window procedure terminates the process with
+            // 0xC000041D, and the parent only sees "the bridge is not running". The editor's own
+            // failure is worth a log line, not the whole plugin host.
+            NoteWindowFailure(ex);
+
+            try
+            {
+                return DefWindowProc(hwnd, message, wParam, lParam);
+            }
+            catch (Exception)
+            {
+                return IntPtr.Zero;
+            }
+        }
+    }
+
+    private static void NoteWindowFailure(Exception ex)
+    {
+        try
+        {
+            var path = Path.Combine(Path.GetTempPath(), "wen-editor-window.log");
+            File.AppendAllText(
+                path,
+                $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {ex.GetType().Name}: {ex.Message}{Environment.NewLine}");
+        }
+        catch (Exception)
+        {
+            // Logging is best effort; it must never be the reason a window fails.
+        }
+    }
+
+    private static IntPtr HandleMessage(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam)
     {
         const uint WmClose = 0x0010;
         const uint WmDestroy = 0x0002;

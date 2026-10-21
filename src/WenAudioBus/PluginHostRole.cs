@@ -74,6 +74,135 @@ internal static class PluginHostRole
         return true;
     }
 
+    /// <summary>The argument that asks one plugin, without a UI, whether it has an editor.</summary>
+    public const string ViewProbeArgument = "--plugin-view-probe";
+
+    /// <summary>
+    /// Loads one plugin class and reports whether it creates an editor view.
+    /// </summary>
+    /// <remarks>
+    /// "This plugin has no window to open" was being decided by whatever sentence the product made
+    /// up, with no way to tell a plugin that refuses its editor from a host that asks wrongly. This
+    /// role answers the question directly: it loads the class the way the bridge does, calls
+    /// <c>createView("editor")</c>, and prints what came back. It exists for diagnosis, so it does
+    /// not take the mutex, the tray or discovery, and it exits with a code rather than returning.
+    /// </remarks>
+    public static bool TryRunViewProbe(string[] args)
+    {
+        if (args.Length == 0 || !args[0].Equals(ViewProbeArgument, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        try
+        {
+            if (args.Length < 3)
+            {
+                Console.Out.WriteLine("usage: --plugin-view-probe <binary> <classIndex>");
+                Console.Out.Flush();
+                Environment.Exit(2);
+                return true;
+            }
+
+            var entry = new PluginScanner().Inspect(args[1]);
+            if (entry.Descriptor is null)
+            {
+                Console.Out.WriteLine($"scan-failed: {entry.Failure}");
+                Console.Out.Flush();
+                Environment.Exit(0);
+                return true;
+            }
+
+            if (!int.TryParse(args[2], out int classIndex))
+            {
+                Console.Out.WriteLine($"bad-class-index: {args[2]}");
+                Console.Out.Flush();
+                Environment.Exit(2);
+                return true;
+            }
+
+            var pluginClass = entry.Descriptor.Classes.FirstOrDefault(c => c.ClassIndex == classIndex);
+            if (pluginClass is null)
+            {
+                Console.Out.WriteLine(
+                    $"no-such-class: {classIndex} of {entry.Descriptor.Classes.Count}");
+                Console.Out.Flush();
+                Environment.Exit(0);
+                return true;
+            }
+
+            var instance = Vst3ProcessorInstance.TryCreate(entry.Descriptor, pluginClass, out var failure);
+            if (instance is null)
+            {
+                Console.Out.WriteLine($"create-failed: {failure}");
+                Console.Out.Flush();
+                Environment.Exit(0);
+                return true;
+            }
+
+            try
+            {
+                // "editor" is the name the ABI defines, but plugins are not obliged to honour it:
+                // some publish their view under "view", and a few accept an empty name. Trying the
+                // three is cheaper than concluding that a plugin with a visible interface has none.
+                bool created = false;
+                IntPtr view = IntPtr.Zero;
+                string? usedName = null;
+
+                foreach (var name in new[] { "editor", "view", string.Empty })
+                {
+                    if (instance.TryCreateView(name, out view))
+                    {
+                        created = true;
+                        usedName = name;
+                        break;
+                    }
+                }
+
+                Console.Out.WriteLine(
+                    $"view: {(created ? "yes" : "no")}  handle: {view}  name: '{usedName}'  " +
+                    $"reason: {instance.ViewFailure}");
+
+                Console.Out.WriteLine(
+                    $"  controller: {(instance.HasController ? (instance.HasSeparateController ? "separate" : "on the component") : "none")}  " +
+                    $"connected: {instance.ControllerConnected} " +
+                    $"(component qi {instance.ComponentConnectionQuery:X8}, controller qi {instance.ControllerConnectionQuery:X8})  " +
+                    $"failure: {instance.ControllerFailure ?? "-"}  " +
+                    $"parameters: {instance.ReadParameters().Count}");
+
+                var componentIdentity = instance.ComponentIdentity;
+                var controllerIdentity = instance.ControllerIdentity;
+                Console.Out.WriteLine(
+                    $"  component {componentIdentity.Object:X} vt={componentIdentity.Vtable:X}  " +
+                    $"controller {controllerIdentity.Object:X} vt={controllerIdentity.Vtable:X}");
+
+                foreach (var candidate in entry.Descriptor.Classes)
+                {
+                    Console.Out.WriteLine(
+                        $"  class {candidate.ClassIndex}: {candidate.Name}  {candidate.ClassId}");
+                }
+
+                Console.Out.WriteLine(
+                    $"  controller class: {instance.ControllerClassId ?? "-"}");
+            }
+            finally
+            {
+                instance.Destroy();
+            }
+
+            Console.Out.Flush();
+            Environment.Exit(0);
+        }
+        catch (Exception ex)
+        {
+            Console.Out.WriteLine($"threw: {ex.GetType().Name}: {ex.Message}");
+            Console.Out.Flush();
+            Environment.Exit(0);
+        }
+
+        return true;
+    }
+
     /// <summary>
     /// Runs the bridge until the parent asks it to stop or the application ends.
     /// </summary>

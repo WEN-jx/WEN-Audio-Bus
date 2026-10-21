@@ -97,6 +97,7 @@ internal sealed class Vst3ProcessorInstance
     private bool _configured;
     private bool _disposed;
     private string? _controllerFailure;
+    private ManagedComponentHandler? _componentHandler;
 
     private int _channels;
     private int _maxBlockFrames;
@@ -138,6 +139,32 @@ internal sealed class Vst3ProcessorInstance
 
     /// <summary>Whether a controller (the parameter half) is available for this instance.</summary>
     public bool HasController => _controller != IntPtr.Zero;
+
+    /// <summary>True when the editing half is a class of its own rather than the component.</summary>
+    public bool HasSeparateController => _controller != IntPtr.Zero && _controller != _component;
+
+    /// <summary>Why a separate controller could not be created, when that is what happened.</summary>
+    public string? ControllerFailure => _controllerFailure;
+
+    /// <summary>True when a separate controller was connected to its component.</summary>
+    public bool ControllerConnected { get; private set; }
+
+    /// <summary>Diagnostics: the class the controller was created from.</summary>
+    public string? ControllerClassId { get; private set; }
+
+    /// <summary>The result of asking the component for <c>IConnectionPoint</c>.</summary>
+    public int ComponentConnectionQuery { get; private set; }
+
+    /// <summary>The result of asking the controller for <c>IConnectionPoint</c>.</summary>
+    public int ControllerConnectionQuery { get; private set; }
+
+    /// <summary>Diagnostics: the component's object pointer and vtable pointer.</summary>
+    public (IntPtr Object, IntPtr Vtable) ComponentIdentity =>
+        (_component, _component == IntPtr.Zero ? IntPtr.Zero : Marshal.ReadIntPtr(_component));
+
+    /// <summary>Diagnostics: the controller's object pointer and vtable pointer.</summary>
+    public (IntPtr Object, IntPtr Vtable) ControllerIdentity =>
+        (_controller, _controller == IntPtr.Zero ? IntPtr.Zero : Marshal.ReadIntPtr(_controller));
 
     /// <summary>Why the last view request failed, when it did.</summary>
     public string? ViewFailure { get; private set; }
@@ -249,7 +276,154 @@ internal sealed class Vst3ProcessorInstance
         }
 
         _initialized = true;
+
+        // The host side of the controller contract. Several plugins answer createView with null
+        // when no component handler has been set, so this is not bookkeeping: it is the difference
+        // between a plugin that shows its interface and one that only shows a parameter list.
+        TransferComponentState();
+        ConnectController();
+        AttachComponentHandler();
+
         return true;
+    }
+
+    /// <summary>
+    /// Copies the component's state into a separate controller, which is what gives it parameters.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A plugin whose editing half is a different class starts as an empty shell: no parameters, no
+    /// defaults, nothing to draw. The ABI's answer is <c>getState</c> on the component followed by
+    /// <c>setComponentState</c> on the controller, and the host is the only one who can do it.
+    /// </para>
+    /// <para>
+    /// The measurement is blunt: every plugin that answered <c>createView</c> with null on this
+    /// machine had zero parameters, and the one that worked had 165. That is the same bug wearing
+    /// two faces — an editor cannot be built for a controller that knows nothing.
+    /// </para>
+    /// </remarks>
+    private void TransferComponentState()
+    {
+        if (_controller == IntPtr.Zero || _controller == _component)
+        {
+            return;
+        }
+
+        try
+        {
+            using var outbound = new ManagedStateStream();
+
+            var getState = Vst3Vtable.Function<ComponentGetStateFn>(_component, 13);
+            if (getState(_component, outbound.Pointer) != Vst3Vtable.SOk)
+            {
+                return;
+            }
+
+            using var inbound = new ManagedStateStream(outbound.ToArray());
+
+            var setComponentState =
+                Vst3Vtable.Function<ControllerSetComponentStateFn>(_controller, 5);
+
+            _ = setComponentState(_controller, inbound.Pointer);
+        }
+        catch (Exception)
+        {
+            // A plugin that refuses the transfer still loads; its editor is what suffers.
+        }
+    }
+
+    /// <summary>
+    /// Connects a separate component and controller, which the ABI requires the host to do.
+    /// </summary>
+    /// <remarks>
+    /// A plugin whose editing half is a different class still processes audio while the two are
+    /// unconnected, which is why the gap was invisible: parameters and presets worked. What does not
+    /// work is the editor — the controller builds its view from state the connection carries, and
+    /// plugins built on JUCE (Valhalla, UVI, Krotos, Accentize, SSL on this machine) answer
+    /// <c>createView</c> with null until it exists. FabFilter's own framework does not care, which is
+    /// exactly why a single working plugin was not evidence that the host was right.
+    /// </remarks>
+    private void ConnectController()
+    {
+        if (_controller == IntPtr.Zero || _controller == _component)
+        {
+            return;
+        }
+
+        IntPtr componentPoint = IntPtr.Zero;
+        IntPtr controllerPoint = IntPtr.Zero;
+
+        try
+        {
+            ComponentConnectionQuery =
+                Vst3Vtable.QueryInterface(_component, Vst3InterfaceIds.IConnectionPoint, out componentPoint);
+
+            // A successful QueryInterface may answer kResultTrue (1) rather than kResultOk (0):
+            // JUCE's component does, and treating that as a refusal is how the connection - and
+            // with it the controller's parameters and its editor - was lost.
+            if (ComponentConnectionQuery < 0 || componentPoint == IntPtr.Zero)
+            {
+                return;
+            }
+
+            ControllerConnectionQuery =
+                Vst3Vtable.QueryInterface(_controller, Vst3InterfaceIds.IConnectionPoint, out controllerPoint);
+            if (ControllerConnectionQuery < 0 || controllerPoint == IntPtr.Zero)
+            {
+                return;
+            }
+
+            var connect = Vst3Vtable.Function<ConnectFn>(componentPoint, 3);
+            _ = connect(componentPoint, controllerPoint);
+
+            var connectBack = Vst3Vtable.Function<ConnectFn>(controllerPoint, 3);
+            _ = connectBack(controllerPoint, componentPoint);
+
+            ControllerConnected = true;
+        }
+        catch (Exception)
+        {
+            // A plugin that refuses the connection is still a plugin; the editor is what is lost.
+        }
+        finally
+        {
+            Vst3Vtable.TryRelease(componentPoint);
+            Vst3Vtable.TryRelease(controllerPoint);
+        }
+    }
+
+    /// <summary>
+    /// Hands the controller the host's <c>IComponentHandler</c>, once.
+    /// </summary>
+    /// <remarks>
+    /// The handler is created before the view because a controller is entitled to check for it when
+    /// <c>createView</c> is called. A controller that refuses the handler is left without one rather
+    /// than failing the load: a plugin with parameters and no editor still processes audio.
+    /// </remarks>
+    private void AttachComponentHandler()
+    {
+        if (_controller == IntPtr.Zero || _componentHandler is not null)
+        {
+            return;
+        }
+
+        var handler = new ManagedComponentHandler();
+
+        try
+        {
+            var setHandler = Vst3Vtable.Function<SetComponentHandlerFn>(_controller, 16);
+            if (setHandler(_controller, handler.Pointer) != Vst3Vtable.SOk)
+            {
+                handler.Dispose();
+                return;
+            }
+
+            _componentHandler = handler;
+        }
+        catch (Exception)
+        {
+            handler.Dispose();
+        }
     }
 
     /// <summary>
@@ -395,6 +569,7 @@ internal sealed class Vst3ProcessorInstance
             }
 
             _controller = controller;
+            ControllerClassId = classId;
             return null;
         }
         finally
@@ -906,6 +1081,11 @@ internal sealed class Vst3ProcessorInstance
             }
 
             FreeProcessBuffers();
+
+            // The handler is the host's object: the plugin must not be left holding a pointer into
+            // memory this instance is about to free.
+            _componentHandler?.Dispose();
+            _componentHandler = null;
 
             // Child interfaces first, then the component, then the factory, then the module.
             Vst3Vtable.TryRelease(_controller);
