@@ -91,6 +91,15 @@ public partial class App : Application
             return;
         }
 
+        // 0b. A scan child reads one plugin module, answers, and exits. It has to be recognised
+        //     here for the same reason as the bridge: it must not take the mutex, start discovery
+        //     or touch the tray. The scan runs it once per module so that a module which crashes
+        //     (ten of them do, on this machine) costs one entry instead of the whole session.
+        if (PluginHostRole.TryRunScanModule(e.Args))
+        {
+            return;
+        }
+
         // 1. Only one WEN may be resident.
         _instance = SingleInstance.Acquire();
 

@@ -269,6 +269,7 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     private RackTrackViewModel? _selectedChain;
     private string _statusText = string.Empty;
     private string _scanText = "not scanned yet";
+    private bool _scanInFlight;
     private bool _visible;
     private bool _updating;
     private bool _restored;
@@ -857,36 +858,18 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     /// Scans the standard VST3 folders and fills the picker.
     /// </summary>
     /// <remarks>
-    /// Discovery only: no module is instantiated, so a plugin that crashes on load cannot affect
-    /// this step. That separation is what makes it safe to run on the UI thread.
+    /// <b>This blocks until every module has answered.</b> The UI calls <see cref="BeginScan"/>
+    /// instead; the synchronous form exists for tests and for callers already on a worker. Each
+    /// module is read in a child process, because reading a module means running its code — ten
+    /// of the modules installed on the development machine crash the reader outright.
     /// </remarks>
     public bool ScanPlugins()
     {
         try
         {
             var roots = PluginScanner.DefaultRoots();
-            var entries = _scanner.Scan(roots);
-            var catalog = PluginCatalog.From(entries, roots);
-
-            Available.Clear();
-            foreach (var module in catalog.UsableModules)
-            {
-                foreach (var pluginClass in module.AudioModules)
-                {
-                    Available.Add(new PluginCatalogRowViewModel(module, pluginClass));
-                }
-            }
-
-            int unreadable = catalog.Failures.Count();
-            ScanText = $"{Available.Count} plugin(s) in {catalog.Modules.Count()} module(s)"
-                + (unreadable > 0 ? $", {unreadable} unreadable" : string.Empty);
-
-            StatusText = Available.Count == 0
-                ? "no VST3 plugin was found in the standard folders"
-                : string.Empty;
-
-            Raise(nameof(CanAdd));
-            Raise(nameof(HasSuggestedCompressor));
+            var entries = new IsolatedPluginScanner().Scan(roots);
+            ApplyCatalog(entries, roots);
             return Available.Count > 0;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -895,6 +878,90 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
             StatusText = $"{ex.GetType().Name}: {ex.Message}";
             return false;
         }
+    }
+
+    /// <summary>
+    /// Runs the scan on a worker and applies the result on the dispatcher.
+    /// </summary>
+    /// <remarks>
+    /// A scan of a real machine takes tens of seconds (one child process per module), so doing it
+    /// on the UI thread would freeze the window for the whole time. Progress is reported per
+    /// module, which also shows that a broken module costs one entry rather than the session.
+    /// </remarks>
+    public void BeginScan()
+    {
+        if (_scanInFlight)
+        {
+            return;
+        }
+
+        _scanInFlight = true;
+        ScanText = "scanning the VST3 folders…";
+        StatusText = string.Empty;
+
+        var roots = PluginScanner.DefaultRoots();
+
+        Task.Run(() =>
+        {
+            IReadOnlyList<PluginScanEntry>? entries = null;
+            string? failure = null;
+
+            try
+            {
+                var scanner = new IsolatedPluginScanner
+                {
+                    Progress = text => _dispatcher.BeginInvoke(
+                        DispatcherPriority.Background,
+                        new Action(() => ScanText = "scanning  " + text)),
+                };
+
+                entries = scanner.Scan(roots);
+            }
+            catch (Exception ex)
+            {
+                failure = $"{ex.GetType().Name}: {ex.Message}";
+            }
+
+            _dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+            {
+                _scanInFlight = false;
+
+                if (entries is null)
+                {
+                    ScanText = "the scan could not run";
+                    StatusText = failure ?? "the scan could not run";
+                    return;
+                }
+
+                ApplyCatalog(entries, roots);
+            }));
+        });
+    }
+
+    /// <summary>Fills the picker from a finished scan.</summary>
+    private void ApplyCatalog(IReadOnlyList<PluginScanEntry> entries, IReadOnlyList<string> roots)
+    {
+        var catalog = PluginCatalog.From(entries, roots);
+
+        Available.Clear();
+        foreach (var module in catalog.UsableModules)
+        {
+            foreach (var pluginClass in module.AudioModules)
+            {
+                Available.Add(new PluginCatalogRowViewModel(module, pluginClass));
+            }
+        }
+
+        int unreadable = catalog.Failures.Count();
+        ScanText = $"{Available.Count} plugin(s) in {catalog.Modules.Count()} module(s)"
+            + (unreadable > 0 ? $", {unreadable} unreadable" : string.Empty);
+
+        StatusText = Available.Count == 0
+            ? "no VST3 plugin was found in the standard folders"
+            : string.Empty;
+
+        Raise(nameof(CanAdd));
+        Raise(nameof(HasSuggestedCompressor));
     }
 
     /// <summary>Adds the selected plugin to the selected chain.</summary>
@@ -912,7 +979,37 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
             return false;
         }
 
-        bool added = _selectedChain.Chain.AddPlugin(_selectedPlugin.BundlePath, _selectedPlugin.ClassIndex);
+        return AddTo(_selectedChain, _selectedPlugin);
+    }
+
+    /// <summary>
+    /// Adds a scanned plugin to one track's chain, chosen by key.
+    /// </summary>
+    /// <remarks>
+    /// This is the console's quick-add path: a strip knows which channel it belongs to, and a user
+    /// who clicks 插插件 on that strip should not have to find the same row in the rack first. The
+    /// rack stays the place where the chain is inspected in detail.
+    /// </remarks>
+    public bool AddPluginToChain(string key, PluginCatalogRowViewModel plugin)
+    {
+        ArgumentNullException.ThrowIfNull(plugin);
+
+        var track = Chains.FirstOrDefault(c =>
+            string.Equals(c.Key, key, StringComparison.OrdinalIgnoreCase));
+
+        if (track is null)
+        {
+            StatusText = $"no chain exists for {key}";
+            return false;
+        }
+
+        return AddTo(track, plugin);
+    }
+
+    /// <summary>The one place a plugin joins a chain, whichever screen asked for it.</summary>
+    private bool AddTo(RackTrackViewModel track, PluginCatalogRowViewModel plugin)
+    {
+        bool added = track.Chain.AddPlugin(plugin.BundlePath, plugin.ClassIndex);
         StatusText = added
             ? string.Empty
             : _host?.LastFailure ?? "the plugin could not be loaded";
@@ -924,12 +1021,15 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
             _mix.Replan();
             Raise(nameof(AlignmentText));
 
+            // The console's insert line reads this to redraw "N 个插件" immediately instead of
+            // waiting for the next refresh tick.
+            Raise(nameof(GraphText));
+
             // Putting a dynamics processor on the master bus is a request to compress the output, so
             // the built-in compressor steps aside. This is the one path where "two compressors in
             // series" could otherwise be set up by hand, and it is why the check lives here rather
             // than only on the mode buttons.
-            if (ReferenceEquals(_selectedChain, _master)
-                && _selectedPlugin is { } plugin
+            if (track.IsMaster
                 && IsCompressor(plugin)
                 && OutputMode != OutputCompressorMode.Plugin)
             {

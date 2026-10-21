@@ -222,6 +222,91 @@ internal static class V27UiChecks
             });
 
         yield return new TestCase(
+            "V2-7-STA-007",
+            "The console can add a plugin without leaving it, through the rack's own path",
+            CaseKind.Static,
+            "MixerWindow.xaml(.cs), PluginPickerWindow.xaml(.cs), PluginPickerViewModel.cs, "
+            + "PluginRackViewModel.cs and AudioAppViewModel.cs present.",
+            "Read the strip's quick-add button, the picker window, the picker's view model and the channel view model.",
+            "A strip and the output column both open the picker; the picker inserts through "
+            + "PluginRackViewModel.AddPluginToChain rather than touching a chain itself; and a disabled "
+            + "fader shows its reason on the strip.",
+            ctx =>
+            {
+                var mixer = ReadProduct(ctx, "Views", "MixerWindow.xaml");
+                var mixerCode = ReadProduct(ctx, "Views", "MixerWindow.xaml.cs");
+                var picker = ReadProduct(ctx, "Views", "PluginPickerWindow.xaml");
+                var pickerCode = ReadProduct(ctx, "Views", "PluginPickerWindow.xaml.cs");
+                var pickerModel = ReadProduct(ctx, "ViewModels", "PluginPickerViewModel.cs");
+                var rackModel = ReadProduct(ctx, "ViewModels", "PluginRackViewModel.cs");
+                var appModel = ReadProduct(ctx, "ViewModels", "AudioAppViewModel.cs");
+
+                var problems = new List<string>();
+
+                // One button on every strip and one on the output column: both reach the same picker.
+                if (!mixer.Contains("Click=\"OnQuickAddPlugin\"", StringComparison.Ordinal))
+                {
+                    problems.Add("the strip has no quick-add button");
+                }
+
+                if (!mixer.Contains("Click=\"OnQuickAddMasterPlugin\"", StringComparison.Ordinal))
+                {
+                    problems.Add("the output column has no quick-add button");
+                }
+
+                if (!mixerCode.Contains("new PluginPickerWindow(", StringComparison.Ordinal)
+                    || !mixerCode.Contains("OpenPluginPicker(", StringComparison.Ordinal))
+                {
+                    problems.Add("the mixer does not open the picker");
+                }
+
+                // The picker inserts through the rack, not around it: one path means one replan,
+                // one output-compressor hand-over and one save.
+                if (!pickerModel.Contains("_rack.AddPluginToChain(", StringComparison.Ordinal))
+                {
+                    problems.Add("the picker does not insert through AddPluginToChain");
+                }
+
+                if (pickerModel.Contains(".Chain.AddPlugin(", StringComparison.Ordinal))
+                {
+                    problems.Add("the picker adds to a chain behind the rack's back");
+                }
+
+                if (!rackModel.Contains("public bool AddPluginToChain(", StringComparison.Ordinal))
+                {
+                    problems.Add("the rack lost AddPluginToChain");
+                }
+
+                // Closing on failure would leave the user with a plugin that did not arrive and no
+                // message, so the window stays open and shows the rack's reason.
+                if (!pickerCode.Contains("if (_model.Insert())", StringComparison.Ordinal))
+                {
+                    problems.Add("the picker does not keep itself open when an insert fails");
+                }
+
+                if (!picker.Contains("WenPluginPickerInsert", StringComparison.Ordinal))
+                {
+                    problems.Add("the picker has no insert control");
+                }
+
+                // A fader that cannot move says why, on the strip itself.
+                if (!mixer.Contains("{Binding ControlBadge}", StringComparison.Ordinal)
+                    || !mixer.Contains("{Binding HasControlBadge}", StringComparison.Ordinal))
+                {
+                    problems.Add("the strip does not show why a fader is disabled");
+                }
+
+                if (!appModel.Contains("public string ControlBadge", StringComparison.Ordinal))
+                {
+                    problems.Add("the channel view model has no ControlBadge");
+                }
+
+                return problems.Count == 0
+                    ? CaseVerdict.Pass("strip and output both open the picker; insert goes through AddPluginToChain; a disabled fader explains itself")
+                    : CaseVerdict.Fail(string.Join("; ", problems));
+            });
+
+        yield return new TestCase(
             "V2-7-STA-003",
             "The rack spends none of the product's timer or thread budget",
             CaseKind.Static,

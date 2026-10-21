@@ -98,6 +98,33 @@ internal sealed class PluginScanner
     }
 
     /// <summary>
+    /// Yields every candidate under <paramref name="roots"/> once, without reading any native
+    /// code.
+    /// </summary>
+    /// <remarks>
+    /// This is the half of a scan that cannot crash: it only walks folders. The isolated scanner
+    /// uses it and then reads each candidate in a child process, because <see cref="Inspect"/>
+    /// loads the module and a module is allowed to take the process down.
+    /// </remarks>
+    public IEnumerable<string> EnumerateCandidates(IEnumerable<string> roots)
+    {
+        ArgumentNullException.ThrowIfNull(roots);
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var root in roots)
+        {
+            foreach (var candidate in EnumerateCandidates(root))
+            {
+                if (seen.Add(candidate))
+                {
+                    yield return candidate;
+                }
+            }
+        }
+    }
+
+    /// <summary>
     /// Yields every <c>.vst3</c> candidate under <paramref name="root"/> — files and directories
     /// alike — without letting one unreadable folder abort the walk.
     /// </summary>

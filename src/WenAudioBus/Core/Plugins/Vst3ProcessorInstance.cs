@@ -247,27 +247,32 @@ internal sealed class Vst3ProcessorInstance
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <b>The signature is unusual and getting it wrong fails silently.</b> The ABI declares
-    /// <c>createInstance(FIDString cid, FIDString iid, void** obj)</c>: both identifiers arrive as
-    /// NUL-terminated ASCII strings in the canonical dash-free form, and the class index is
-    /// <i>not</i> a parameter. Modelling it with a leading class index — as an earlier draft did —
-    /// makes the plugin read a string pointer out of the wrong register and return
-    /// <c>0xFFFFFFFF</c> for every class.
+    /// <b>Both identifiers are 16 raw bytes, not strings.</b> The ABI declares
+    /// <c>createInstance(FIDString cid, FIDString iid, void** obj)</c>; <c>FIDString</c> is
+    /// <c>const char*</c>, and what it points at is the 16-byte TUID, exactly as the factory
+    /// reports it in <c>PClassInfo::cid</c>. Passing the 32-character hex text instead — which
+    /// this method used to do — makes the plugin compare 16 bytes of ASCII against a class id and
+    /// answer <c>kNoInterface</c> for every class, so no plugin could ever be instantiated.
     /// </para>
     /// <para>
-    /// The interface id has to be the string form of <c>IComponent</c>, which is not the same
-    /// thing as the byte form the QI path compares against; the two encodings are easy to
-    /// conflate because both are "the id".
+    /// The class index is <i>not</i> a parameter; an earlier draft modelled one and the plugin read
+    /// a string pointer out of the wrong register. The class is identified only by its cid.
     /// </para>
     /// </remarks>
     private bool TryCreateComponent(out string? failure)
     {
         failure = null;
 
+        var classId = Tuid.FromPlainString(Class.ClassId);
+        if (classId is null)
+        {
+            failure = $"class id is not a 32-character TUID: '{Class.ClassId}'";
+            return false;
+        }
+
         var createInstance = Vst3Vtable.Function<CreateInstanceFn>(_factory, 6);
-        var classIdPointer = Marshal.StringToHGlobalAnsi(Class.ClassId);
-        var interfaceIdPointer = Marshal.StringToHGlobalAnsi(
-            Tuid.ToPlainString(Vst3InterfaceIds.IComponent));
+        var classIdPointer = AllocateTuid(classId);
+        var interfaceIdPointer = AllocateTuid(Vst3InterfaceIds.IComponent);
 
         try
         {
@@ -286,6 +291,14 @@ internal sealed class Vst3ProcessorInstance
             Marshal.FreeHGlobal(classIdPointer);
             Marshal.FreeHGlobal(interfaceIdPointer);
         }
+    }
+
+    /// <summary>Copies a TUID into unmanaged memory for the duration of one native call.</summary>
+    private static IntPtr AllocateTuid(byte[] tuid)
+    {
+        var pointer = Marshal.AllocHGlobal(Vst3Layout.TuidBytes);
+        Marshal.Copy(tuid, 0, pointer, Vst3Layout.TuidBytes);
+        return pointer;
     }
 
     /// <summary>
@@ -345,9 +358,14 @@ internal sealed class Vst3ProcessorInstance
         }
 
         var createInstance = Vst3Vtable.Function<CreateInstanceFn>(_factory, 6);
-        var classIdPointer = Marshal.StringToHGlobalAnsi(classId);
-        var interfaceIdPointer = Marshal.StringToHGlobalAnsi(
-            Tuid.ToPlainString(Vst3InterfaceIds.IEditController));
+        var controllerClassId = Tuid.FromPlainString(classId);
+        if (controllerClassId is null)
+        {
+            return $"controller class id is not a 32-character TUID: '{classId}'";
+        }
+
+        var classIdPointer = AllocateTuid(controllerClassId);
+        var interfaceIdPointer = AllocateTuid(Vst3InterfaceIds.IEditController);
 
         try
         {

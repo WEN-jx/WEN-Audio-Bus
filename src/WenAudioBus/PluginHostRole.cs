@@ -1,4 +1,5 @@
 using System.Windows.Threading;
+using WenAudioBus.Core.Plugins;
 using WenAudioBus.Core.Plugins.Bridge;
 using WenAudioBus.PluginHost;
 
@@ -28,6 +29,50 @@ internal static class PluginHostRole
     public static bool IsBridgeInvocation(string[] args) =>
         args.Length > 0
         && args[0].Equals(PluginBridgeProtocol.RoleArgument, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Runs the one-module probe when this invocation is a scan child.
+    /// </summary>
+    /// <returns>
+    /// True when the probe role was taken over. The child never starts the product: no mutex, no
+    /// tray, no discovery, no audio.
+    /// </returns>
+    /// <remarks>
+    /// The probe writes one JSON line to standard output and exits. It deliberately exits rather
+    /// than shutting down through the dispatcher: an exit code is part of the answer, because a
+    /// non-zero code is how the parent learns that the module crashed instead of refusing.
+    /// </remarks>
+    public static bool TryRunScanModule(string[] args)
+    {
+        if (!PluginScanPayload.IsProbeInvocation(args))
+        {
+            return false;
+        }
+
+        if (args.Length < 2 || string.IsNullOrWhiteSpace(args[1]))
+        {
+            Environment.Exit(2);
+            return true;
+        }
+
+        try
+        {
+            var entry = new PluginScanner().Inspect(args[1]);
+            Console.Out.WriteLine(PluginScanPayload.Serialize(entry));
+            Console.Out.Flush();
+            Environment.Exit(0);
+        }
+        catch (Exception ex)
+        {
+            // A managed failure is an answer, not a crash: report it as a failed entry.
+            Console.Out.WriteLine(PluginScanPayload.Serialize(
+                new PluginScanEntry(args[1], null, $"{ex.GetType().Name}: {ex.Message}")));
+            Console.Out.Flush();
+            Environment.Exit(0);
+        }
+
+        return true;
+    }
 
     /// <summary>
     /// Runs the bridge until the parent asks it to stop or the application ends.

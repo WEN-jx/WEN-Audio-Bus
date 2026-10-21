@@ -23,8 +23,14 @@ public partial class PluginRackPanel : UserControl
     private static PluginSlotViewModel? SlotOf(object sender) =>
         (sender as FrameworkElement)?.DataContext as PluginSlotViewModel;
 
-    /// <summary>Reads the standard VST3 folders. Discovery only, so no plugin can crash it.</summary>
-    private void OnScan(object sender, RoutedEventArgs e) => Rack?.ScanPlugins();
+    /// <summary>
+    /// Reads the standard VST3 folders.
+    /// </summary>
+    /// <remarks>
+    /// The view model runs this on a worker and reads each module in a child process, so this
+    /// handler stays instant even when a module is broken. See <see cref="PluginRackViewModel.BeginScan"/>.
+    /// </remarks>
+    private void OnScan(object sender, RoutedEventArgs e) => Rack?.BeginScan();
 
     /// <summary>Adds the picked plugin to the selected chain.</summary>
     private void OnAddPlugin(object sender, RoutedEventArgs e) => Rack?.AddSelected();

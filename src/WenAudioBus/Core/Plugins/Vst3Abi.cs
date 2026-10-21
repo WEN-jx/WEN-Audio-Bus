@@ -178,7 +178,7 @@ internal static class Vst3InterfaceIds
 
     public static readonly byte[] IPluginBase = Tuid.From(0x22888DDB, 0x156E45AE, 0x8358B348, 0x08190625);
 
-    public static readonly byte[] IComponent = Tuid.From(0xE831FF31, 0xF2D54301, 0x8C6E2F2F, 0x7D4E2C7F);
+    public static readonly byte[] IComponent = Tuid.From(0xE831FF31, 0xF2D54301, 0x928EBBEE, 0x25697802);
 
     public static readonly byte[] IAudioProcessor = Tuid.From(0x42043F99, 0xB7DA453C, 0xA569E79D, 0x9AAEC33D);
 
@@ -194,18 +194,35 @@ internal static class Vst3InterfaceIds
 /// <summary>Builds and formats TUIDs — the 16-byte identifiers VST3 uses for classes and interfaces.</summary>
 internal static class Tuid
 {
-    /// <summary>Builds the 16-byte little-endian-per-word form the ABI compares.</summary>
+    /// <summary>Builds the 16 bytes a VST3 interface compares against.</summary>
+    /// <remarks>
+    /// <para>
+    /// The four words are the ones the SDK's <c>DECLARE_CLASS_IID</c> names, but the byte layout
+    /// is the Windows GUID layout the SDK uses when <c>COM_COMPATIBLE</c> is defined (it is, on
+    /// Windows): the first word little-endian, the two 16-bit halves of the second word
+    /// little-endian, and the third and fourth words big-endian.
+    /// </para>
+    /// <para>
+    /// <b>Writing all four words little-endian — what this method used to do — produces an id no
+    /// plugin matches.</b> A native plugin answered <c>kNoInterface</c> to every
+    /// <c>queryInterface(IPluginFactory)</c>, so the scanner reported "factory does not implement
+    /// IPluginFactory" for all 70 modules on a machine with 70 installed, and none could be added
+    /// to a chain. The rule above is not taken on faith: <c>probe --qi</c> offered real plugins
+    /// both layouts and only the GUID layout was accepted.
+    /// </para>
+    /// </remarks>
     public static byte[] From(uint d1, uint d2, uint d3, uint d4)
     {
         var bytes = new byte[Vst3Layout.TuidBytes];
         WriteLittleEndian(bytes, 0, d1);
-        WriteLittleEndian(bytes, 4, d2);
-        WriteLittleEndian(bytes, 8, d3);
-        WriteLittleEndian(bytes, 12, d4);
+        WriteLittleEndian16(bytes, 4, (ushort)(d2 >> 16));
+        WriteLittleEndian16(bytes, 6, (ushort)(d2 & 0xFFFF));
+        WriteBigEndian(bytes, 8, d3);
+        WriteBigEndian(bytes, 12, d4);
         return bytes;
     }
 
-    /// <summary>Render a class id in the canonical dash-free upper-case hex form VST3 uses.</summary>
+    /// <summary>Render a class id as the 32-character hex form the SDK prints (byte order).</summary>
     public static string ToPlainString(byte[]? tuid)
     {
         if (tuid is null || tuid.Length < Vst3Layout.TuidBytes)
@@ -213,10 +230,13 @@ internal static class Tuid
             return string.Empty;
         }
 
-        return ReadLittleEndian(tuid, 0).ToString("X8")
-             + ReadLittleEndian(tuid, 4).ToString("X8")
-             + ReadLittleEndian(tuid, 8).ToString("X8")
-             + ReadLittleEndian(tuid, 12).ToString("X8");
+        var text = new System.Text.StringBuilder(Vst3Layout.TuidBytes * 2);
+        for (int index = 0; index < Vst3Layout.TuidBytes; index++)
+        {
+            text.Append(tuid[index].ToString("X2"));
+        }
+
+        return text.ToString();
     }
 
     /// <summary>Render a class id in the dashed 8-4-4-4-8 form some hosts display.</summary>
@@ -231,7 +251,7 @@ internal static class Tuid
         return $"{plain[..8]}-{plain[8..12]}-{plain[12..16]}-{plain[16..20]}-{plain[20..]}";
     }
 
-    /// <summary>Parse the 32-character dash-free form into bytes, or <c>null</c> when malformed.</summary>
+    /// <summary>Parse the 32-character hex form printed by the SDK into bytes, or <c>null</c>.</summary>
     public static byte[]? FromPlainString(string? text)
     {
         if (text is null)
@@ -240,23 +260,21 @@ internal static class Tuid
         }
 
         var cleaned = text.Replace("-", string.Empty, StringComparison.Ordinal);
-        if (cleaned.Length != 32)
+        if (cleaned.Length != Vst3Layout.TuidBytes * 2)
         {
             return null;
         }
 
         var bytes = new byte[Vst3Layout.TuidBytes];
-        for (int word = 0; word < 4; word++)
+        for (int index = 0; index < Vst3Layout.TuidBytes; index++)
         {
-            if (!uint.TryParse(cleaned.AsSpan(word * 8, 8),
-                              System.Globalization.NumberStyles.HexNumber,
-                              System.Globalization.CultureInfo.InvariantCulture,
-                              out var value))
+            if (!byte.TryParse(cleaned.AsSpan(index * 2, 2),
+                               System.Globalization.NumberStyles.HexNumber,
+                               System.Globalization.CultureInfo.InvariantCulture,
+                               out bytes[index]))
             {
                 return null;
             }
-
-            WriteLittleEndian(bytes, word * 4, value);
         }
 
         return bytes;
@@ -300,11 +318,19 @@ internal static class Tuid
         target[offset + 3] = (byte)((value >> 24) & 0xFF);
     }
 
-    private static uint ReadLittleEndian(byte[] source, int offset) =>
-        (uint)(source[offset]
-             | (source[offset + 1] << 8)
-             | (source[offset + 2] << 16)
-             | (source[offset + 3] << 24));
+    private static void WriteLittleEndian16(byte[] target, int offset, ushort value)
+    {
+        target[offset + 0] = (byte)(value & 0xFF);
+        target[offset + 1] = (byte)((value >> 8) & 0xFF);
+    }
+
+    private static void WriteBigEndian(byte[] target, int offset, uint value)
+    {
+        target[offset + 0] = (byte)((value >> 24) & 0xFF);
+        target[offset + 1] = (byte)((value >> 16) & 0xFF);
+        target[offset + 2] = (byte)((value >> 8) & 0xFF);
+        target[offset + 3] = (byte)(value & 0xFF);
+    }
 }
 
 // ------------------------------------------------------------------ delegates

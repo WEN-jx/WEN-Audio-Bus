@@ -34,6 +34,36 @@ public partial class MixerWindow : Window
         }
     }
 
+    /// <summary>
+    /// Quick add: opens the picker for this strip's chain without leaving the console.
+    /// </summary>
+    /// <remarks>
+    /// The strip stays coarse on purpose. It shows what is inserted and offers one way to add
+    /// something; choosing and editing belong to the picker and the rack.
+    /// </remarks>
+    private void OnQuickAddPlugin(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is AudioAppViewModel row)
+        {
+            OpenPluginPicker(row.Key, row.DisplayName);
+        }
+    }
+
+    /// <summary>Quick add for the master chain, from the output column.</summary>
+    private void OnQuickAddMasterPlugin(object sender, RoutedEventArgs e) =>
+        OpenPluginPicker(PluginRackViewModel.MasterKey, "输出（主链）");
+
+    private void OpenPluginPicker(string key, string trackName)
+    {
+        if (Model?.Plugins is not { } rack)
+        {
+            return;
+        }
+
+        var picker = new PluginPickerWindow(rack, key, trackName) { Owner = this };
+        picker.ShowDialog();
+    }
+
     /// <summary>Output compression off.</summary>
     private void OnOutputOff(object sender, RoutedEventArgs e) =>
         SetOutputMode(OutputCompressorMode.Off);

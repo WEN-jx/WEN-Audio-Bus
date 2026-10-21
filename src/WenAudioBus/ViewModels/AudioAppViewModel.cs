@@ -56,6 +56,7 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
     private bool _volumeAvailable;
     private bool _isMixerEligible;
     private string _controlNote = string.Empty;
+    private string _controlBadge = string.Empty;
     private float _volume = 1f;
 
     /// <summary>
@@ -431,6 +432,7 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
             SessionInstanceId = snapshot.PrimarySessionInstanceId;
             VolumeAvailable = snapshot.VolumeAvailable;
             ControlNote = DescribeUnavailability(snapshot);
+            ControlBadge = DescribeBadge(snapshot);
 
             // User interaction wins: while a drag is in flight the pointer owns
             // the value, not the model. Just after a drag the row's own value is
@@ -494,12 +496,42 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
         InsertText = pluginCount > 0 ? $"{pluginCount} 个插件" : "无插件";
     }
 
+    /// <summary>
+    /// The same reason as <see cref="ControlNote"/>, short enough for a strip.
+    /// </summary>
+    /// <remarks>
+    /// The strip is 112 px wide: the full sentence ("...本阶段不支持控制（待产品确认聚合规则）")
+    /// wraps to four lines and pushes the fader up. The strip shows the badge, the tooltip and the
+    /// rack's diagnostics carry the whole sentence. One fact, two lengths, one source.
+    /// </remarks>
+    public string ControlBadge
+    {
+        get => _controlBadge;
+        private set
+        {
+            if (Set(ref _controlBadge, value))
+            {
+                Raise(nameof(HasControlBadge));
+            }
+        }
+    }
+
+    public bool HasControlBadge => _controlBadge.Length > 0;
+
     private static string DescribeUnavailability(AudioAppSnapshot snapshot) => snapshot.VolumeAvailability switch
     {
         VolumeControlAvailability.Available => string.Empty,
         VolumeControlAvailability.MultipleSessions =>
             $"多 Session（{snapshot.SessionCount}）· 本阶段不支持控制（待产品确认聚合规则）",
         VolumeControlAvailability.SessionHasNoVolume => "该 Session 未提供音量控制",
+        _ => "无活动 Session",
+    };
+
+    private static string DescribeBadge(AudioAppSnapshot snapshot) => snapshot.VolumeAvailability switch
+    {
+        VolumeControlAvailability.Available => string.Empty,
+        VolumeControlAvailability.MultipleSessions => $"多 Session（{snapshot.SessionCount}）· 不可控",
+        VolumeControlAvailability.SessionHasNoVolume => "无音量控制",
         _ => "无活动 Session",
     };
 

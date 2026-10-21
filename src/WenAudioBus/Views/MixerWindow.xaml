@@ -66,6 +66,8 @@
                         <RowDefinition Height="*" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
                     <!-- Icon, with a glyph stand-in when the shell could not supply one. -->
@@ -193,13 +195,48 @@
                                    TextAlignment="Center" />
                     </Grid>
 
-                    <ToggleButton Grid.Row="5" Margin="0,6,0,0" HorizontalAlignment="Center"
+                    <!--
+                        Why a fader cannot be moved, when it cannot. A fader that is drawn but
+                        does nothing is the one outcome worse than a disabled one: the reason has
+                        to be on the strip, not only in a diagnostic view.
+                    -->
+                    <TextBlock Grid.Row="5" Margin="0,4,0,0" FontSize="8.5"
+                               Foreground="#FFD9A441" TextAlignment="Center"
+                               TextTrimming="CharacterEllipsis"
+                               Text="{Binding ControlBadge}"
+                               ToolTip="{Binding ControlNote}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasControlBadge}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+
+                    <ToggleButton Grid.Row="6" Margin="0,6,0,0" HorizontalAlignment="Center"
                                   Style="{StaticResource MixerMuteButton}"
                                   IsChecked="{Binding Mute, Mode=TwoWay}"
                                   IsEnabled="{Binding VolumeAvailable}"
                                   Content="{Binding MuteGlyph}"
                                   Foreground="{Binding VolumeBrush}"
                                   ToolTip="静音 / 取消静音" />
+
+                    <!--
+                        Quick add, at the foot of the column: the same insert the rack offers, without
+                        leaving the console. The insert line above says what is on the channel; this is
+                        how something gets there. Detailed editing still happens in the rack.
+                    -->
+                    <Button Grid.Row="7" Margin="0,7,0,0"
+                            AutomationProperties.AutomationId="WenQuickInsert"
+                            Style="{StaticResource ConsoleInsertButton}"
+                            Content="插插件"
+                            Foreground="#FFAEB9C8"
+                            ToolTip="给这条通道插一个 VST3 插件（不用离开调音台）"
+                            Click="OnQuickAddPlugin" />
                 </Grid>
             </Border>
         </DataTemplate>
@@ -419,7 +456,13 @@
                                             Click="OnOutputPlugin"
                                             ToolTip="把输出交给插件链上的压缩器；内置会同时让位" />
                                 </WrapPanel>
-    
+
+                                <Button Content="插插件到主链" Margin="0,6,0,0" HorizontalAlignment="Left"
+                                        AutomationProperties.AutomationId="WenQuickInsertMaster"
+                                        Style="{StaticResource RackMiniButton}"
+                                        Click="OnQuickAddMasterPlugin"
+                                        ToolTip="把 VST3 插件插到主链（输出之前）" />
+
                                 <StackPanel Margin="0,6,0,0">
                                     <StackPanel.Style>
                                         <Style TargetType="StackPanel">
