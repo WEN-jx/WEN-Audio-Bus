@@ -87,7 +87,6 @@
 
         <ItemsControl Grid.Row="1" Margin="0,10,0,0"
                       ItemsSource="{Binding CompactChannels}"
-                      ItemTemplate="{StaticResource MixerChannelTemplate}"
                       HorizontalAlignment="Center"
                       VerticalAlignment="Center">
             <ItemsControl.ItemsPanel>
@@ -95,6 +94,36 @@
                     <StackPanel Orientation="Horizontal" />
                 </ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
+
+            <!--
+                The channel, plus one button that opens its plugin chain.
+
+                The channel itself is the same template the full mixer uses — one channel must not
+                look like two different things depending on which window it is in — and the button
+                is added around it here, so the full mixer's strips do not grow a second way into
+                the rack they already show.
+            -->
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <ContentPresenter Grid.Row="0"
+                                          Content="{Binding}"
+                                          ContentTemplate="{StaticResource MixerChannelTemplate}" />
+
+                        <Button Grid.Row="1" Margin="0,4,0,0"
+                                AutomationProperties.AutomationId="WenCompactPlugins"
+                                Style="{StaticResource CompactLinkButton}"
+                                Content="插件"
+                                Click="OnOpenChainPlugins"
+                                ToolTip="打开这个 App 的插件链（和完整 Mixer 里是同一条），不用先进完整 Mixer" />
+                    </Grid>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
         </ItemsControl>
 
         <TextBlock Grid.Row="1" Margin="0,10,0,0"

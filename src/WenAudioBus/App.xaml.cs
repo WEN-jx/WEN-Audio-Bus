@@ -49,6 +49,7 @@ public partial class App : Application
     private MenuItem? _startupMenuItem;
     private CompactWindow? _compact;
     private MixerWindow? _mixer;
+    private PluginRackWindow? _rackWindow;
     private DispatcherTimer? _compactHideTimer;
     private string? _startupError;
     private bool _mixerGeometryRestored;
@@ -71,6 +72,22 @@ public partial class App : Application
         if (Current is App app)
         {
             app.Dispatcher.BeginInvoke(new Action(app.ShowMixer));
+        }
+    }
+
+    /// <summary>
+    /// Asks the resident instance for one track's plugin chain, in its own window.
+    /// </summary>
+    /// <remarks>
+    /// The compact panel's plugin button. It goes through the composition root for the same reason
+    /// the panel's mixer button does: the panel does not own windows, and the rack view model — the
+    /// chain the window edits — belongs to the mixer view model rather than to the panel.
+    /// </remarks>
+    internal static void RequestChainPlugins(string trackKey)
+    {
+        if (Current is App app)
+        {
+            app.Dispatcher.BeginInvoke(new Action(() => app.ShowChainPlugins(trackKey)));
         }
     }
 
@@ -343,6 +360,35 @@ public partial class App : Application
     // -----------------------------------------------------------------
     // Full mixer
     // -----------------------------------------------------------------
+
+    /// <summary>
+    /// Opens the plugin rack on one track's chain, in a window of its own.
+    /// </summary>
+    /// <remarks>
+    /// One window is kept and re-pointed rather than one per click: the panel inside owns a native
+    /// child window for an embedded editor, and a fresh one on every click would leave that
+    /// machinery running once for each click. The chain itself is always the mixer's own view model,
+    /// so the window never edits a second copy of the user's settings.
+    /// </remarks>
+    private void ShowChainPlugins(string trackKey)
+    {
+        if (_viewModel?.Plugins is not { } rack)
+        {
+            return;
+        }
+
+        if (_rackWindow is null)
+        {
+            _rackWindow = new PluginRackWindow(rack, trackKey);
+        }
+        else
+        {
+            _rackWindow.ShowChain(trackKey);
+        }
+
+        _rackWindow.Show();
+        _rackWindow.Activate();
+    }
 
     private void ShowMixer()
     {
