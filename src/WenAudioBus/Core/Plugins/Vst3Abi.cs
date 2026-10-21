@@ -469,6 +469,12 @@ internal delegate int ViewRemovedFn(IntPtr self);                               
 internal delegate int ViewGetSizeFn(IntPtr self, IntPtr rect);                            // IPlugView [9]
 
 [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int ViewOnSizeFn(IntPtr self, IntPtr rect);                             // IPlugView [10]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int ViewCanResizeFn(IntPtr self);                                       // IPlugView [13]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
 internal delegate IntPtr GetPluginFactoryFn();
 
 /// <summary>

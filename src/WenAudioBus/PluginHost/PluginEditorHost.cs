@@ -43,6 +43,9 @@ internal sealed class PluginEditorHost : IDisposable
     /// <summary>Whether the view is currently attached to the host window.</summary>
     public bool IsAttached => _attached;
 
+    /// <summary>The window the plugin draws into, for embedding it into the product's UI.</summary>
+    public IntPtr WindowHandle => _window?.Handle ?? IntPtr.Zero;
+
     /// <summary>Whether the view accepted the <c>HWND</c> platform type.</summary>
     public bool SupportsHwnd { get; private set; }
 
@@ -56,7 +59,7 @@ internal sealed class PluginEditorHost : IDisposable
     /// True when an editor is on screen. False means the caller should fall back to parameters,
     /// with <see cref="UnavailableReason"/> explaining why.
     /// </remarks>
-    public bool TryOpen(Vst3ProcessorInstance instance)
+    public bool TryOpen(Vst3ProcessorInstance instance, IntPtr hostWindow = default)
     {
         ArgumentNullException.ThrowIfNull(instance);
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -104,7 +107,7 @@ internal sealed class PluginEditorHost : IDisposable
             int width = Width > 0 ? Width : 640;
             int height = Height > 0 ? Height : 400;
 
-            if (!_window.TryCreate(width, height))
+            if (!_window.TryCreate(width, height, hostWindow))
             {
                 UnavailableReason = $"could not create host window (win32 error {Marshal.GetLastWin32Error()})";
                 return false;
@@ -119,7 +122,14 @@ internal sealed class PluginEditorHost : IDisposable
 
             // Some plugins only report a real size once attached; re-read before sizing.
             ReadSize();
-            _window.Resize(Width > 0 ? Width : width, Height > 0 ? Height : height);
+            _window.ResizeClient(Width > 0 ? Width : width, Height > 0 ? Height : height);
+
+            // A view that says it can resize gets a resizable frame and every drag forwarded to
+            // onSize. One that cannot gets a fixed frame, because a window that grows around a
+            // canvas which will not follow it is just empty space pretending to be an editor.
+            bool canResize = Vst3Vtable.Function<ViewCanResizeFn>(_view, 13)(_view) == Vst3Vtable.SOk;
+            _window.ClientSizeChanged = (newWidth, newHeight) => OnWindowResized(newWidth, newHeight, canResize);
+            _window.SetResizable(canResize);
 
             return true;
         }
@@ -162,8 +172,38 @@ internal sealed class PluginEditorHost : IDisposable
         _disposed = true;
     }
 
-    private int AttachCore()
+    /// <summary>
+    /// Tells a resizable view how much room it now has.
+    /// </summary>
+    private void OnWindowResized(int width, int height, bool canResize)
     {
+        if (!canResize || !_attached || _view == IntPtr.Zero)
+        {
+            return;
+        }
+
+        if (width == Width && height == Height)
+        {
+            return;
+        }
+
+        Width = width;
+        Height = height;
+
+        var rect = new ViewRectAbi { Right = width, Bottom = height };
+        var buffer = Marshal.AllocHGlobal(Marshal.SizeOf<ViewRectAbi>());
+        try
+        {
+            Marshal.StructureToPtr(rect, buffer, false);
+            Vst3Vtable.Function<ViewOnSizeFn>(_view, 10)(_view, buffer);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+    }
+
+    private int AttachCore()    {
         var typePointer = StringToNativeAnsi("HWND");
         try
         {

@@ -195,6 +195,16 @@ internal sealed class Vst3ProcessorInstance
             return false;
         }
 
+        // The VST3 entry-point contract: when a module exports InitDll, the host must call it
+        // before anything else in the module is used. WaveShell is the measured case - without
+        // this call GetPluginFactory dies with an access violation, which is why every Waves
+        // module read as "crashed" before this line existed.
+        if (!TryInitDll(out var initFailure))
+        {
+            failure = initFailure;
+            return false;
+        }
+
         var getFactory = Marshal.GetDelegateForFunctionPointer<GetPluginFactoryFn>(export);
         _factory = getFactory();
         if (_factory == IntPtr.Zero)
@@ -1089,6 +1099,40 @@ internal sealed class Vst3ProcessorInstance
     }
 
     private const uint LoadWithAlteredSearchPath = 0x00000008;
+
+    /// <summary>
+    /// Calls the module's optional <c>InitDll</c>. Modules without it are simply ready.
+    /// </summary>
+    private bool TryInitDll(out string? failure)
+    {
+        failure = null;
+
+        var address = GetProcAddress(_module, "InitDll");
+        if (address == IntPtr.Zero)
+        {
+            return true;
+        }
+
+        try
+        {
+            var init = Marshal.GetDelegateForFunctionPointer<InitDllFn>(address);
+            if (!init())
+            {
+                failure = "the module's InitDll reported failure";
+                return false;
+            }
+        }
+        catch (Exception ex)
+        {
+            failure = $"InitDll threw {ex.GetType().Name}";
+            return false;
+        }
+
+        return true;
+    }
+
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+    private delegate bool InitDllFn();
 
     [DllImport("kernel32.dll", EntryPoint = "LoadLibraryExW",
                SetLastError = true, CharSet = CharSet.Unicode)]

@@ -327,6 +327,12 @@ internal static class PluginBridgeCommand
 
     /// <summary>Ends the service loop and exits the process.</summary>
     public const int Shutdown = 15;
+
+    /// <summary>
+    /// Creates the editor as a child of the HWND sent in the payload and answers with its own
+    /// handle in the payload, so the product can embed the plugin's UI in its own layout.
+    /// </summary>
+    public const int AttachEditor = 16;
 }
 
 /// <summary>Result codes a bridge command can return.</summary>

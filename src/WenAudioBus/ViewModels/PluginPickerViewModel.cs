@@ -91,6 +91,9 @@ internal sealed class PluginPickerViewModel : INotifyPropertyChanged
     /// <summary>The scan's own progress line, so the picker can start a scan itself.</summary>
     public string ScanText => _rack.ScanText;
 
+    /// <summary>Which folders were searched and which modules refused, for the hover.</summary>
+    public string ScanTooltip => _rack.ScanTooltip;
+
     /// <summary>Why an insert did not happen, when the rack knows.</summary>
     /// <remarks>
     /// Empty until this picker has actually tried an insert. The rack's status line is about the
@@ -156,6 +159,7 @@ internal sealed class PluginPickerViewModel : INotifyPropertyChanged
         Raise(nameof(EmptyHint));
         Raise(nameof(IsEmpty));
         Raise(nameof(ScanText));
+        Raise(nameof(ScanTooltip));
     }
 
     private void OnRackPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -163,6 +167,7 @@ internal sealed class PluginPickerViewModel : INotifyPropertyChanged
         if (e.PropertyName is nameof(PluginRackViewModel.ScanText) or nameof(PluginRackViewModel.StatusText))
         {
             Raise(nameof(ScanText));
+            Raise(nameof(ScanTooltip));
             Raise(nameof(StatusText));
         }
     }

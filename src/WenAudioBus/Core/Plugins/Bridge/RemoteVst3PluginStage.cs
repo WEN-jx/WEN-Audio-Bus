@@ -381,8 +381,21 @@ internal sealed class RemoteVst3PluginStage : DspStage, IBypassableStage, IPlugi
     /// <summary>Asks the child to show the plugin's own editor window.</summary>
     public bool OpenRemoteEditor() => _client.OpenEditor();
 
+    /// <summary>Asks for the editor and reports the child's reason when it refuses.</summary>
+    public bool OpenRemoteEditor(out string? failure) => _client.OpenEditor(out failure);
+
     /// <summary>Asks the child to hide the plugin's own editor window.</summary>
     public bool CloseRemoteEditor() => _client.CloseEditor();
+
+    /// <summary>
+    /// Asks the child to build its editor inside the given window and answers with the editor's
+    /// handle, or zero when this plugin has no embeddable view.
+    /// </summary>
+    public IntPtr AttachRemoteEditor(IntPtr hostWindow) => _client.AttachEditor(hostWindow);
+
+    /// <summary>The same request, with the child's own reason when it refuses.</summary>
+    public IntPtr AttachRemoteEditor(IntPtr hostWindow, out string? failure) =>
+        _client.AttachEditor(hostWindow, out failure);
 
     /// <summary>
     /// Frees the scratch buffers. The child process belongs to whoever started it, so it is not

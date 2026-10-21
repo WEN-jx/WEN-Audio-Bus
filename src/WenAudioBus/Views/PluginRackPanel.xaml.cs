@@ -51,8 +51,92 @@ public partial class PluginRackPanel : UserControl
         }
     }
 
-    /// <summary>Asks the host to show the plugin's own window.</summary>
-    private void OnOpenEditor(object sender, RoutedEventArgs e) => SlotOf(sender)?.OpenEditor();
+    /// <summary>
+    /// Shows the plugin's own interface, embedded in this panel when the plugin runs in the host
+    /// child and offers a window, and as a separate window when it does not.
+    /// </summary>
+    /// <remarks>
+    /// The embedded pane is the default because it is what every mixing console does: the editor
+    /// belongs to the channel you are working on, not to the desktop. The floating window stays as
+    /// the fallback for in-process stages and for plugins that refuse to be a child window.
+    /// </remarks>
+    private void OnOpenEditor(object sender, RoutedEventArgs e)
+    {
+        var slot = SlotOf(sender);
+        if (slot is null)
+        {
+            return;
+        }
+
+        if (!TryOpenEmbedded(slot))
+        {
+            slot.OpenEditor();
+        }
+    }
+
+    private PluginSlotViewModel? _embeddedSlot;
+
+    private bool TryOpenEmbedded(PluginSlotViewModel slot)
+    {
+        var stage = slot.RemoteStage;
+        if (stage is null)
+        {
+            return false;
+        }
+
+        CloseEmbeddedEditor();
+
+        var surface = new PluginSurfaceHost(
+            host => stage.AttachRemoteEditor(host),
+            () => stage.CloseRemoteEditor());
+
+        _embeddedSlot = slot;
+
+        // The pane's window is built during the next render pass, so the attach answer arrives
+        // after this method returns. A plugin without an editor takes the pane away again and the
+        // old path reports why, in the plugin's own words.
+        surface.AttachFailed += (_, _) =>
+        {
+            if (!ReferenceEquals(EditorSurface.Child, surface))
+            {
+                return;
+            }
+
+            EditorSurface.Child = null;
+            EditorPane.Visibility = Visibility.Collapsed;
+            _embeddedSlot = null;
+            slot.OpenEditor();
+        };
+
+        EditorTitle.Text = slot.Name;
+        EditorSurface.Child = surface;
+        EditorPane.Visibility = Visibility.Visible;
+        return true;
+    }
+
+    private void OnCloseEmbeddedEditor(object sender, RoutedEventArgs e) => CloseEmbeddedEditor();
+
+    /// <summary>Opens the same plugin as a window, for an interface that does not fit the pane.</summary>
+    private void OnFloatEmbeddedEditor(object sender, RoutedEventArgs e)
+    {
+        var slot = _embeddedSlot;
+        CloseEmbeddedEditor();
+        slot?.OpenEditor();
+    }
+
+    private void CloseEmbeddedEditor()
+    {
+        if (EditorSurface.Child is PluginSurfaceHost surface)
+        {
+            // Clearing the child runs DestroyWindowCore, which asks the child process to take the
+            // editor down before the pane's window goes away.
+            EditorSurface.Child = null;
+            _ = surface;
+        }
+
+        EditorPane.Visibility = Visibility.Collapsed;
+        _embeddedSlot = null;
+    }
 
     /// <summary>Output compression off.</summary>
     private void OnOutputOff(object sender, RoutedEventArgs e) =>

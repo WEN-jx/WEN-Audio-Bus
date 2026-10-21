@@ -57,6 +57,15 @@ internal sealed class PluginSlotViewModel : INotifyPropertyChanged
     /// </remarks>
     internal DspStage? Stage => _owner.FindSlot(InstanceKey)?.Stage;
 
+    /// <summary>
+    /// The out-of-process stage, when this plugin runs in the bridge child.
+    /// </summary>
+    /// <remarks>
+    /// Only this stage can put its editor inside a window the product owns; exposing it here is
+    /// what lets the panel embed an editor without teaching the view model what a window is.
+    /// </remarks>
+    internal RemoteVst3PluginStage? RemoteStage => Stage as RemoteVst3PluginStage;
+
     public ObservableCollection<PluginParameterViewModel> Parameters { get; }
 
     /// <summary>Whether the plugin publishes any parameter at all.</summary>

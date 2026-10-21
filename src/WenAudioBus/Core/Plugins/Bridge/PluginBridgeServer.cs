@@ -17,8 +17,18 @@ internal interface IPluginEditorSurface
     /// <summary>Whether an editor is currently open.</summary>
     bool IsOpen { get; }
 
-    /// <summary>Opens the plugin's editor, or reports why it could not be shown.</summary>
-    bool Open(Vst3ProcessorInstance instance, out string? failure);
+    /// <summary>
+    /// Opens the plugin's editor, either as its own window or inside one the product supplies.
+    /// </summary>
+    /// <param name="instance">The loaded plugin whose editor is wanted.</param>
+    /// <param name="hostWindow">
+    /// A window belonging to the product to embed the editor in, or zero for a top-level window.
+    /// The child creates its window as a child of this handle; nothing is reparented afterwards,
+    /// because a window created in the wrong style from the start is the bug that costs a day.
+    /// </param>
+    /// <param name="editorWindow">The editor's window handle, for the product to size and clip.</param>
+    /// <param name="failure">Why it could not be shown, when the answer is false.</param>
+    bool Open(Vst3ProcessorInstance instance, IntPtr hostWindow, out IntPtr editorWindow, out string? failure);
 
     /// <summary>Destroys the editor. Safe to call when nothing is open.</summary>
     void Close();
@@ -260,6 +270,9 @@ internal sealed class PluginBridgeServer : IDisposable
             case PluginBridgeCommand.CloseEditor:
                 _editor?.Close();
                 return PluginBridgeStatus.Ok;
+
+            case PluginBridgeCommand.AttachEditor:
+                return AttachEditor(memory, out message);
 
             case PluginBridgeCommand.GetTelemetry:
                 WriteTelemetry(memory);
@@ -531,8 +544,9 @@ internal sealed class PluginBridgeServer : IDisposable
         // acceptable here in a way it never is on the audio path.
         bool opened = false;
         string? failure = null;
+        IntPtr window = IntPtr.Zero;
 
-        void Open() => opened = _editor.Open(instance, out failure);
+        void Open() => opened = _editor.Open(instance, IntPtr.Zero, out window, out failure);
 
         if (_dispatcher is null || _dispatcher.CheckAccess())
         {
@@ -549,6 +563,72 @@ internal sealed class PluginBridgeServer : IDisposable
             return PluginBridgeStatus.PluginFault;
         }
 
+        return PluginBridgeStatus.Ok;
+    }
+
+    /// <summary>
+    /// Creates the editor inside a window the product owns.
+    /// </summary>
+    /// <remarks>
+    /// The product sends the handle in the payload and gets the editor's own handle back the same
+    /// way, because a window handle is 64 bits and the command's integer arguments are 32. The
+    /// editor is created as a child of that handle from the start: a window created top-level and
+    /// reparented afterwards keeps its own style, its own frame and its own z-order, which is why
+    /// the "embedded" editors people ship that way still look like windows.
+    /// </remarks>
+    private int AttachEditor(PluginBridgeMemory memory, out string message)
+    {
+        message = string.Empty;
+
+        var instance = _instance;
+        if (instance is null)
+        {
+            message = "no plugin is loaded";
+            return PluginBridgeStatus.NotLoaded;
+        }
+
+        if (_editor is null)
+        {
+            message = "this bridge has no editor surface";
+            return PluginBridgeStatus.Internal;
+        }
+
+        var handleBytes = memory.ReadPayload(sizeof(long));
+        if (handleBytes.Length < sizeof(long))
+        {
+            message = "the product did not send a window to embed the editor in";
+            return PluginBridgeStatus.BadArgument;
+        }
+
+        var hostWindow = new IntPtr(BitConverter.ToInt64(handleBytes, 0));
+        if (hostWindow == IntPtr.Zero)
+        {
+            message = "the product did not send a window to embed the editor in";
+            return PluginBridgeStatus.BadArgument;
+        }
+
+        bool attached = false;
+        string? failure = null;
+        IntPtr window = IntPtr.Zero;
+
+        void Attach() => attached = _editor.Open(instance, hostWindow, out window, out failure);
+
+        if (_dispatcher is null || _dispatcher.CheckAccess())
+        {
+            Attach();
+        }
+        else
+        {
+            _dispatcher.Invoke(Attach);
+        }
+
+        if (!attached || window == IntPtr.Zero)
+        {
+            message = failure ?? "the editor could not be attached to the product's window";
+            return PluginBridgeStatus.PluginFault;
+        }
+
+        memory.WritePayload(BitConverter.GetBytes(window.ToInt64()));
         return PluginBridgeStatus.Ok;
     }
 

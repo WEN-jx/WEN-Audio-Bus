@@ -179,6 +179,7 @@
 
                 <TextBlock Grid.Column="1" Text="{Binding ScanText}" FontSize="9.5"
                            Foreground="#FF6F7A88" Margin="10,0,10,0"
+                           ToolTip="{Binding ScanTooltip}"
                            VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
 
                 <Button Grid.Column="2" Content="扫描 VST3" Style="{StaticResource RackMiniButton}"
@@ -477,12 +478,16 @@
                         </Grid.ColumnDefinitions>
 
                         <ComboBox Grid.Column="0" Style="{StaticResource RackCombo}"
+                                  AutomationProperties.AutomationId="WenPluginCombo"
                                   ItemsSource="{Binding Available}"
                                   SelectedItem="{Binding SelectedPlugin, Mode=TwoWay}"
                                   DisplayMemberPath="DisplayName"
-                                  ToolTip="扫描后从列表中选择一个插件" />
+                                  IsTextSearchEnabled="True"
+                                  TextSearch.TextPath="DisplayName"
+                                  ToolTip="扫描后从列表中选择一个插件；可以直接输入名字跳过去" />
 
                         <Button Grid.Column="1" Content="加入链" Margin="6,0,0,0"
+                                AutomationProperties.AutomationId="WenPluginAdd"
                                 Style="{StaticResource RackMiniButton}"
                                 IsEnabled="{Binding CanAdd}" Click="OnAddPlugin" />
                     </Grid>
@@ -525,6 +530,47 @@
                     </Style>
                 </TextBlock.Style>
             </TextBlock>
+
+            <!--
+                The plugin's own interface, inside this window.
+
+                It is an overlay rather than a third column because an editor wants width, and the
+                chain list is only 132 px wide: covering the rack gives the plugin the whole panel
+                and one obvious way back. The surface is an HwndHost over a window the bridge child
+                creates, so the plugin still runs in its own process.
+            -->
+            <Border x:Name="EditorPane" Grid.Row="1" Margin="0,10,0,0" Visibility="Collapsed"
+                    Background="#FF171A20" BorderBrush="#FF2A313A" BorderThickness="1"
+                    CornerRadius="4">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0" Margin="8,6,8,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <TextBlock x:Name="EditorTitle" Grid.Column="0" FontSize="11.5"
+                                   Foreground="#FFDCDCDC" VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" />
+
+                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                            <Button Content="弹窗" Style="{StaticResource RackMiniButton}"
+                                    Click="OnFloatEmbeddedEditor"
+                                    ToolTip="这个界面放不进面板时，用独立窗口打开" />
+                            <Button Content="关闭" Margin="6,0,0,0" Style="{StaticResource RackMiniButton}"
+                                    Click="OnCloseEmbeddedEditor" ToolTip="关闭插件界面" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Border x:Name="EditorSurface" Grid.Row="1" Margin="8,0,8,8"
+                            Background="#FF12151A" ClipToBounds="True" />
+                </Grid>
+            </Border>
         </Grid>
     </Border>
 </UserControl>

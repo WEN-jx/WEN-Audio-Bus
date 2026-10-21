@@ -269,6 +269,7 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     private RackTrackViewModel? _selectedChain;
     private string _statusText = string.Empty;
     private string _scanText = "not scanned yet";
+    private string _scanTooltip = "the scan has not run yet";
     private bool _scanInFlight;
     private bool _visible;
     private bool _updating;
@@ -462,6 +463,29 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
             }
 
             _scanText = value;
+            Raise();
+        }
+    }
+
+    /// <summary>
+    /// Where the last scan looked, and what it could not read.
+    /// </summary>
+    /// <remarks>
+    /// "Not everything was found" is a question about folders and failures, so the answer belongs
+    /// next to the count rather than in a log the user will never open: hovering the summary names
+    /// every folder searched and every module that refused, with the reason it gave.
+    /// </remarks>
+    public string ScanTooltip
+    {
+        get => _scanTooltip;
+        private set
+        {
+            if (string.Equals(_scanTooltip, value, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _scanTooltip = value;
             Raise();
         }
     }
@@ -956,6 +980,26 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
         ScanText = $"{Available.Count} plugin(s) in {catalog.Modules.Count()} module(s)"
             + (unreadable > 0 ? $", {unreadable} unreadable" : string.Empty);
 
+        var failures = catalog.Failures.ToList();
+
+        var lines = new List<string>
+        {
+            failures.Count == 0
+                ? "every module in these folders was readable:"
+                : "not readable (these are skipped, the rest are fine):",
+        };
+
+        foreach (var entry in failures)
+        {
+            lines.Add($"{Path.GetFileName(entry.Path)} — {entry.Failure}");
+        }
+
+        lines.Add(string.Empty);
+        lines.Add("folders searched:");
+        lines.AddRange(roots);
+
+        ScanTooltip = string.Join(Environment.NewLine, lines);
+
         StatusText = Available.Count == 0
             ? "no VST3 plugin was found in the standard folders"
             : string.Empty;
@@ -1429,9 +1473,11 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
         switch (stage)
         {
             case RemoteVst3PluginStage remote:
-                if (!remote.OpenRemoteEditor())
+                if (!remote.OpenRemoteEditor(out var remoteFailure))
                 {
-                    StatusText = "this plugin has no window to open";
+                    StatusText = string.IsNullOrWhiteSpace(remoteFailure)
+                        ? "this plugin has no window to open"
+                        : remoteFailure;
                 }
 
                 break;

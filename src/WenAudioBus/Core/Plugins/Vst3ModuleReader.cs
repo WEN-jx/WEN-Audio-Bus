@@ -25,6 +25,9 @@ internal static class Vst3ModuleReader
 {
     private const string FactoryExportName = "GetPluginFactory";
 
+    /// <summary>The optional entry point the VST3 contract says must run before anything else.</summary>
+    private const string InitDllExportName = "InitDll";
+
     /// <summary>
     /// Reads a module's factory into a descriptor.
     /// </summary>
@@ -49,6 +52,16 @@ internal static class Vst3ModuleReader
 
         try
         {
+            // The VST3 entry-point contract: when a module exports InitDll, the host must call it
+            // before anything else in the module is used. Ten WaveShell modules on this machine
+            // raise an access violation from GetPluginFactory without it, and read fine with it;
+            // that is the whole difference between "13 unreadable" and "all Waves plugins here".
+            if (!NativeModule.TryInitDll(module, out var initFailure))
+            {
+                failure = initFailure;
+                return null;
+            }
+
             if (!NativeModule.TryGetExport(module, FactoryExportName, out var exportAddress))
             {
                 failure = $"module does not export {FactoryExportName}";
@@ -291,6 +304,40 @@ internal static class Vst3ModuleReader
 
             return address != IntPtr.Zero;
         }
+
+        /// <summary>
+        /// Calls the module's optional <c>InitDll</c> export, which the VST3 contract requires
+        /// before anything else in the module runs. A module without the export is ready as-is.
+        /// </summary>
+        public static bool TryInitDll(IntPtr module, out string? failure)
+        {
+            failure = null;
+
+            if (!TryGetExport(module, InitDllExportName, out var address))
+            {
+                return true;
+            }
+
+            try
+            {
+                var init = Marshal.GetDelegateForFunctionPointer<InitDllFn>(address);
+                if (!init())
+                {
+                    failure = "the module's InitDll reported failure";
+                    return false;
+                }
+            }
+            catch (Exception ex)
+            {
+                failure = $"InitDll threw {ex.GetType().Name}";
+                return false;
+            }
+
+            return true;
+        }
+
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+        private delegate bool InitDllFn();
 
         public static void Unload(IntPtr module, Action<string>? trace)
         {

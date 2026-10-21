@@ -197,8 +197,64 @@ internal sealed class PluginBridgeClient : IDisposable
     /// <summary>Asks the child to show the plugin's editor.</summary>
     public bool OpenEditor() => Command(PluginBridgeCommand.OpenEditor).Status == PluginBridgeStatus.Ok;
 
+    /// <summary>
+    /// Asks the child to show the plugin's editor and reports the child's own reason on refusal.
+    /// </summary>
+    /// <remarks>
+    /// A plugin that refuses its editor says why in its own words ("no edit controller", "platform
+    /// not supported", a Win32 error). Throwing that away leaves the user with a sentence the
+    /// product made up, which is how a missing feature turns into a mystery.
+    /// </remarks>
+    public bool OpenEditor(out string? failure)
+    {
+        var outcome = Command(PluginBridgeCommand.OpenEditor);
+        failure = outcome.Status == PluginBridgeStatus.Ok ? null : outcome.Message;
+
+        return outcome.Status == PluginBridgeStatus.Ok;
+    }
+
     /// <summary>Asks the child to destroy the plugin's editor.</summary>
     public bool CloseEditor() => Command(PluginBridgeCommand.CloseEditor).Status == PluginBridgeStatus.Ok;
+
+    /// <summary>
+    /// Asks the child to create the editor inside a window this process owns.
+    /// </summary>
+    /// <remarks>
+    /// The plugin keeps running in the child: only the window's parent changes, which is what makes
+    /// an embedded editor safe and a floating one unnecessary. The answer is the editor's own
+    /// handle, so the product can size it to the pane it was given.
+    /// </remarks>
+    public IntPtr AttachEditor(IntPtr hostWindow)
+    {
+        return AttachEditor(hostWindow, out _);
+    }
+
+    /// <summary>Asks for an embedded editor and reports the child's reason when it refuses.</summary>
+    public IntPtr AttachEditor(IntPtr hostWindow, out string? failure)
+    {
+        failure = null;
+
+        if (hostWindow == IntPtr.Zero)
+        {
+            failure = "no window to embed the editor in";
+            return IntPtr.Zero;
+        }
+
+        var outcome = Command(
+            PluginBridgeCommand.AttachEditor,
+            payload: BitConverter.GetBytes(hostWindow.ToInt64()));
+
+        if (outcome.Status != PluginBridgeStatus.Ok || outcome.Payload.Length < sizeof(long))
+        {
+            failure = outcome.Status == PluginBridgeStatus.Ok
+                ? "the bridge answered without a window handle"
+                : outcome.Message;
+
+            return IntPtr.Zero;
+        }
+
+        return new IntPtr(BitConverter.ToInt64(outcome.Payload, 0));
+    }
 
     /// <summary>
     /// Runs a scan inside the child and returns its raw result.
