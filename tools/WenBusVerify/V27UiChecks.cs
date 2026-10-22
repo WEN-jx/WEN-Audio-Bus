@@ -1272,9 +1272,10 @@ internal static class V27UiChecks
 
                 row.ApplyChain(track.Chain.Slots);
 
-                if (row.Inserts.Count != AudioAppViewModel.InsertSlotCount)
+                // Two plugins read as two cells and one empty one — not a rack of empty cells.
+                if (row.Inserts.Count != 3)
                 {
-                    problems.Add($"{row.Inserts.Count} cells, expected {AudioAppViewModel.InsertSlotCount}");
+                    problems.Add($"{row.Inserts.Count} cells for two plugins, expected 3");
                 }
 
                 if (!row.Inserts[0].Label.StartsWith("Gain", StringComparison.Ordinal)
@@ -1286,7 +1287,7 @@ internal static class V27UiChecks
 
                 if (!row.Inserts[2].IsEmpty || row.Inserts[2].InstanceKey is not null)
                 {
-                    problems.Add($"cell 2 of a two-plugin chain read '{row.Inserts[2].Label}'");
+                    problems.Add($"the cell after two plugins read '{row.Inserts[2].Label}'");
                 }
 
                 rack.AddSelected();
@@ -1300,11 +1301,12 @@ internal static class V27UiChecks
                     problems.Add($"five plugins ended in '{last.Label}' (overflow={last.IsOverflow})");
                 }
 
-                // Nothing stale when the chain is gone.
+                // Nothing stale when the chain is gone: one empty cell, and no plugin left behind.
                 row.ApplyChain(null);
-                if (!row.Inserts.All(c => c.IsEmpty && c.InstanceKey is null))
+                if (row.Inserts.Count != 1 || !row.Inserts.All(c => c.IsEmpty && c.InstanceKey is null))
                 {
-                    problems.Add("a cleared chain left a plugin on the strip");
+                    problems.Add($"a cleared chain showed {row.Inserts.Count} cell(s): "
+                        + string.Join(", ", row.Inserts.Select(c => $"'{c.Label}'")));
                 }
 
                 return problems.Count == 0

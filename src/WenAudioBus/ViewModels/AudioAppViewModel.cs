@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows.Media;
@@ -85,9 +86,6 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
     private bool _hasInserts;
     private string _insertText = "无插件";
 
-    /// <summary>The strip's insert cells, one per position in the chain.</summary>
-    private readonly List<InsertSlotViewModel> _inserts = new();
-
     public AudioAppViewModel(
         AudioAppSnapshot snapshot,
         Action<string?, float> setVolume,
@@ -100,11 +98,6 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
         _setMute = setMute;
         _dragStateChanged = dragStateChanged;
         _setGain = setGain;
-
-        for (int i = 0; i < InsertSlotCount; i++)
-        {
-            _inserts.Add(new InsertSlotViewModel(i, Key));
-        }
 
         Apply(snapshot);
     }
@@ -447,17 +440,25 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
     public Brush InsertBrush => _hasInserts ? ChainOnBrush : ChainOffBrush;
 
     /// <summary>
-    /// How many insert cells a strip has.
+    /// The most insert cells a strip will ever show.
     /// </summary>
     /// <remarks>
-    /// Fixed, and small: a strip is a place to see at a glance what is on a channel, not a chain
-    /// editor. A chain longer than this gets a cell that says how many are past it and opens the
-    /// chain, so nothing is hidden silently. The full list stays in the rack.
+    /// <para>
+    /// The strip is not a chain editor: it shows the chain and one place to add to it. So the cells
+    /// are the plugins in order plus exactly one empty cell at the end — one plugin means one cell
+    /// and one empty one, two mean two and one, and so on — rather than a fixed rack of empty cells
+    /// waiting for something that may never come.
+    /// </para>
+    /// <para>
+    /// This is the ceiling that keeps a long chain from growing the compact panel. Past it the last
+    /// cell counts what does not fit and opens the chain, so nothing is hidden silently; the full
+    /// list stays in the rack.
+    /// </para>
     /// </remarks>
     public const int InsertSlotCount = 4;
 
-    /// <summary>The strip's insert cells, from the top. Same objects for the life of the row.</summary>
-    public IReadOnlyList<InsertSlotViewModel> Inserts => _inserts;
+    /// <summary>The strip's insert cells, from the top: the plugins, then one empty cell.</summary>
+    public ObservableCollection<InsertSlotViewModel> Inserts { get; } = new();
 
     /// <summary>
     /// Tells the row the user has taken hold of its slider. While this is set,
@@ -605,27 +606,52 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
     /// Fills the strip's insert cells from the channel's chain.
     /// </summary>
     /// <remarks>
-    /// Called on the refresh the mixer already runs, so the cells are written in place: a cell that
-    /// was replaced on every refresh would take the user's click with it. Pass null when the channel
-    /// has no chain row; every cell then reads empty rather than keeping a plugin that is gone.
+    /// <para>
+    /// The cells are the chain and one place to add to it: the plugins in order, then exactly one
+    /// empty cell. One plugin reads as one cell plus an empty one, two as two plus an empty one, and
+    /// a channel with nothing on it reads as a single empty cell — the strip is not a rack of empty
+    /// slots waiting for something that may never come.
+    /// </para>
+    /// <para>
+    /// Called on the refresh the mixer already runs, so an unchanged chain changes nothing: the same
+    /// cell objects are kept while their count and contents match, and a cell is only created when
+    /// the chain's length changes. A cell replaced on every refresh would take the user's click with
+    /// it. Pass null when the channel has no chain row.
+    /// </para>
     /// </remarks>
     internal void ApplyChain(IReadOnlyList<PluginSlotViewModel>? slots)
     {
         int count = slots?.Count ?? 0;
 
-        for (int i = 0; i < _inserts.Count; i++)
+        // Past the ceiling the strip shows the plugins that fit plus a cell that counts the rest,
+        // because a long chain must not silently lose its tail.
+        bool overflow = count >= InsertSlotCount;
+        int desired = overflow ? InsertSlotCount : count + 1;
+        int shown = overflow ? InsertSlotCount - 1 : count;
+
+        while (Inserts.Count > desired)
         {
-            if (count > InsertSlotCount && i == InsertSlotCount - 1)
+            Inserts.RemoveAt(Inserts.Count - 1);
+        }
+
+        while (Inserts.Count < desired)
+        {
+            Inserts.Add(new InsertSlotViewModel(Inserts.Count, Key));
+        }
+
+        for (int i = 0; i < desired; i++)
+        {
+            if (overflow && i == InsertSlotCount - 1)
             {
-                _inserts[i].FillOverflow(count - (InsertSlotCount - 1));
+                Inserts[i].FillOverflow(count - shown);
             }
-            else if (slots is not null && i < count)
+            else if (slots is not null && i < shown)
             {
-                _inserts[i].Fill(slots[i].InstanceKey, slots[i].Name);
+                Inserts[i].Fill(slots[i].InstanceKey, slots[i].Name);
             }
             else
             {
-                _inserts[i].Clear();
+                Inserts[i].Clear();
             }
         }
 
