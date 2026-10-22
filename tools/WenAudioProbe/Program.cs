@@ -32,8 +32,42 @@ internal static class Program
 {
     private static readonly Guid Context = new("6F1B9A24-5C3E-4B77-9E1D-2A8C4D6E0F31");
 
+    [DllImport("winmm.dll", CharSet = CharSet.Unicode)]
+    private static extern bool PlaySound(byte[]? data, IntPtr module, uint flags);
+
+    private const uint SoundAsync = 0x0001;
+    private const uint SoundNoDefault = 0x0002;
+    private const uint SoundMemory = 0x0004;
+    private const uint SoundLoop = 0x0008;
+
     private static int Main(string[] args)
     {
+        if (args.Any(a => a.Equals("--tone", StringComparison.OrdinalIgnoreCase)))
+        {
+            int toneSeconds = ReadInt(args, "--tone", 20);
+            byte[] wav = BuildTone(48000, 2.0, 440.0, 0.08);
+            PlaySound(wav, IntPtr.Zero, SoundAsync | SoundMemory | SoundNoDefault | SoundLoop);
+            Console.WriteLine($"tone playing pid={Environment.ProcessId} seconds={toneSeconds}");
+            Thread.Sleep(toneSeconds * 1000);
+            PlaySound(null, IntPtr.Zero, 0);
+            return 0;
+        }
+        if (args.Any(a => a.Equals("--channels-all", StringComparison.OrdinalIgnoreCase)))
+        {
+            float level = 1f;
+            for (int i = 0; i < args.Length - 1; i++)
+            {
+                if (args[i].Equals("--channels-all", StringComparison.OrdinalIgnoreCase))
+                {
+                    float.TryParse(args[i + 1], System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out level);
+                }
+            }
+
+            RestoreAllChannels(level);
+            return 0;
+        }
+
         uint pid = ResolvePid(args, out string? pidFailure);
         if (pid == 0)
         {
@@ -45,6 +79,32 @@ internal static class Program
 
         Console.WriteLine($"target pid {pid} ({SafeName(pid)})");
 
+        if (args.Any(a => a.Equals("--meter", StringComparison.OrdinalIgnoreCase)))
+        {
+            Meter(pid, ReadInt(args, "--seconds", 3));
+            return 0;
+        }
+
+        if (args.Any(a => a.Equals("--channel-test", StringComparison.OrdinalIgnoreCase)))
+        {
+            return ChannelTest(pid);
+        }
+
+        if (args.Any(a => a.Equals("--repair", StringComparison.OrdinalIgnoreCase)))
+        {
+            var target = SessionsOf(pid);
+            Console.WriteLine($"sessions: {target.Count}");
+            foreach (var session in target)
+            {
+                session.Volume?.TrySetVolume(1f, out _);
+                session.Volume?.TrySetMute(false, out _);
+                session.Channels?.TrySetAll(1f, out _);
+            }
+
+            Console.WriteLine($"read-back: {ReadBack(target)}  channels=[{string.Join("; ", target.Select(s => s.ChannelText))}]");
+            return 0;
+        }
+
         var format = GetDefaultFormat(out string? formatFailure);
         if (format is null)
         {
@@ -54,11 +114,17 @@ internal static class Program
 
         Console.WriteLine($"device format: {format.Describe()}");
 
+        var endpoint = ReadEndpoint(out string? endpointFailure);
+        Console.WriteLine(endpoint is null
+            ? "endpoint volume: unreadable (" + endpointFailure + ")"
+            : $"endpoint volume: {endpoint.Value.Volume:0.00} mute={endpoint.Value.Mute}"
+              + $"  id={endpoint.Value.Id}  state={endpoint.Value.State}");
+
         var sessions = SessionsOf(pid);
         Console.WriteLine($"sessions: {sessions.Count}");
         foreach (var session in sessions)
         {
-            Console.WriteLine($"  {session.State,-8} volume={session.Volume0:0.00} mute={session.Mute}  {session.Id}");
+            Console.WriteLine($"  {session.State,-8} volume={session.Volume0:0.00} mute={session.Mute} channels=[{session.ChannelText}]  {session.Id}");
         }
 
         if (sessions.Count == 0)
@@ -163,7 +229,7 @@ internal static class Program
                 Thread.Sleep(200);
                 Console.WriteLine($"  after unmute:   {MeasureLine("process", capture, format)}");
 
-                // 2. The curve: is the capture simply the session volume as a scale factor?
+                // 3. The curve: is the capture simply the session volume as a scale factor?
                 foreach (float volume in new[] { 0.5f, 0.1f, 0.01f, 0.001f, 0.0003f, 0.0001f, 0.00003f, 0f })
                 {
                     bool ok = SetVolume(sessions, volume);
@@ -182,6 +248,11 @@ internal static class Program
                 {
                     volume?.TrySetVolume(original, out _);
                     volume?.TrySetMute(mute, out _);
+                }
+
+                foreach (var channel in sessions.Select(s => s.Channels).Where(c => c is not null))
+                {
+                    channel!.TryRestore(out _);
                 }
             }
 
@@ -371,6 +442,369 @@ internal static class Program
         return new Reading(frames, format.Channels, sum, peak, silent);
     }
 
+    private static byte[] BuildTone(int sampleRate, double seconds, double frequency, double amplitude)
+    {
+        int frames = (int)(sampleRate * seconds);
+        var bytes = new byte[44 + frames * 2];
+        void Text(int offset, string text)
+        {
+            for (int i = 0; i < text.Length; i++)
+            {
+                bytes[offset + i] = (byte)text[i];
+            }
+        }
+
+        Text(0, "RIFF");
+        BitConverter.GetBytes(36 + frames * 2).CopyTo(bytes, 4);
+        Text(8, "WAVEfmt ");
+        BitConverter.GetBytes(16).CopyTo(bytes, 16);
+        BitConverter.GetBytes((short)1).CopyTo(bytes, 20);
+        BitConverter.GetBytes((short)1).CopyTo(bytes, 22);
+        BitConverter.GetBytes(sampleRate).CopyTo(bytes, 24);
+        BitConverter.GetBytes(sampleRate * 2).CopyTo(bytes, 28);
+        BitConverter.GetBytes((short)2).CopyTo(bytes, 32);
+        BitConverter.GetBytes((short)16).CopyTo(bytes, 34);
+        Text(36, "data");
+        BitConverter.GetBytes(frames * 2).CopyTo(bytes, 40);
+
+        for (int i = 0; i < frames; i++)
+        {
+            short value = (short)(Math.Sin(2 * Math.PI * frequency * i / sampleRate) * amplitude * short.MaxValue);
+            BitConverter.GetBytes(value).CopyTo(bytes, 44 + i * 2);
+        }
+
+        return bytes;
+    }
+
+    /// <summary>
+    /// Puts every session's per-channel volumes back to a given level.
+    /// </summary>
+    /// <remarks>
+    /// Written as a repair after the probe measured what the per-channel stage does: on this
+    /// build, writing zero through <c>IChannelAudioVolume</c> silenced the whole endpoint and the
+    /// value survived into sessions created afterwards, so the write has to be undone through the
+    /// same surface rather than by restarting the applications.
+    /// </remarks>
+    private static void RestoreAllChannels(float level)
+    {
+        try
+        {
+            var type = Type.GetTypeFromCLSID(CoreAudioGuids.MMDeviceEnumerator);
+            var enumerator = (IMMDeviceEnumerator)Activator.CreateInstance(type!)!;
+            enumerator.GetDefaultAudioEndpoint(EDataFlow.eRender, ERole.eConsole, out var device);
+
+            var managerIid = CoreAudioGuids.IAudioSessionManager2;
+            device.Activate(ref managerIid, 0x17, IntPtr.Zero, out object rawManager);
+            var manager = (IAudioSessionManager2)rawManager;
+            manager.GetSessionEnumerator(out var sessions);
+            sessions.GetCount(out int count);
+            Console.WriteLine($"sessions on the default endpoint: {count}");
+
+            for (int i = 0; i < count; i++)
+            {
+                sessions.GetSession(i, out var control);
+                control.GetProcessId(out uint owner);
+
+                if (control as IChannelAudioVolume is not { } channels)
+                {
+                    Console.WriteLine($"  pid {owner,6}  no IChannelAudioVolume");
+                    continue;
+                }
+
+                channels.GetChannelCount(out uint channelCount);
+                var context = Context;
+                int hr = 0;
+                for (uint channel = 0; channel < channelCount; channel++)
+                {
+                    hr = channels.SetChannelVolume(channel, level, ref context);
+                }
+
+                var read = new float[channelCount];
+                for (uint channel = 0; channel < channelCount; channel++)
+                {
+                    channels.GetChannelVolume(channel, out float one);
+                    read[channel] = one;
+                }
+
+                Console.WriteLine(
+                    $"  pid {owner,6}  channels={channelCount}  set=0x{hr:X8}  "
+                    + $"now=[{string.Join(",", read.Select(v => v.ToString("0.00")))}]");
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("channel restore failed: " + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Asks one question: is the per-channel volume stage before or after the capture tap?
+    /// </summary>
+    /// <remarks>
+    /// It matters because a stage after the tap would let the original be made inaudible without
+    /// touching the session volume the user sees in the Windows mixer. The measurement restores
+    /// every channel volume it writes, including when it fails.
+    /// </remarks>
+    private static int ChannelTest(uint pid)
+    {
+        var format = GetDefaultFormat(out string? formatFailure);
+        if (format is null)
+        {
+            Console.WriteLine("mix format unavailable: " + formatFailure);
+            return 3;
+        }
+
+        var sessions = SessionsOf(pid);
+        Console.WriteLine($"sessions: {sessions.Count}  channels=[{string.Join("; ", sessions.Select(s => s.ChannelText))}]");
+        if (sessions.Count == 0)
+        {
+            Console.WriteLine("the process has no audio session right now");
+            return 4;
+        }
+
+        var processClient = ProcessLoopback.Activate(pid, out string? activationFailure);
+        if (processClient is null)
+        {
+            Console.WriteLine("capture activation failed: " + activationFailure);
+            return 5;
+        }
+
+        var deviceClient = GetDeviceClient(out _);
+        if (deviceClient is null)
+        {
+            Console.WriteLine("device client unavailable");
+            return 5;
+        }
+
+        IAudioCaptureClient? process = null;
+        IAudioCaptureClient? device = null;
+
+        try
+        {
+            int hr = processClient.Initialize(StreamConst.AUDCLNT_SHAREMODE_SHARED,
+                StreamConst.AUDCLNT_STREAMFLAGS_LOOPBACK,
+                200 * StreamConst.HnsPerMillisecond, 0, format.Raw, IntPtr.Zero);
+            if (hr < 0)
+            {
+                Console.WriteLine($"process Initialize 0x{hr:X8}");
+                return 6;
+            }
+
+            process = OpenCapture(processClient, out hr);
+            if (process is null || processClient.Start() < 0)
+            {
+                Console.WriteLine($"process start 0x{hr:X8}");
+                return 6;
+            }
+
+            hr = deviceClient.Initialize(StreamConst.AUDCLNT_SHAREMODE_SHARED,
+                StreamConst.AUDCLNT_STREAMFLAGS_LOOPBACK,
+                200 * StreamConst.HnsPerMillisecond, 0, format.Raw, IntPtr.Zero);
+            if (hr < 0)
+            {
+                Console.WriteLine($"device Initialize 0x{hr:X8}");
+                return 6;
+            }
+
+            device = OpenCapture(deviceClient, out hr);
+            if (device is null || deviceClient.Start() < 0)
+            {
+                Console.WriteLine($"device start 0x{hr:X8}");
+                return 6;
+            }
+
+            Thread.Sleep(400);
+
+            Console.WriteLine($"baseline    process {Db(Level(Drain(process, format, 800))),7:0.0} dBFS"
+                + $"   device {Db(Level(Drain(device, format, 800))),7:0.0} dBFS");
+
+            var writers = sessions.Select(s => s.Channels).Where(c => c is not null).Cast<ChannelWriter>().ToList();
+            try
+            {
+                foreach (var writer in writers)
+                {
+                    if (!writer.TrySetAll(0f, out string? failure))
+                    {
+                        Console.WriteLine("  channel write failed: " + failure);
+                    }
+                }
+
+                // Let the 200 ms capture buffer turn over completely before measuring, otherwise the
+                // window still carries audio from before the write and the result is ambiguous.
+                Thread.Sleep(1200);
+                Drain(device, format, 400);
+                Drain(process, format, 400);
+                var quietDevice = Drain(device, format, 800);
+                var quietProcess = Drain(process, format, 800);
+                Console.WriteLine($"channels 0  process {Db(Level(quietProcess)),7:0.0} dBFS"
+                    + $"   device {Db(Level(quietDevice)),7:0.0} dBFS");
+
+                Console.WriteLine();
+                Console.WriteLine("VERDICT");
+                if (Level(quietDevice) < 0.0005 && Level(quietProcess) > 0.0005)
+                {
+                    Console.WriteLine("  the channel stage is AFTER the tap: the original can be silenced without");
+                    Console.WriteLine("  touching the session volume the user sees.");
+                }
+                else if (Level(quietDevice) < 0.0005)
+                {
+                    Console.WriteLine("  the channel stage is BEFORE the tap too: silencing it also silences the capture.");
+                }
+                else
+                {
+                    Console.WriteLine("  the channel volume did not silence the device: the test proves nothing.");
+                }
+            }
+            finally
+            {
+                foreach (var writer in writers)
+                {
+                    writer.TryRestore(out _);
+                }
+            }
+
+            Thread.Sleep(250);
+            Console.WriteLine($"restored    process {Db(Level(Drain(process, format, 800))),7:0.0} dBFS"
+                + $"   device {Db(Level(Drain(device, format, 800))),7:0.0} dBFS");
+
+            return 0;
+        }
+        finally
+        {
+            try
+            {
+                processClient.Stop();
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                deviceClient?.Stop();
+            }
+            catch
+            {
+            }
+
+            if (process is not null)
+            {
+                Marshal.ReleaseComObject(process);
+            }
+
+            if (device is not null)
+            {
+                Marshal.ReleaseComObject(device);
+            }
+
+            Marshal.ReleaseComObject(processClient);
+            if (deviceClient is not null)
+            {
+                Marshal.ReleaseComObject(deviceClient);
+            }
+
+            format.Free();
+        }
+    }
+
+    private static void Meter(uint pid, int seconds)
+    {
+        IAudioMeterInformation? endpoint = null;
+        var sessions = new List<IAudioMeterInformation>();
+
+        try
+        {
+            var type = Type.GetTypeFromCLSID(CoreAudioGuids.MMDeviceEnumerator);
+            var enumerator = (IMMDeviceEnumerator)Activator.CreateInstance(type!)!;
+            enumerator.GetDefaultAudioEndpoint(EDataFlow.eRender, ERole.eConsole, out var device);
+
+            var endpointIid = new Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064");
+            device.Activate(ref endpointIid, 0x17, IntPtr.Zero, out object rawEndpoint);
+            endpoint = rawEndpoint as IAudioMeterInformation;
+
+            var managerIid = CoreAudioGuids.IAudioSessionManager2;
+            device.Activate(ref managerIid, 0x17, IntPtr.Zero, out object rawManager);
+            var manager = (IAudioSessionManager2)rawManager;
+            manager.GetSessionEnumerator(out var list);
+            list.GetCount(out int count);
+
+            for (int i = 0; i < count; i++)
+            {
+                list.GetSession(i, out var control);
+                control.GetProcessId(out uint owner);
+                if (owner != pid)
+                {
+                    continue;
+                }
+
+                if (control as IAudioMeterInformation is { } meter)
+                {
+                    sessions.Add(meter);
+                }
+            }
+
+            var clock = Stopwatch.StartNew();
+            while (clock.ElapsedMilliseconds < seconds * 1000)
+            {
+                var parts = sessions.Select(m => m.GetPeakValue().ToString("0.0000"));
+                Console.WriteLine(
+                    $"endpoint {(endpoint is null ? "n/a" : endpoint.GetPeakValue().ToString("0.0000"))}"
+                    + $"   session [{string.Join(", ", parts)}]");
+                Thread.Sleep(200);
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("meter failed: " + ex.Message);
+        }
+    }
+
+    private static (float Volume, bool Mute, string Id, DeviceState State)? ReadEndpoint(out string? failure)
+    {
+        failure = null;
+
+        try
+        {
+            var type = Type.GetTypeFromCLSID(CoreAudioGuids.MMDeviceEnumerator);
+            var enumerator = (IMMDeviceEnumerator)Activator.CreateInstance(type!)!;
+            try
+            {
+                enumerator.GetDefaultAudioEndpoint(EDataFlow.eRender, ERole.eConsole, out var device);
+                try
+                {
+                    var iid = CoreAudioGuids.IAudioEndpointVolume;
+                    device.Activate(ref iid, 0x17, IntPtr.Zero, out object raw);
+                    var volume = (IAudioEndpointVolume)raw;
+                    try
+                    {
+                        volume.GetMasterVolumeLevelScalar(out float level);
+                        volume.GetMute(out bool mute);
+                        device.GetId(out string id);
+                        device.GetState(out DeviceState state);
+                        return (level, mute, id, state);
+                    }
+                    finally
+                    {
+                        Marshal.ReleaseComObject(volume);
+                    }
+                }
+                finally
+                {
+                    Marshal.ReleaseComObject(device);
+                }
+            }
+            finally
+            {
+                Marshal.ReleaseComObject(enumerator);
+            }
+        }
+        catch (Exception ex)
+        {
+            failure = ex.Message;
+            return null;
+        }
+    }
+
     private static IAudioCaptureClient? OpenCapture(IAudioClient client, out int hr)
     {
         var captureIid = StreamConst.IID_IAudioCaptureClient;
@@ -442,7 +876,82 @@ internal static class Program
         AudioSessionStateKind State,
         float Volume0,
         bool Mute,
-        VolumeWriter? Volume);
+        VolumeWriter? Volume,
+        ChannelWriter? Channels)
+    {
+        public string ChannelText => Channels is null
+            ? "n/a"
+            : string.Join(",", Channels.Original.Select(v => v.ToString("0.00")));
+    }
+
+    /// <summary>Per-channel volume of one session, with the values to put back.</summary>
+    private sealed class ChannelWriter
+    {
+        private readonly IChannelAudioVolume _volume;
+        private readonly uint _count;
+
+        public ChannelWriter(IChannelAudioVolume volume, uint count, float[] original)
+        {
+            _volume = volume;
+            _count = count;
+            Original = original;
+        }
+
+        public float[] Original { get; }
+
+        public bool TrySetAll(float level, out string? failure)
+        {
+            failure = null;
+
+            try
+            {
+                var context = Context;
+                for (uint channel = 0; channel < _count; channel++)
+                {
+                    int hr = _volume.SetChannelVolume(channel, level, ref context);
+                    if (hr < 0)
+                    {
+                        failure = $"channel {channel}: 0x{hr:X8}";
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                failure = ex.Message;
+                return false;
+            }
+        }
+
+        public bool TryRestore(out string? failure)
+        {
+            failure = null;
+
+            try
+            {
+                var context = Context;
+                for (uint channel = 0; channel < _count && channel < Original.Length; channel++)
+                {
+                    int hr = _volume.SetChannelVolume(channel, Original[channel], ref context);
+                    if (hr < 0)
+                    {
+                        failure = $"channel {channel}: 0x{hr:X8}";
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                failure = ex.Message;
+                return false;
+            }
+        }
+    }
+
 
     /// <summary>Runs a session control's writes, remembering what was there before.</summary>
     private sealed class VolumeWriter
@@ -553,12 +1062,39 @@ internal static class Program
                                 simple.GetMute(out mute);
                             }
 
+                            ChannelWriter? channelWriter = null;
+                            if (control as IChannelAudioVolume is { } channelVolume)
+                            {
+                                channelVolume.GetChannelCount(out uint channels);
+                                if (channels > 0 && channels <= 64)
+                                {
+                                    var levels = new float[channels];
+                                    bool readable = true;
+                                    for (uint channel = 0; channel < channels; channel++)
+                                    {
+                                        if (channelVolume.GetChannelVolume(channel, out float one) < 0)
+                                        {
+                                            readable = false;
+                                            break;
+                                        }
+
+                                        levels[channel] = one;
+                                    }
+
+                                    if (readable)
+                                    {
+                                        channelWriter = new ChannelWriter(channelVolume, channels, levels);
+                                    }
+                                }
+                            }
+
                             found.Add(new SessionInfo(
                                 id ?? string.Empty,
                                 state,
                                 volume,
                                 mute,
-                                simple is null ? null : new VolumeWriter(simple)));
+                                simple is null ? null : new VolumeWriter(simple),
+                                channelWriter));
                         }
                     }
                     finally
@@ -725,3 +1261,6 @@ internal static class Program
         }
     }
 }
+
+
+

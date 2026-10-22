@@ -143,6 +143,32 @@ internal interface IAudioCaptureClient
     int GetNextPacketSize(out uint frames);
 }
 
+/// <summary>Per-channel volume of one session (a second stage after the session volume).</summary>
+/// <remarks>
+/// Only the scalar methods are declared. The array pair (SetAllVolumes/GetAllVolumes) was tried
+/// first and is deliberately absent: through this interop the array write put the target
+/// application's channel state to zero and it persisted into sessions created afterwards, while
+/// the array read reported zeros that were not there. The scalar path reads and writes what it
+/// says it does, so that is the only one kept.
+/// </remarks>
+[ComImport]
+[Guid("1C158861-B533-4B30-B1CF-E853E51C59B8")]
+[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IChannelAudioVolume
+{
+    [PreserveSig]
+    int GetChannelCount(out uint count);
+
+    [PreserveSig]
+    int SetChannelVolume(uint index, float level, ref Guid eventContext);
+
+    [PreserveSig]
+    int GetChannelVolume(uint index, out float level);
+
+    // SetAllVolumes and GetAllVolumes are the next two slots in the real vtable and are left out
+    // on purpose; omitting them from the end keeps the three slots above correct.
+}
+
 [ComImport]
 [Guid("72A22D78-CDE4-431D-B8CC-843A71199B6D")]
 [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
