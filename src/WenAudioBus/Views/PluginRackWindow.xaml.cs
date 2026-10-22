@@ -44,6 +44,15 @@ public partial class PluginRackWindow : Window
         }
     }
 
+    /// <summary>
+    /// Opens one plugin of the selected chain in the pane.
+    /// </summary>
+    /// <remarks>
+    /// What a filled insert cell asks for. The panel decides how a plugin is shown — embedded when it
+    /// offers a child window, its own window otherwise — so the request only names the plugin.
+    /// </remarks>
+    internal void OpenEditor(string instanceKey) => Panel.OpenEditorFor(instanceKey);
+
     protected override void OnClosing(CancelEventArgs e)
     {
         if (!App.IsShuttingDown)

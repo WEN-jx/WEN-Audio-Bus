@@ -1,6 +1,7 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                    xmlns:controls="clr-namespace:WenAudioBus.Controls">
+                    xmlns:controls="clr-namespace:WenAudioBus.Controls"
+                    xmlns:views="clr-namespace:WenAudioBus.Views">
 
     <!--
         Shared mixer look. Both the compact panel and the full mixer merge this
@@ -78,10 +79,15 @@
         </Setter>
     </Style>
 
-    <Style x:Key="VerticalVolumeSlider" TargetType="controls:ClickSlider">
+    <!--
+        The compact panel's fader, 0-200%, with unity (100% = 0 dB) marked at the middle of the
+        travel: below the mark the fader is the application's Windows volume, above it WEN's own gain.
+        The same one-fader rule as the console strip, in the small form.
+    -->
+    <Style x:Key="VerticalFaderSlider" TargetType="controls:ClickSlider">
         <Setter Property="Orientation" Value="Vertical" />
         <Setter Property="Minimum" Value="0" />
-        <Setter Property="Maximum" Value="1" />
+        <Setter Property="Maximum" Value="2" />
         <Setter Property="SmallChange" Value="0.01" />
         <Setter Property="LargeChange" Value="0.1" />
         <Setter Property="IsMoveToPointEnabled" Value="False" />
@@ -90,14 +96,15 @@
             <Setter.Value>
                 <ControlTemplate TargetType="controls:ClickSlider">
                     <Grid Background="Transparent">
-                        <!-- The rail is drawn behind the track so the filled part
-                             and the thumb read clearly at any channel width. -->
                         <Border Width="6" CornerRadius="3"
                                 HorizontalAlignment="Center" VerticalAlignment="Stretch"
                                 Background="{StaticResource RailBrush}" />
 
-                        <!-- PART_Track is the name the control looks up to turn a
-                             pointer position into a value. -->
+                        <!-- Unity. Everything above it is WEN's own gain, everything below the
+                             Windows session volume. -->
+                        <Border Width="16" Height="1" HorizontalAlignment="Center"
+                                VerticalAlignment="Center" Background="#FF55606D" />
+
                         <Track x:Name="PART_Track" Orientation="Vertical"
                                Width="14" HorizontalAlignment="Center">
                             <Track.DecreaseRepeatButton>
@@ -119,18 +126,18 @@
     </Style>
 
     <!-- ================= console faders (0-100% volume, 0-200% gain) ================= -->
-
     <!--
         The console's faders, drawn apart from the compact panel's.
 
-        Two differences from the V1 fader, both of them about reading a wall of columns rather than a
-        row of six: the thumb is a wide cap instead of a dot, so a long travel still reads as a fader
-        and not as a line with a bead on it; and the two faders of one channel are different colours,
-        because one channel carries two volumes that mean different things — the Windows session
-        volume (0-100%, green, capped by the operating system) and WEN's own gain in the mix graph
-        (0-200%, blue, the only way past 100%).
+        One difference from the V1 fader, and it is about reading a wall of columns rather than a row
+        of six: the thumb is a wide cap instead of a dot, so a long travel still reads as a fader and
+        not as a line with a bead on it.
+
+        Each channel has exactly one fader, 0-200%, with 100% (0 dB) marked at the middle of its
+        travel. Below the mark it drives the application's Windows volume; above it, the rest is
+        WEN's own gain — the only way past the 100% the operating system caps a session at. The
+        master output column keeps the 0-100% form, because the endpoint really is capped at 100%.
     -->
-    <SolidColorBrush x:Key="GainBrush" Color="#FF7FA6D9" />
     <SolidColorBrush x:Key="ConsoleWellBrush" Color="#FF1A1E25" />
 
     <Style x:Key="ConsoleVolumeThumb" TargetType="Thumb">
@@ -151,24 +158,6 @@
         </Setter>
     </Style>
 
-    <Style x:Key="ConsoleGainThumb" TargetType="Thumb">
-        <Setter Property="Width" Value="22" />
-        <Setter Property="Height" Value="13" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="Thumb">
-                    <Grid Background="Transparent">
-                        <Border CornerRadius="3" Background="#FFE8EDF5"
-                                BorderBrush="#FF8C99AB" BorderThickness="1" />
-                        <Border Height="2" Margin="3,0" CornerRadius="1"
-                                VerticalAlignment="Center"
-                                Background="{StaticResource GainBrush}" />
-                    </Grid>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
     <Style x:Key="ConsoleVolumeFill" TargetType="RepeatButton">
         <Setter Property="Focusable" Value="False" />
         <Setter Property="IsTabStop" Value="False" />
@@ -183,21 +172,7 @@
         </Setter>
     </Style>
 
-    <Style x:Key="ConsoleGainFill" TargetType="RepeatButton">
-        <Setter Property="Focusable" Value="False" />
-        <Setter Property="IsTabStop" Value="False" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="RepeatButton">
-                    <Border Width="5" CornerRadius="2"
-                            HorizontalAlignment="Center" VerticalAlignment="Stretch"
-                            Background="{StaticResource GainBrush}" />
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
-    <!-- The empty rail behind both console faders: a groove, so the filled part reads as travel. -->
+    <!-- The empty rail behind the console fader: a groove, so the filled part reads as travel. -->
     <Style x:Key="ConsoleRail" TargetType="RepeatButton">
         <Setter Property="Focusable" Value="False" />
         <Setter Property="IsTabStop" Value="False" />
@@ -248,7 +223,11 @@
         </Setter>
     </Style>
 
-    <Style x:Key="ConsoleGainSlider" TargetType="controls:ClickSlider">
+    <!--
+        The console's one fader per channel: the whole travel, 0-200%, with unity (100% = 0 dB) marked
+        at the middle. Below the mark it is the application's Windows volume; above it, WEN's own gain.
+    -->
+    <Style x:Key="ConsoleFaderSlider" TargetType="controls:ClickSlider">
         <Setter Property="Orientation" Value="Vertical" />
         <Setter Property="Minimum" Value="0" />
         <Setter Property="Maximum" Value="2" />
@@ -260,18 +239,23 @@
             <Setter.Value>
                 <ControlTemplate TargetType="controls:ClickSlider">
                     <Grid Background="Transparent">
-                        <Border Width="6" CornerRadius="3"
+                        <Border Width="8" CornerRadius="4"
                                 HorizontalAlignment="Center" VerticalAlignment="Stretch"
                                 Background="{StaticResource ConsoleWellBrush}" />
 
+                        <!-- Unity. A fader that can boost has to show where neutrality is, or
+                             "100%" is only a number in a tooltip. -->
+                        <Border Width="20" Height="1" HorizontalAlignment="Center"
+                                VerticalAlignment="Center" Background="#FF55606D" />
+
                         <Track x:Name="PART_Track" Orientation="Vertical"
-                               Width="22" HorizontalAlignment="Center">
+                               Width="30" HorizontalAlignment="Center">
                             <Track.DecreaseRepeatButton>
-                                <RepeatButton Style="{StaticResource ConsoleGainFill}"
+                                <RepeatButton Style="{StaticResource ConsoleVolumeFill}"
                                               Command="Slider.DecreaseLarge" />
                             </Track.DecreaseRepeatButton>
                             <Track.Thumb>
-                                <Thumb Style="{StaticResource ConsoleGainThumb}" />
+                                <Thumb Style="{StaticResource ConsoleVolumeThumb}" />
                             </Track.Thumb>
                             <Track.IncreaseRepeatButton>
                                 <RepeatButton Style="{StaticResource ConsoleRail}"
@@ -397,45 +381,59 @@
         </Setter>
     </Style>
 
-    <!-- ================= console strip insert line ================= -->
+    <!-- ================= insert cells ================= -->
 
     <!--
-        The line above a strip's fader that says what is inserted on that channel and opens the rack
-        on it. Flat and quiet: it is a way into the chain, not a control that changes the sound.
+        One cell of a channel's insert rack.
+
+        A cell, not a button: it fills the strip's width so the whole cell is the target, and it reads
+        as a place when it is empty and as a plugin when it is not — the empty ones are quiet, so the
+        plugins on the channel read first.
     -->
-    <Style x:Key="ConsoleInsertButton" TargetType="Button">
-        <Setter Property="Padding" Value="5,2" />
-        <Setter Property="FontSize" Value="9.5" />
+    <Style x:Key="InsertSlotButton" TargetType="Button">
+        <Setter Property="Height" Value="15" />
+        <Setter Property="Margin" Value="0,0,0,2" />
+        <Setter Property="Padding" Value="2,0" />
+        <Setter Property="FontSize" Value="8.5" />
+        <Setter Property="Foreground" Value="#FFDCDCDC" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Focusable" Value="False" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="Chrome" CornerRadius="4"
+                    <Border x:Name="Chrome" CornerRadius="2"
                             Background="#FF1E222A"
                             BorderBrush="#FF323A46" BorderThickness="1"
                             Padding="{TemplateBinding Padding}">
-                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <TextBlock Text="{TemplateBinding Content}"
+                                   TextTrimming="CharacterEllipsis"
+                                   TextAlignment="Center" VerticalAlignment="Center"
+                                   Foreground="{TemplateBinding Foreground}" />
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Chrome" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
                         </Trigger>
-                        <Trigger Property="IsEnabled" Value="False">
-                            <Setter Property="Opacity" Value="0.4" />
-                        </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsEmpty}" Value="True">
+                <Setter Property="Foreground" Value="#FF6F7A88" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsOverflow}" Value="True">
+                <Setter Property="Foreground" Value="#FFD9A441" />
+            </DataTrigger>
+        </Style.Triggers>
     </Style>
 
     <!-- ================= one mixer channel ================= -->
 
     <!--
-        Icon -> name -> percentage -> vertical slider -> mute, which is the order
-        the compact mixer is specified around. The width is fixed so that six
-        channels always fit the compact panel without it growing.
+        Icon -> name -> reading -> insert cells -> fader -> mute, which is the order the compact mixer
+        is specified around, with the cells where a DAW puts them: under the track, above its fader.
+        The width is fixed so that six channels always fit the compact panel without it growing.
     -->
     <DataTemplate x:Key="MixerChannelTemplate">
         <Grid Width="70" Margin="6,0,6,0">
@@ -443,7 +441,8 @@
                 <RowDefinition Height="30" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
-                <RowDefinition Height="120" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="92" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
@@ -485,18 +484,22 @@
                        FontSize="10.5" Foreground="{StaticResource PanelTextBrush}"
                        TextAlignment="Center" TextTrimming="CharacterEllipsis" />
 
-            <TextBlock Grid.Row="2" Margin="0,2,0,6"
-                       Text="{Binding VolumeText}"
+            <TextBlock Grid.Row="2" Margin="0,2,0,4"
+                       Text="{Binding FaderText}"
                        FontSize="11" Foreground="{Binding VolumeBrush}"
                        TextAlignment="Center" />
 
-            <controls:ClickSlider Grid.Row="3"
-                                  Style="{StaticResource VerticalVolumeSlider}"
-                                  Value="{Binding Volume, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                  IsEnabled="{Binding VolumeAvailable}"
-                                  ToolTip="点击定位 / 按住拖动（0–100%）" />
+            <!-- The channel's insert cells: empty ones take the next plugin, filled ones open it. -->
+            <views:InsertSlotStrip Grid.Row="3" Margin="0,0,0,2" />
 
-            <ToggleButton Grid.Row="4" Margin="0,6,0,0"
+            <controls:ClickSlider Grid.Row="4"
+                                  AutomationProperties.AutomationId="WenChannelFader"
+                                  Style="{StaticResource VerticalFaderSlider}"
+                                  Value="{Binding Fader, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                  IsEnabled="{Binding FaderAvailable}"
+                                  ToolTip="一条通道只有一个推子：100% = 0 dB（中间刻线）。100% 以内是 Windows 音量，超过的是 WEN 自己的增益（最多 200% / +6 dB）" />
+
+            <ToggleButton Grid.Row="5" Margin="0,6,0,0"
                           Style="{StaticResource MixerMuteButton}"
                           HorizontalAlignment="Center"
                           IsChecked="{Binding Mute, Mode=TwoWay}"

@@ -1,5 +1,7 @@
 using System.Text.RegularExpressions;
+using WenAudioBus.Core.Apps;
 using WenAudioBus.Core.Dsp;
+using WenAudioBus.Core.Dsp.Stages;
 using WenAudioBus.Core.Plugins;
 using WenAudioBus.Core.Plugins.Bridge;
 using WenAudioBus.Core.Settings;
@@ -143,18 +145,25 @@ internal static class V27UiChecks
 
         yield return new TestCase(
             "V2-7-STA-006",
-            "The full mixer is a console: one column per application, and the output in a column of its own",
+            "The full mixer is a console: one column per application, one fader, and the output in a column of its own",
             CaseKind.Static,
-            "MixerWindow.xaml, MixerWindow.xaml.cs, CompactWindow.xaml and MixerTheme.xaml present.",
-            "Read the mixer's column template, its two faders, its insert line and the master column.",
-            "Every application is drawn as a column with its own volume and gain, the chain line opens that channel, "
-            + "the output is a column, and the compact panel still uses V1's template.",
+            "MixerWindow.xaml, MixerTheme.xaml, InsertSlotStrip.xaml(.cs) and CompactWindow.xaml present.",
+            "Read the mixer's column template, its one fader, its insert cells and the master column.",
+            "Every application is drawn as a column with exactly one fader, 0-200% with unity marked, and with "
+            + "its own insert cells under the name; the output is a column; and the compact panel still uses "
+            + "V1's shared channel template, so a channel is the same channel in both windows.",
             ctx =>
             {
+                // The shape asserted here changed with the product owner's V2-7 requests: the two faders
+                // of one column (Windows volume + WEN gain) were replaced by one 0-200% fader whose upper
+                // half is the gain, and the single insert line was replaced by DAW-style insert cells —
+                // an empty cell inserts, a filled one opens that plugin. The assertions below follow the
+                // shape that was asked for, not the one this case was first written against.
                 var view = ReadProduct(ctx, "Views", "MixerWindow.xaml");
-                var code = ReadProduct(ctx, "Views", "MixerWindow.xaml.cs");
                 var compact = ReadProduct(ctx, "Views", "CompactWindow.xaml");
                 var theme = ReadProduct(ctx, "Themes", "MixerTheme.xaml");
+                var cells = ReadProduct(ctx, "Views", "InsertSlotStrip.xaml");
+                var cellsCode = ReadProduct(ctx, "Views", "InsertSlotStrip.xaml.cs");
 
                 var problems = new List<string>();
 
@@ -174,22 +183,51 @@ internal static class V27UiChecks
                     problems.Add("the console does not bind the channel list");
                 }
 
-                // Two volumes per column, both two-way: one channel really does carry two.
-                if (!view.Contains("Binding Volume, Mode=TwoWay", StringComparison.Ordinal))
+                // One fader per column, two-way, over the whole 0-200% travel.
+                if (Count(view, "Binding Fader, Mode=TwoWay") != 1)
                 {
-                    problems.Add("the Windows volume fader is missing or is not two-way");
+                    problems.Add($"the column has {Count(view, "Binding Fader, Mode=TwoWay")} two-way faders, expected 1");
                 }
 
-                if (!view.Contains("Binding Gain, Mode=TwoWay", StringComparison.Ordinal))
+                if (!view.Contains("BasedOn=\"{StaticResource ConsoleFaderSlider}\"", StringComparison.Ordinal))
                 {
-                    problems.Add("the WEN gain fader is missing or is not two-way");
+                    problems.Add("the column does not use the 0-200% console fader");
                 }
 
-                // The content above the fader: what is inserted, and a way into that channel's chain.
-                if (!view.Contains("Click=\"OnOpenChainForChannel\"", StringComparison.Ordinal)
-                    || !code.Contains("OpenChain(", StringComparison.Ordinal))
+                if (!theme.Contains("x:Key=\"ConsoleFaderSlider\"", StringComparison.Ordinal)
+                    || !theme.Contains("x:Key=\"VerticalFaderSlider\"", StringComparison.Ordinal))
                 {
-                    problems.Add("the insert line does not open the channel's chain");
+                    problems.Add("the 0-200% fader styles are missing from the theme");
+                }
+
+                // The second fader is gone: one channel must not carry two volume controls.
+                if (view.Contains("Binding Gain, Mode=TwoWay", StringComparison.Ordinal))
+                {
+                    problems.Add("the column still carries a second gain fader");
+                }
+
+                // Under the name: the insert cells, wired to the composition root rather than to a
+                // button that asks the user to go somewhere else.
+                if (!view.Contains("<views:InsertSlotStrip", StringComparison.Ordinal))
+                {
+                    problems.Add("the console column has no insert cells");
+                }
+
+                if (!theme.Contains("<views:InsertSlotStrip", StringComparison.Ordinal))
+                {
+                    problems.Add("the compact panel's channel has no insert cells");
+                }
+
+                if (!cells.Contains("ItemsSource=\"{Binding Inserts}\"", StringComparison.Ordinal)
+                    || !cells.Contains("Click=\"OnCellClick\"", StringComparison.Ordinal))
+                {
+                    problems.Add("the cell strip does not bind the cells or their click");
+                }
+
+                if (!cellsCode.Contains("App.RequestPluginPicker(", StringComparison.Ordinal)
+                    || !cellsCode.Contains("App.RequestPluginEditor(", StringComparison.Ordinal))
+                {
+                    problems.Add("a cell click does not reach the picker and the plugin's window");
                 }
 
                 // The output is a column too, not a row above the channels.
@@ -204,37 +242,37 @@ internal static class V27UiChecks
                 }
 
                 // V1 keeps its own channel template: the console is an addition, not a re-skin of the
-                // compact panel, whose shape is ratified.
+                // compact panel, whose shape is ratified. Both draw the same cells.
                 if (!compact.Contains("MixerChannelTemplate", StringComparison.Ordinal))
                 {
                     problems.Add("the compact panel stopped using V1's channel template");
                 }
 
-                if (!theme.Contains("x:Key=\"MixerChannelTemplate\"", StringComparison.Ordinal)
-                    || !theme.Contains("x:Key=\"VerticalVolumeSlider\"", StringComparison.Ordinal))
+                if (!theme.Contains("x:Key=\"MixerChannelTemplate\"", StringComparison.Ordinal))
                 {
-                    problems.Add("V1's shared channel template or fader style was removed from the theme");
+                    problems.Add("V1's shared channel template was removed from the theme");
                 }
 
                 return problems.Count == 0
-                    ? CaseVerdict.Pass("console columns, two faders, chain line, master column; V1 template intact")
+                    ? CaseVerdict.Pass("console columns with one 0-200% fader and insert cells, master column, V1 template intact")
                     : CaseVerdict.Fail(string.Join("; ", problems));
             });
 
         yield return new TestCase(
             "V2-7-STA-007",
-            "The console can add a plugin without leaving it, through the rack's own path",
+            "The console adds and opens a plugin from its own insert cells, through the rack's own path",
             CaseKind.Static,
-            "MixerWindow.xaml(.cs), PluginPickerWindow.xaml(.cs), PluginPickerViewModel.cs, "
-            + "PluginRackViewModel.cs and AudioAppViewModel.cs present.",
-            "Read the strip's quick-add button, the picker window, the picker's view model and the channel view model.",
-            "A strip and the output column both open the picker; the picker inserts through "
-            + "PluginRackViewModel.AddPluginToChain rather than touching a chain itself; and a disabled "
-            + "fader shows its reason on the strip.",
+            "InsertSlotStrip.xaml(.cs), App.xaml.cs, MixerWindow.xaml(.cs), PluginPickerWindow.xaml(.cs), "
+            + "PluginPickerViewModel.cs, PluginRackViewModel.cs and AudioAppViewModel.cs present.",
+            "Read the cell strip, the composition root, the picker window, the picker's view model and the channel view model.",
+            "An empty cell opens the picker and a filled cell opens that plugin's window; the output column "
+            + "reaches the same picker; the picker inserts through PluginRackViewModel.AddPluginToChain "
+            + "rather than touching a chain itself; and a disabled fader shows its reason on the strip.",
             ctx =>
             {
                 var mixer = ReadProduct(ctx, "Views", "MixerWindow.xaml");
-                var mixerCode = ReadProduct(ctx, "Views", "MixerWindow.xaml.cs");
+                var app = ReadProduct(ctx, "App.xaml.cs");
+                var cellsCode = ReadProduct(ctx, "Views", "InsertSlotStrip.xaml.cs");
                 var picker = ReadProduct(ctx, "Views", "PluginPickerWindow.xaml");
                 var pickerCode = ReadProduct(ctx, "Views", "PluginPickerWindow.xaml.cs");
                 var pickerModel = ReadProduct(ctx, "ViewModels", "PluginPickerViewModel.cs");
@@ -243,21 +281,32 @@ internal static class V27UiChecks
 
                 var problems = new List<string>();
 
-                // One button on every strip and one on the output column: both reach the same picker.
-                if (!mixer.Contains("Click=\"OnQuickAddPlugin\"", StringComparison.Ordinal))
+                // The cells are the way in: an empty one asks for the picker, a filled one asks for the
+                // plugin's window, and the composition root is the only part that owns windows.
+                if (!cellsCode.Contains("App.RequestPluginPicker(", StringComparison.Ordinal))
                 {
-                    problems.Add("the strip has no quick-add button");
+                    problems.Add("an empty cell does not ask for the picker");
                 }
 
+                if (!cellsCode.Contains("App.RequestPluginEditor(", StringComparison.Ordinal))
+                {
+                    problems.Add("a filled cell does not ask for the plugin's window");
+                }
+
+                if (!app.Contains("new PluginPickerWindow(", StringComparison.Ordinal))
+                {
+                    problems.Add("nothing opens the picker");
+                }
+
+                if (!app.Contains("OpenEditor(", StringComparison.Ordinal))
+                {
+                    problems.Add("nothing opens the plugin's own window");
+                }
+
+                // The output column is not a channel, so it keeps its own way in — the same picker.
                 if (!mixer.Contains("Click=\"OnQuickAddMasterPlugin\"", StringComparison.Ordinal))
                 {
                     problems.Add("the output column has no quick-add button");
-                }
-
-                if (!mixerCode.Contains("new PluginPickerWindow(", StringComparison.Ordinal)
-                    || !mixerCode.Contains("OpenPluginPicker(", StringComparison.Ordinal))
-                {
-                    problems.Add("the mixer does not open the picker");
                 }
 
                 // The picker inserts through the rack, not around it: one path means one replan,
@@ -302,7 +351,7 @@ internal static class V27UiChecks
                 }
 
                 return problems.Count == 0
-                    ? CaseVerdict.Pass("strip and output both open the picker; insert goes through AddPluginToChain; a disabled fader explains itself")
+                    ? CaseVerdict.Pass("cells open the picker and the plugin window; insert goes through AddPluginToChain; a disabled fader explains itself")
                     : CaseVerdict.Fail(string.Join("; ", problems));
             });
 
@@ -1131,6 +1180,139 @@ internal static class V27UiChecks
                         + "a learned name is kept", evidence)
                     : CaseVerdict.Fail(string.Join("; ", problems), evidence);
             });
+
+        yield return new TestCase(
+            "V2-7-MOD-016",
+            "A channel has one fader (0-200%) and reads its chain as insert cells",
+            CaseKind.Model,
+            "A channel row with a live session, and a track whose chain grows past the strip's cells.",
+            "Move the one fader across unity, then hand the row its chain, then hand it five plugins.",
+            "Below unity only the session volume is written; above it the session is left at full and WEN's "
+            + "gain is written; the value stops at the 200% ceiling; the cells name the chain in order and "
+            + "the last cell counts what does not fit instead of dropping it.",
+            ctx => WithRack(ctx, "cells", StandIn, (rack, _, _) =>
+            {
+                var writes = new List<string>();
+
+                var row = new AudioAppViewModel(
+                    new AudioAppSnapshot(
+                        "app:cells",
+                        "Cells",
+                        @"C:\apps\cells.exe",
+                        "cells",
+                        AppState.Playing,
+                        1,
+                        4242,
+                        DateTime.UtcNow,
+                        DateTime.UtcNow,
+                        VolumeControlAvailability.Available,
+                        "session-cells",
+                        0.35f,
+                        false,
+                        true),
+                    (_, volume) => writes.Add($"volume {volume:0.###}"),
+                    (_, mute) => writes.Add($"mute {mute}"),
+                    null,
+                    (_, gain) => writes.Add($"gain {gain:0.###}"));
+
+                var problems = new List<string>();
+
+                // One fader, two mechanisms, never both: below unity the session, above it the gain.
+                if (Math.Abs(row.Fader - 0.35f) > 0.0005f || row.FaderText != "35%")
+                {
+                    problems.Add($"a 35% session showed fader {row.Fader:0.###} / '{row.FaderText}'");
+                }
+
+                writes.Clear();
+                row.Fader = 0.8f;
+                if (Math.Abs(row.Volume - 0.8f) > 0.0005f
+                    || Math.Abs(row.Gain - 1f) > 0.0005f
+                    || writes.Count != 1
+                    || writes[0] != "volume 0.8")
+                {
+                    problems.Add($"80% wrote [{string.Join(", ", writes)}] and left "
+                        + $"{row.Volume:0.###}/{row.Gain:0.###}");
+                }
+
+                writes.Clear();
+                row.Fader = 1.5f;
+                if (Math.Abs(row.Volume - 1f) > 0.0005f
+                    || Math.Abs(row.Gain - 1.5f) > 0.0005f
+                    || !writes.Contains("gain 1.5"))
+                {
+                    problems.Add($"150% wrote [{string.Join(", ", writes)}] and left "
+                        + $"{row.Volume:0.###}/{row.Gain:0.###}");
+                }
+
+                if (!row.FaderText.Contains("150%", StringComparison.Ordinal)
+                    || !row.FaderText.Contains("+3.5 dB", StringComparison.Ordinal))
+                {
+                    problems.Add($"150% read as '{row.FaderText}'");
+                }
+
+                row.Fader = 3f;
+                if (Math.Abs(row.Fader - GainStage.MaxGain) > 0.0005f)
+                {
+                    problems.Add($"300% resolved to {row.Fader:0.###}, expected the {GainStage.MaxGain} ceiling");
+                }
+
+                row.Fader = 0.5f;
+                if (Math.Abs(row.Gain - 1f) > 0.0005f)
+                {
+                    problems.Add($"returning to 50% left WEN's gain at {row.Gain:0.###}");
+                }
+
+                // The chain, read as cells.
+                rack.SelectedPlugin = StandInChoice();
+                rack.SyncTracks([("app:cells", "Cells")]);
+                var track = rack.FindRow("app:cells")!;
+                rack.SelectedChain = track;
+                rack.AddSelected();
+                rack.AddSelected();
+
+                row.ApplyChain(track.Chain.Slots);
+
+                if (row.Inserts.Count != AudioAppViewModel.InsertSlotCount)
+                {
+                    problems.Add($"{row.Inserts.Count} cells, expected {AudioAppViewModel.InsertSlotCount}");
+                }
+
+                if (!row.Inserts[0].Label.StartsWith("Gain", StringComparison.Ordinal)
+                    || row.Inserts[0].IsEmpty
+                    || row.Inserts[0].InstanceKey is null)
+                {
+                    problems.Add($"cell 0 read '{row.Inserts[0].Label}' (empty={row.Inserts[0].IsEmpty})");
+                }
+
+                if (!row.Inserts[2].IsEmpty || row.Inserts[2].InstanceKey is not null)
+                {
+                    problems.Add($"cell 2 of a two-plugin chain read '{row.Inserts[2].Label}'");
+                }
+
+                rack.AddSelected();
+                rack.AddSelected();
+                rack.AddSelected();
+                row.ApplyChain(track.Chain.Slots);
+
+                var last = row.Inserts[AudioAppViewModel.InsertSlotCount - 1];
+                if (!last.IsOverflow || !last.Label.Contains('2'))
+                {
+                    problems.Add($"five plugins ended in '{last.Label}' (overflow={last.IsOverflow})");
+                }
+
+                // Nothing stale when the chain is gone.
+                row.ApplyChain(null);
+                if (!row.Inserts.All(c => c.IsEmpty && c.InstanceKey is null))
+                {
+                    problems.Add("a cleared chain left a plugin on the strip");
+                }
+
+                return problems.Count == 0
+                    ? CaseVerdict.Pass(
+                        $"0.35/0.8/1.5/'{row.FaderText}' fader moves wrote [{string.Join(", ", writes)}]; "
+                        + $"5 plugins read as '{row.Inserts[0].Label}' + 2 more + '{last.Label}'")
+                    : CaseVerdict.Fail(string.Join("; ", problems));
+            }));
 
         // ================= Runtime: the real plugin, in a real child process =================
 

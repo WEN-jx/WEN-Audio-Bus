@@ -67,7 +67,6 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
                     <!-- Icon, with a glyph stand-in when the shell could not supply one. -->
@@ -107,93 +106,49 @@
                                FontSize="10.5" Foreground="{StaticResource PanelTextBrush}"
                                TextAlignment="Center" TextTrimming="CharacterEllipsis" />
 
-                    <!-- What is inserted on this channel; clicking it opens the chain. -->
-                    <Button Grid.Row="2" Margin="0,5,0,0"
-                            Style="{StaticResource ConsoleInsertButton}"
-                            Content="{Binding InsertText}"
-                            Foreground="{Binding InsertBrush}"
-                            ToolTip="这条通道的插件链：点一下在机架里打开"
-                            Click="OnOpenChainForChannel" />
+                    <!--
+                        The channel's insert cells, where a DAW puts them: under the track, above the
+                        fader. An empty cell is where the next plugin goes; a filled one opens that
+                        plugin's window. The chain itself is still the rack's.
+                    -->
+                    <views:InsertSlotStrip Grid.Row="2" Margin="0,6,0,0" />
 
-                    <!-- The two volumes, side by side and labelled, so neither can be mistaken. -->
+                    <!-- One fader per channel: 0-200%, 100% = 0 dB at the marked middle. -->
                     <Grid Grid.Row="3" Margin="0,6,0,0">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
 
-                        <Grid Grid.Row="0" HorizontalAlignment="Center">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="38" />
-                                <ColumnDefinition Width="34" />
-                            </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Row="0" Text="音量"
+                                   FontSize="9" Foreground="#FF7A8490" TextAlignment="Center" />
 
-                            <TextBlock Grid.Column="0" Text="音量"
-                                       FontSize="9" Foreground="#FF7A8490" TextAlignment="Center" />
-
-                            <TextBlock Grid.Column="1" Text="增益"
-                                       FontSize="9" Foreground="#FF7A8490" TextAlignment="Center" />
-                        </Grid>
-
-                        <!-- A groove, so the filled part of each fader reads as travel. -->
+                        <!-- A groove, so the filled part of the fader reads as travel. -->
                         <Border Grid.Row="1" Margin="0,3,0,0" CornerRadius="4" Padding="0,6"
                                 HorizontalAlignment="Center"
                                 Background="{StaticResource ConsoleWellBrush}">
-                            <Grid HorizontalAlignment="Center">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="38" />
-                                    <ColumnDefinition Width="34" />
-                                </Grid.ColumnDefinitions>
-
-                                <controls:ClickSlider Grid.Column="0"
-                                                      Value="{Binding Volume, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                      IsEnabled="{Binding VolumeAvailable}"
-                                                      ToolTip="音量：这个应用在 Windows 里的音量（0–100%）">
-                                    <controls:ClickSlider.Style>
-                                        <Style TargetType="controls:ClickSlider"
-                                               BasedOn="{StaticResource ConsoleVolumeSlider}">
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding VolumeAvailable}" Value="False">
-                                                    <Setter Property="Opacity" Value="0.22" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </controls:ClickSlider.Style>
-                                </controls:ClickSlider>
-
-                                <controls:ClickSlider Grid.Column="1" Margin="6,0,0,0"
-                                                      Value="{Binding Gain, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                      IsEnabled="{Binding GainAvailable}"
-                                                      ToolTip="增益：WEN 自己加的，100% 为默认，可到 200%（+6 dB）。只有音频流经 WEN 时才生效。">
-                                    <controls:ClickSlider.Style>
-                                        <Style TargetType="controls:ClickSlider"
-                                               BasedOn="{StaticResource ConsoleGainSlider}">
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding GainAvailable}" Value="False">
-                                                    <Setter Property="Opacity" Value="0.22" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </controls:ClickSlider.Style>
-                                </controls:ClickSlider>
-                            </Grid>
+                            <controls:ClickSlider Width="46"
+                                                  AutomationProperties.AutomationId="WenChannelFader"
+                                                  Value="{Binding Fader, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                  IsEnabled="{Binding FaderAvailable}"
+                                                  ToolTip="一条通道只有一个推子：100% = 0 dB（中间刻线）。100% 以内是 Windows 音量，超过的是 WEN 自己的增益（最多 200% / +6 dB）">
+                                <controls:ClickSlider.Style>
+                                    <Style TargetType="controls:ClickSlider"
+                                           BasedOn="{StaticResource ConsoleFaderSlider}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding FaderAvailable}" Value="False">
+                                                <Setter Property="Opacity" Value="0.22" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </controls:ClickSlider.Style>
+                            </controls:ClickSlider>
                         </Border>
                     </Grid>
 
-                    <Grid Grid.Row="4" Margin="0,4,0,0" HorizontalAlignment="Center">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="38" />
-                            <ColumnDefinition Width="34" />
-                        </Grid.ColumnDefinitions>
-
-                        <TextBlock Grid.Column="0" Text="{Binding VolumeText}"
-                                   FontSize="10.5" Foreground="{Binding VolumeBrush}"
-                                   TextAlignment="Center" />
-
-                        <TextBlock Grid.Column="1" Text="{Binding GainText}" Margin="6,1,0,0"
-                                   FontSize="9" Foreground="{Binding GainBrush}"
-                                   TextAlignment="Center" />
-                    </Grid>
+                    <TextBlock Grid.Row="4" Margin="0,4,0,0" Text="{Binding FaderText}"
+                               FontSize="10.5" Foreground="{Binding VolumeBrush}"
+                               TextAlignment="Center" />
 
                     <!--
                         Why a fader cannot be moved, when it cannot. A fader that is drawn but
@@ -224,19 +179,6 @@
                                   Content="{Binding MuteGlyph}"
                                   Foreground="{Binding VolumeBrush}"
                                   ToolTip="静音 / 取消静音" />
-
-                    <!--
-                        Quick add, at the foot of the column: the same insert the rack offers, without
-                        leaving the console. The insert line above says what is on the channel; this is
-                        how something gets there. Detailed editing still happens in the rack.
-                    -->
-                    <Button Grid.Row="7" Margin="0,7,0,0"
-                            AutomationProperties.AutomationId="WenQuickInsert"
-                            Style="{StaticResource ConsoleInsertButton}"
-                            Content="插插件"
-                            Foreground="#FFAEB9C8"
-                            ToolTip="给这条通道插一个 VST3 插件（不用离开调音台）"
-                            Click="OnQuickAddPlugin" />
                 </Grid>
             </Border>
         </DataTemplate>

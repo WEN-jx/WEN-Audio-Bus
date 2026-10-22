@@ -92,13 +92,15 @@ internal static class Stage3Checks
             "Read the window declaration and the channel limit constant.",
             // Stage 7 raised the fixed height from 300 to 340 to make room for the
             // default-output-device strip required by V1 (docs/V1/v1-scope.md M-02).
-            // The assertion's nature is unchanged: still fixed size, still
-            // non-resizable, still a capped channel list.
-            "ResizeMode=NoResize with a fixed 520x340 size, and CompactChannelLimit is 6.",
+            // V2-7 raised it again, 340 -> 400, when each channel gained four insert
+            // cells under its name (the product owner's request: a DAW-style cell per
+            // plugin position). The assertion's nature is unchanged: still fixed size,
+            // still non-resizable, still a capped channel list.
+            "ResizeMode=NoResize with a fixed 520x400 size, and CompactChannelLimit is 6.",
             ctx =>
             {
                 var window = RequireContains("CompactWindow.xaml", Source(ctx, "Views", "CompactWindow.xaml"),
-                    "ResizeMode=\"NoResize\"", "Width=\"520\"", "Height=\"340\"");
+                    "ResizeMode=\"NoResize\"", "Width=\"520\"", "Height=\"400\"");
                 if (window.Outcome != Outcome.Pass) return window;
 
                 return RequireContains("MixerViewModel.cs", Source(ctx, "ViewModels", "MixerViewModel.cs"),

@@ -62,16 +62,36 @@ public partial class PluginRackPanel : UserControl
     /// </remarks>
     private void OnOpenEditor(object sender, RoutedEventArgs e)
     {
-        var slot = SlotOf(sender);
+        if (SlotOf(sender) is { } slot)
+        {
+            OpenEditorFor(slot.InstanceKey);
+        }
+    }
+
+    /// <summary>
+    /// Opens one plugin of the selected chain, the same way the row's own button does.
+    /// </summary>
+    /// <remarks>
+    /// Used when a channel strip's insert cell is clicked: the cell knows which plugin, not how a
+    /// window is built, and every rule about embedding belongs to this panel. Returns false when the
+    /// plugin is no longer on the chain, so the caller can say nothing rather than open a blank pane.
+    /// </remarks>
+    public bool OpenEditorFor(string instanceKey)
+    {
+        var slot = Rack?.SelectedChain?.Chain.Slots
+            .FirstOrDefault(s => string.Equals(s.InstanceKey, instanceKey, StringComparison.Ordinal));
+
         if (slot is null)
         {
-            return;
+            return false;
         }
 
         if (!TryOpenEmbedded(slot))
         {
             slot.OpenEditor();
         }
+
+        return true;
     }
 
     private PluginSlotViewModel? _embeddedSlot;

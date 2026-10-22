@@ -79,15 +79,37 @@ public partial class App : Application
     /// Asks the resident instance for one track's plugin chain, in its own window.
     /// </summary>
     /// <remarks>
-    /// The compact panel's plugin button. It goes through the composition root for the same reason
-    /// the panel's mixer button does: the panel does not own windows, and the rack view model — the
-    /// chain the window edits — belongs to the mixer view model rather than to the panel.
+    /// The last insert cell of a chain longer than the strip. It goes through the composition root
+    /// for the same reason the other window requests do: a cell does not own windows, and the chain
+    /// it wants to see belongs to the mixer's view model.
     /// </remarks>
     internal static void RequestChainPlugins(string trackKey)
     {
         if (Current is App app)
         {
             app.Dispatcher.BeginInvoke(new Action(() => app.ShowChainPlugins(trackKey)));
+        }
+    }
+
+    /// <summary>
+    /// Asks the resident instance to put a plugin on one track — what an empty insert cell means.
+    /// </summary>
+    internal static void RequestPluginPicker(string trackKey, string trackName)
+    {
+        if (Current is App app)
+        {
+            app.Dispatcher.BeginInvoke(new Action(() => app.ShowPluginPicker(trackKey, trackName)));
+        }
+    }
+
+    /// <summary>
+    /// Asks the resident instance to open one plugin's own window — what a filled insert cell means.
+    /// </summary>
+    internal static void RequestPluginEditor(string trackKey, string instanceKey)
+    {
+        if (Current is App app)
+        {
+            app.Dispatcher.BeginInvoke(new Action(() => app.ShowPluginEditor(trackKey, instanceKey)));
         }
     }
 
@@ -390,9 +412,76 @@ public partial class App : Application
         _rackWindow.Activate();
     }
 
-    private void ShowMixer()
+    /// <summary>
+    /// Opens the plugin picker for one track: what an empty insert cell does.
+    /// </summary>
+    /// <remarks>
+    /// The picker is modal and inserts through the rack's own path, so this method only decides who
+    /// owns it and what happens to the panel underneath. The compact panel hides itself when it
+    /// loses focus, which is exactly what happens when the picker appears; if it was the panel the
+    /// user was working in, it is brought back afterwards, so the plugin they just added is visible
+    /// in its cell.
+    /// </remarks>
+    private void ShowPluginPicker(string trackKey, string trackName)
     {
-        if (_mixer is null)
+        if (_viewModel?.Plugins is not { } rack)
+        {
+            return;
+        }
+
+        bool restorePanel = _compact?.IsVisible == true;
+
+        var picker = new PluginPickerWindow(rack, trackKey, trackName);
+
+        if (_mixer?.IsVisible == true)
+        {
+            picker.Owner = _mixer;
+        }
+        else
+        {
+            picker.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        }
+
+        picker.ShowDialog();
+
+        if (restorePanel)
+        {
+            ShowCompact();
+        }
+    }
+
+    /// <summary>
+    /// Opens one plugin's own window, from its insert cell.
+    /// </summary>
+    /// <remarks>
+    /// The plugin is shown inside the rack window's editor pane when it offers an interface, because
+    /// that is the pane a resize and the plugin's own scaling were built for. A plugin that publishes
+    /// no window still gets the pane's place: the row, its parameters and the reason, in its own
+    /// words, rather than a click that does nothing.
+    /// </remarks>
+    private void ShowPluginEditor(string trackKey, string instanceKey)
+    {
+        if (_viewModel?.Plugins is not { } rack)
+        {
+            return;
+        }
+
+        if (_rackWindow is null)
+        {
+            _rackWindow = new PluginRackWindow(rack, trackKey);
+        }
+        else
+        {
+            _rackWindow.ShowChain(trackKey);
+        }
+
+        _rackWindow.Show();
+        _rackWindow.Activate();
+        _rackWindow.OpenEditor(instanceKey);
+    }
+
+    private void ShowMixer()
+    {        if (_mixer is null)
         {
             return;
         }

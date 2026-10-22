@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using System.Windows;
-using WenAudioBus.ViewModels;
 
 namespace WenAudioBus.Views;
 
@@ -40,20 +39,4 @@ public partial class CompactWindow : Window
     /// composition root, which owns the window.
     /// </summary>
     private void OnOpenFullMixer(object sender, RoutedEventArgs e) => App.RequestFullMixer();
-
-    /// <summary>
-    /// Opens one channel's plugin chain, without going through the full mixer.
-    /// </summary>
-    /// <remarks>
-    /// The channel is the one whose button was clicked, and the chain is the app's own: a channel
-    /// that is not playing yet still has a chain, which is exactly the case where adding a plugin
-    /// before the app makes a sound matters.
-    /// </remarks>
-    private void OnOpenChainPlugins(object sender, RoutedEventArgs e)
-    {
-        if ((sender as FrameworkElement)?.DataContext is AudioAppViewModel channel)
-        {
-            App.RequestChainPlugins(channel.Key);
-        }
-    }
 }

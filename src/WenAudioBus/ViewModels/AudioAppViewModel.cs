@@ -85,6 +85,9 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
     private bool _hasInserts;
     private string _insertText = "无插件";
 
+    /// <summary>The strip's insert cells, one per position in the chain.</summary>
+    private readonly List<InsertSlotViewModel> _inserts = new();
+
     public AudioAppViewModel(
         AudioAppSnapshot snapshot,
         Action<string?, float> setVolume,
@@ -97,6 +100,12 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
         _setMute = setMute;
         _dragStateChanged = dragStateChanged;
         _setGain = setGain;
+
+        for (int i = 0; i < InsertSlotCount; i++)
+        {
+            _inserts.Add(new InsertSlotViewModel(i, Key));
+        }
+
         Apply(snapshot);
     }
 
@@ -181,6 +190,7 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
             {
                 Raise(nameof(VolumeBrush));
                 Raise(nameof(VolumeText));
+                RaiseFader();
             }
         }
     }
@@ -226,6 +236,7 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
             _volume = clamped;
             Raise(nameof(Volume));
             Raise(nameof(VolumeText));
+            RaiseFader();
 
             if (!_applyingModel)
             {
@@ -308,6 +319,7 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
             _gain = clamped;
             Raise(nameof(Gain));
             Raise(nameof(GainText));
+            RaiseFader();
 
             if (!_applyingModel)
             {
@@ -328,11 +340,89 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
             if (Set(ref _gainAvailable, value))
             {
                 Raise(nameof(GainBrush));
+                RaiseFader();
             }
         }
     }
 
     public Brush GainBrush => _gainAvailable ? EnabledBrush : DisabledBrush;
+
+    /// <summary>
+    /// The channel's one fader, 0–200%. 100% is unity (0 dB).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// One control, two mechanisms, because there are two real ceilings: Windows caps an
+    /// application's own volume at 100%, and WEN's gain is the only way past it. Up to 100% the
+    /// fader is the Windows session volume — that is the part that works today, and it must keep
+    /// working. Past 100% the session is left at full and the rest is WEN's gain inside the mix
+    /// graph, which is the +6 dB of headroom the product allows (GainStage.MaxGain).
+    /// </para>
+    /// <para>
+    /// The two parts are never both in play: whichever half the fader is in, the other is written
+    /// back to its neutral value, so there is exactly one number a user is moving.
+    /// </para>
+    /// </remarks>
+    public float Fader
+    {
+        get => _gain > 1f ? _gain : _volume;
+        set
+        {
+            if (!float.IsFinite(value))
+            {
+                return;
+            }
+
+            float clamped = GainStage.Sanitize(value);
+            if (Math.Abs(Fader - clamped) < 0.0005f)
+            {
+                return;
+            }
+
+            if (clamped > 1f)
+            {
+                Volume = 1f;
+                Gain = clamped;
+            }
+            else
+            {
+                Gain = 1f;
+                Volume = clamped;
+            }
+
+            RaiseFader();
+        }
+    }
+
+    /// <summary>
+    /// The fader's reading. Below 100% it is the session volume and shows "--" when there is no
+    /// session to read; above it the boost is WEN's own, so it is shown with its decibels.
+    /// </summary>
+    public string FaderText
+    {
+        get
+        {
+            float fader = Fader;
+
+            if (fader > 1.0005f)
+            {
+                return $"{Math.Round(fader * 100)}%  +{20.0 * Math.Log10(fader):0.0} dB";
+            }
+
+            return VolumeAvailable ? $"{Math.Round(fader * 100)}%" : "--";
+        }
+    }
+
+    /// <summary>
+    /// Whether the fader has anything to move.
+    /// </summary>
+    /// <remarks>
+    /// A session is what both halves act on: below unity the fader writes the session volume, above
+    /// it, WEN's gain for the same session. A row with no session therefore has no fader — a
+    /// control that can be dragged while nothing changes is worse than a dimmed one, which is the
+    /// rule the V1 strip already followed.
+    /// </remarks>
+    public bool FaderAvailable => VolumeAvailable;
 
     /// <summary>What the strip's insert line says: how many plugins this channel's chain holds.</summary>
     public string InsertText
@@ -355,6 +445,19 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
     }
 
     public Brush InsertBrush => _hasInserts ? ChainOnBrush : ChainOffBrush;
+
+    /// <summary>
+    /// How many insert cells a strip has.
+    /// </summary>
+    /// <remarks>
+    /// Fixed, and small: a strip is a place to see at a glance what is on a channel, not a chain
+    /// editor. A chain longer than this gets a cell that says how many are past it and opens the
+    /// chain, so nothing is hidden silently. The full list stays in the rack.
+    /// </remarks>
+    public const int InsertSlotCount = 4;
+
+    /// <summary>The strip's insert cells, from the top. Same objects for the life of the row.</summary>
+    public IReadOnlyList<InsertSlotViewModel> Inserts => _inserts;
 
     /// <summary>
     /// Tells the row the user has taken hold of its slider. While this is set,
@@ -453,6 +556,7 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
                         _volume = volume;
                         Raise(nameof(Volume));
                         Raise(nameof(VolumeText));
+                        RaiseFader();
                     }
                 }
             }
@@ -486,6 +590,7 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
             _gain = clamped;
             Raise(nameof(Gain));
             Raise(nameof(GainText));
+            RaiseFader();
         }
     }
 
@@ -494,6 +599,38 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
     {
         HasInserts = pluginCount > 0;
         InsertText = pluginCount > 0 ? $"{pluginCount} 个插件" : "无插件";
+    }
+
+    /// <summary>
+    /// Fills the strip's insert cells from the channel's chain.
+    /// </summary>
+    /// <remarks>
+    /// Called on the refresh the mixer already runs, so the cells are written in place: a cell that
+    /// was replaced on every refresh would take the user's click with it. Pass null when the channel
+    /// has no chain row; every cell then reads empty rather than keeping a plugin that is gone.
+    /// </remarks>
+    internal void ApplyChain(IReadOnlyList<PluginSlotViewModel>? slots)
+    {
+        int count = slots?.Count ?? 0;
+
+        for (int i = 0; i < _inserts.Count; i++)
+        {
+            if (count > InsertSlotCount && i == InsertSlotCount - 1)
+            {
+                _inserts[i].FillOverflow(count - (InsertSlotCount - 1));
+            }
+            else if (slots is not null && i < count)
+            {
+                _inserts[i].Fill(slots[i].InstanceKey, slots[i].Name);
+            }
+            else
+            {
+                _inserts[i].Clear();
+            }
+        }
+
+        HasInserts = count > 0;
+        InsertText = count > 0 ? $"{count} 个插件" : "无插件";
     }
 
     /// <summary>
@@ -564,6 +701,17 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
     }
 
     private void Raise(string? propertyName) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+
+    /// <summary>
+    /// Announces the one fader whenever either half of it moves — a model reading, a write of the
+    /// user's, or the availability of one half changing.
+    /// </summary>
+    private void RaiseFader()
+    {
+        Raise(nameof(Fader));
+        Raise(nameof(FaderText));
+        Raise(nameof(FaderAvailable));
+    }
 
     private static Brush Freeze(string hex)
     {

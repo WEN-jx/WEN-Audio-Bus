@@ -531,8 +531,12 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     private void SyncChain(AudioAppViewModel row)
     {
         var track = Plugins.FindRow(row.Key);
+
         row.ApplyGain(track is not null, track?.Gain ?? 1f);
-        row.ApplyChain(track?.Chain.Slots.Count ?? 0);
+
+        // The strip's insert cells are the chain, so they are handed the chain's own rows rather
+        // than a count: the cells need the plugin's identity to be able to open it.
+        row.ApplyChain(track?.Chain.Slots);
     }
 
     private void OnPluginsChanged(object? sender, PropertyChangedEventArgs e)
@@ -549,18 +553,6 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         if (Plugins.FindRow(key) is { } track)
         {
             track.Gain = gain;
-        }
-    }
-
-    /// <summary>
-    /// Opens the rack on one channel's chain — what a strip's insert line is for.
-    /// </summary>
-    public void OpenChain(string key)
-    {
-        if (Plugins.FindRow(key) is { } track)
-        {
-            Plugins.SelectedChain = track;
-            Plugins.IsVisible = true;
         }
     }
 
