@@ -94,15 +94,18 @@ internal static class V2DspChecks
 
         yield return new TestCase(
             "V2-2-STA-002",
-            "The engine is not yet wired into the audio path, so the stage can be rolled back by deleting one folder",
+            "Core\\Dsp is reachable from exactly one file, so deleting the folder cannot break the control plane",
             CaseKind.Static,
             "Core/Audio, Integration and Platform are the frozen surfaces.",
-            "Search the frozen surfaces for any reference to the DSP engine.",
-            "No frozen file names the DSP namespace or an engine type, so removing Core\\Dsp cannot break V1.",
+            "Search the frozen surfaces for any reference to the DSP engine, allowing the audio engine that runs it.",
+            "The only frozen file that names Core.Dsp, DspEngine or IDspStage is Core/Audio/AudioEngine.cs: "
+                + "the control plane and the platform boundary stay free of the engine, and the audio path is "
+                + "the single place that would have to change if Core\\Dsp were removed.",
             ctx =>
             {
                 var frozen = new[] { "Core\\Audio", "Integration", "Platform" };
                 var offenders = new List<string>();
+                int engineReferences = 0;
 
                 foreach (var file in ctx.SourceFiles())
                 {
@@ -118,17 +121,32 @@ internal static class V2DspChecks
                     }
 
                     var text = File.ReadAllText(file);
-                    if (text.Contains("Core.Dsp", StringComparison.Ordinal)
+                    bool names = text.Contains("Core.Dsp", StringComparison.Ordinal)
                         || text.Contains("DspEngine", StringComparison.Ordinal)
-                        || text.Contains("IDspStage", StringComparison.Ordinal))
+                        || text.Contains("IDspStage", StringComparison.Ordinal);
+
+                    if (!names)
                     {
-                        offenders.Add(relative);
+                        continue;
                     }
+
+                    if (string.Equals(relative, "Core\\Audio\\AudioEngine.cs", StringComparison.OrdinalIgnoreCase))
+                    {
+                        engineReferences++;
+                        continue;
+                    }
+
+                    offenders.Add(relative);
+                }
+
+                if (engineReferences == 0)
+                {
+                    offenders.Add("the audio engine no longer runs the DSP engine");
                 }
 
                 return offenders.Count == 0
-                    ? CaseVerdict.Pass("no reference from Core\\Audio, Integration or Platform")
-                    : CaseVerdict.Fail("frozen surface already depends on the engine: " + string.Join(" | ", offenders));
+                    ? CaseVerdict.Pass("only Core\\Audio\\AudioEngine.cs reaches Core.Dsp; no other frozen file does")
+                    : CaseVerdict.Fail("frozen surface depends on the engine: " + string.Join(" | ", offenders));
             });
 
         yield return new TestCase(

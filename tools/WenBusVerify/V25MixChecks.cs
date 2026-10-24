@@ -155,15 +155,24 @@ internal static class V25MixChecks
 
         yield return new TestCase(
             "V2-5-STA-003",
-            "The frozen surfaces know nothing about the mix graph",
+            "Only the audio path joins the mix graph; the frozen control surface never names it",
             CaseKind.Static,
             "Core/Dsp/MixGraph.cs and Core/Dsp/DspTrack.cs exist.",
-            "Scan Core/Audio, Integration and Platform for the two type names.",
-            "None of the three frozen directories references MixGraph or DspTrack.",
+            "Scan Core/Audio, Integration and Platform for the two type names, allowing the audio engine itself.",
+            "The only file in those directories that references MixGraph or DspTrack is "
+                + "Core/Audio/AudioEngine.cs, which is the audio path that runs the mix; every other "
+                + "control-plane and platform file is free of them.",
             ctx =>
             {
                 var problems = new List<string>();
                 int scanned = 0;
+                int engineReferences = 0;
+
+                var engine = Path.Combine(
+                    ctx.ProductProjectDirectory,
+                    "Core".Replace('/', Path.DirectorySeparatorChar),
+                    "Audio",
+                    "AudioEngine.cs");
 
                 foreach (var directory in new[] { "Core/Audio", "Integration", "Platform" })
                 {
@@ -181,16 +190,29 @@ internal static class V25MixChecks
                     {
                         scanned++;
                         var text = File.ReadAllText(file);
-                        if (text.Contains("MixGraph", StringComparison.Ordinal)
-                            || text.Contains("DspTrack", StringComparison.Ordinal))
+                        bool names = text.Contains("MixGraph", StringComparison.Ordinal)
+                            || text.Contains("DspTrack", StringComparison.Ordinal);
+
+                        if (names && string.Equals(file, engine, StringComparison.OrdinalIgnoreCase))
+                        {
+                            engineReferences++;
+                            continue;
+                        }
+
+                        if (names)
                         {
                             problems.Add($"{Path.GetFileName(file)} references the mix graph");
                         }
                     }
                 }
 
+                if (engineReferences == 0)
+                {
+                    problems.Add("the audio engine no longer runs the mix graph");
+                }
+
                 return problems.Count == 0
-                    ? CaseVerdict.Pass($"{scanned} frozen file(s) scanned, none references the mix")
+                    ? CaseVerdict.Pass($"{scanned} file(s) scanned; only AudioEngine.cs references the mix")
                     : CaseVerdict.Fail(string.Join("; ", problems));
             });
 

@@ -67,6 +67,28 @@ internal static class Program
             RestoreAllChannels(level);
             return 0;
         }
+        if (args.Any(a => a.Equals("--set-volume", StringComparison.OrdinalIgnoreCase)))
+        {
+            // --set-volume --pid <id> --level <0..1>: puts one application's session volume back.
+            // Written after a capture-left-silent incident, so a stuck session can be repaired
+            // without touching the Windows mixer by hand.
+            uint owner = 0;
+            float level = 1f;
+            for (int i = 0; i < args.Length - 1; i++)
+            {
+                if (args[i].Equals("--pid", StringComparison.OrdinalIgnoreCase))
+                {
+                    uint.TryParse(args[i + 1], out owner);
+                }
+                else if (args[i].Equals("--level", StringComparison.OrdinalIgnoreCase))
+                {
+                    float.TryParse(args[i + 1], System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out level);
+                }
+            }
+
+            return SetSessionVolume(owner, Math.Clamp(level, 0f, 1f));
+        }
 
         uint pid = ResolvePid(args, out string? pidFailure);
         if (pid == 0)
@@ -534,6 +556,61 @@ internal static class Program
         catch (Exception ex)
         {
             Console.WriteLine("channel restore failed: " + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Puts one application's session volume back to a given level.
+    /// </summary>
+    /// <remarks>
+    /// A repair, not a measurement: it exists because a bug once left a session at the pinned
+    /// near-zero level after a clean exit, and the only other way to fix that is the Windows volume
+    /// mixer. Multiple sessions of the same process are all written, and the result is read back.
+    /// </remarks>
+    private static int SetSessionVolume(uint owner, float level)
+    {
+        try
+        {
+            var type = Type.GetTypeFromCLSID(CoreAudioGuids.MMDeviceEnumerator);
+            var enumerator = (IMMDeviceEnumerator)Activator.CreateInstance(type!)!;
+            enumerator.GetDefaultAudioEndpoint(EDataFlow.eRender, ERole.eConsole, out var device);
+
+            var managerIid = CoreAudioGuids.IAudioSessionManager2;
+            device.Activate(ref managerIid, 0x17, IntPtr.Zero, out object rawManager);
+            var manager = (IAudioSessionManager2)rawManager;
+            manager.GetSessionEnumerator(out var sessions);
+            sessions.GetCount(out int count);
+
+            int changed = 0;
+            for (int i = 0; i < count; i++)
+            {
+                sessions.GetSession(i, out var control);
+                control.GetProcessId(out uint pid);
+                if (owner != 0 && pid != owner)
+                {
+                    continue;
+                }
+
+                if (control as ISimpleAudioVolume is not { } simple)
+                {
+                    continue;
+                }
+
+                var context = Context;
+                simple.SetMasterVolume(level, ref context);
+                simple.GetMasterVolume(out float now);
+                simple.GetMute(out bool mute);
+                Console.WriteLine($"  pid {pid,6}  volume={now:0.####}  mute={mute}");
+                changed++;
+            }
+
+            Console.WriteLine($"set {changed} session(s) to {level:0.####}");
+            return changed > 0 ? 0 : 1;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("set-volume failed: " + ex.Message);
+            return 1;
         }
     }
 

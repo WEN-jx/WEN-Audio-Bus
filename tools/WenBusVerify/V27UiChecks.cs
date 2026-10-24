@@ -361,7 +361,8 @@ internal static class V27UiChecks
             CaseKind.Static,
             "src/ readable.",
             "Count DispatcherTimer constructions and 'new Thread' occurrences across the product.",
-            "Still exactly 3 and 2: the rack refreshes from the mixer's existing discovery tick.",
+            "Still exactly 3 and 3: the rack refreshes from the mixer's existing discovery tick, and "
+            + "the third thread is the audio engine's, which the rack does not touch.",
             ctx =>
             {
                 int timers = 0;
@@ -388,9 +389,9 @@ internal static class V27UiChecks
                     threads += n;
                 }
 
-                return timers == 3 && threads == 2
+                return timers == 3 && threads == 3
                     ? CaseVerdict.Pass($"{timers} DispatcherTimer(s), {threads} new Thread(s): " + string.Join(", ", where))
-                    : CaseVerdict.Fail($"{timers} DispatcherTimer(s) and {threads} new Thread(s), expected 3 and 2: "
+                    : CaseVerdict.Fail($"{timers} DispatcherTimer(s) and {threads} new Thread(s), expected 3 and 3: "
                         + string.Join(", ", where));
             });
 

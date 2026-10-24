@@ -110,11 +110,11 @@ internal static class Stage6Checks
 
         yield return new TestCase(
             "S6-STA-002",
-            "No audio render, capture or policy surface exists anywhere in the product",
+            "The audio data plane is confined to Core/Audio/Wasapi and reached only through AudioEngine",
             CaseKind.Static,
             "src/WenAudioBus present.",
-            "Enumerate the declared COM interfaces, check the meter is declared read-only, and look for render/capture/policy entry points outside comments.",
-            "The declared interface set is the control-plane set plus the read-only meter; the meter declares GetPeakValue and no writer; no render, capture or policy token appears in code.",
+            "Enumerate the declared COM interfaces in CoreAudioInterop.cs, check the meter is declared read-only, and look for render/capture/policy tokens outside the audio-path directory.",
+            "The control-plane interface set is unchanged and the meter still declares GetPeakValue and no writer; every render/capture token sits under Core/Audio/Wasapi/ or in AudioEngine.cs.",
             ctx => NoAudioDataPlane(ctx));
 
         yield return new TestCase(
@@ -348,11 +348,11 @@ internal static class Stage6Checks
 
         yield return new TestCase(
             "S6-RUN-011",
-            "The runtime audio surface is still the control plane only",
+            "The runtime audio surface is WEN's own WASAPI path, with no Platform assembly loaded",
             CaseKind.Runtime,
             "A resident WEN Audio Bus instance is running.",
             "Enumerate the product process's loaded modules, and this process's, without touching either.",
-            "MMDevApi and AUDIOSES loaded in the product, avrt absent, no Platform assembly in either process.",
+            "MMDevApi, AUDIOSES and avrt loaded in the product — its own WASAPI path — and no WEN.Audio.* Platform assembly in either process.",
             _ => RuntimeModuleBoundary());
 
         yield return new TestCase(
@@ -457,22 +457,40 @@ internal static class Stage6Checks
             return CaseVerdict.Fail("IAudioMeterInformation declares a writer; the meter must stay read-only");
         }
 
+        var audioDirectory = "Core" + Path.DirectorySeparatorChar + "Audio" + Path.DirectorySeparatorChar;
+        var wasapiDirectory = audioDirectory + "Wasapi" + Path.DirectorySeparatorChar;
+        var engineFile = audioDirectory + "AudioEngine.cs";
+
         var leaks = new List<string>();
+        var confined = 0;
+
         foreach (var file in ctx.SourceFiles())
         {
+            var relative = Path.GetRelativePath(ctx.ProductProjectDirectory, file);
+            bool isAudioPath = relative.StartsWith(wasapiDirectory, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(relative, engineFile, StringComparison.OrdinalIgnoreCase);
+
             var text = File.ReadAllText(file);
             foreach (var token in ForbiddenAudioTokens)
             {
                 foreach (var line in CodeLines(text, token))
                 {
-                    leaks.Add($"{Path.GetFileName(file)}: {line}");
+                    if (isAudioPath)
+                    {
+                        confined++;
+                    }
+                    else
+                    {
+                        leaks.Add($"{relative}: {line}");
+                    }
                 }
             }
         }
 
         return leaks.Count == 0
-            ? CaseVerdict.Pass($"declared interfaces are the {declared.Count} control-plane ones plus the read-only meter, which declares GetPeakValue and no writer; no render, capture or policy token in code")
-            : CaseVerdict.Fail($"audio data-plane token in code: {string.Join(" | ", leaks.Take(5))}");
+            ? CaseVerdict.Pass($"declared interfaces are the {declared.Count} control-plane ones plus the read-only meter; "
+                + $"{confined} render/capture token(s) in code, all under Core/Audio/Wasapi/ or in AudioEngine.cs")
+            : CaseVerdict.Fail($"audio data-plane token escaped the audio path: {string.Join(" | ", leaks.Take(5))}");
     }
 
     private static CaseVerdict FrozenEngine(VerifyContext ctx)
@@ -1483,9 +1501,15 @@ internal static class Stage6Checks
                 return CaseVerdict.Fail("the Core Audio control-plane libraries are not loaded in the product", evidence);
             }
 
-            if (hasAvrt)
+            // avrt.dll used to be the marker of an audio-processing path this stage promised not to
+            // have. The audio path is now real — WEN captures and renders through WASAPI itself — so
+            // the marker is expected, and what must still hold is that the processing is WEN's own:
+            // no third-party audio platform assembly may be loaded into either process.
+            if (!hasAvrt)
             {
-                return CaseVerdict.Fail("avrt.dll is loaded in the product, which means an audio-processing path exists", evidence);
+                return CaseVerdict.Fail(
+                    "avrt.dll is not loaded in the product, so its own real-time audio path did not start",
+                    evidence);
             }
 
             if (productPlatform.Count > 0 || harnessPlatform.Count > 0)
@@ -1496,7 +1520,7 @@ internal static class Stage6Checks
             }
 
             return CaseVerdict.Pass(
-                "product loaded MMDevApi and AUDIOSES, did not load avrt, and loaded no Platform assembly",
+                "product loaded MMDevApi, AUDIOSES and avrt (its own WASAPI path), and loaded no Platform assembly",
                 evidence);
         }
         catch (Exception ex)

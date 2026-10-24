@@ -55,9 +55,9 @@ internal static class StaticChecks
             CaseKind.Static,
             "src/ readable.",
             "Count DispatcherTimer constructions and 'new Thread' occurrences.",
-            "Exactly 3 DispatcherTimers, and exactly 2 'new Thread': the resident single-instance "
-            + "listener and the V2 bridge child's single service loop, the latter confined to "
-            + "Core/Plugins/Bridge/.",
+            "Exactly 3 DispatcherTimers, and exactly 3 'new Thread': the resident single-instance "
+            + "listener, the V2 bridge child's single service loop, the latter confined to "
+            + "Core/Plugins/Bridge/, and the audio engine's one render thread.",
             ctx => TimerThreadInventory(ctx));
 
         yield return new TestCase(
@@ -89,11 +89,12 @@ internal static class StaticChecks
 
         yield return new TestCase(
             "S1-STA-009",
-            "No audio streaming surface exists (V1 boundary N-08)",
+            "Audio streaming stays confined to the audio path (V2 boundary N-08 revised)",
             CaseKind.Static,
             "src/ readable.",
             "Search src for IAudioRenderClient / IAudioCaptureClient / IAudioClient declarations or usage.",
-            "Zero occurrences: the Control Plane never opens an audio stream.",
+            "Zero occurrences outside Core/Audio/Wasapi/ and AudioEngine.cs: the Control Plane never "
+            + "opens an audio stream, and the one place that does is the audio path itself.",
             ctx => NoAudioStream(ctx));
     }
 
@@ -257,27 +258,34 @@ internal static class StaticChecks
             }
         }
 
-        // The resident product is still exactly three timers and one thread: the low-power design
-        // is unchanged, and a V2 plugin that is not in use adds nothing to it (§0.3).
+        // The resident product is still exactly three timers: the low-power design is unchanged,
+        // and a V2 plugin that is not in use adds nothing to it (§0.3).
         //
-        // V2-3 adds a second thread, and it belongs to the bridge child, not to the resident
+        // V2-3 added a second thread, and it belongs to the bridge child, not to the resident
         // product: one thread serves both the command channel and the audio channel there, because
         // two would need a gate between them and the audio thread must never wait on a gate. The
-        // check is therefore still an exact count, extended by one, with the new thread required to
-        // live in the bridge directory.
+        // audio path adds the third, and it is the resident product's only real-time loop: it waits
+        // on the render stream's event and owns every stream, so it cannot share a thread with the
+        // dispatcher. The check is therefore still an exact count, extended by one, with the bridge
+        // thread required to live in the bridge directory and the audio thread in Core/Audio/.
         var bridgeDirectory = "Core" + Path.DirectorySeparatorChar + "Plugins"
             + Path.DirectorySeparatorChar + "Bridge" + Path.DirectorySeparatorChar;
+        var audioDirectory = "Core" + Path.DirectorySeparatorChar + "Audio" + Path.DirectorySeparatorChar;
 
         var bridgeThreads = threadLocations
             .Count(location => location.StartsWith(bridgeDirectory, StringComparison.OrdinalIgnoreCase));
 
-        var residentThreads = threadLocations.Count - bridgeThreads;
-        var ok = timers.Count == 3 && threads.Count == 2 && bridgeThreads == 1 && residentThreads == 1;
+        var audioThreads = threadLocations
+            .Count(location => location.StartsWith(audioDirectory, StringComparison.OrdinalIgnoreCase));
+
+        var residentThreads = threadLocations.Count - bridgeThreads - audioThreads;
+        var ok = timers.Count == 3 && threads.Count == 3
+            && bridgeThreads == 1 && audioThreads == 1 && residentThreads == 1;
 
         var actual =
             $"DispatcherTimer={timers.Count} [{string.Join(", ", timers)}]; "
             + $"new Thread={threads.Count} [{string.Join(", ", threads)}]; "
-            + $"resident={residentThreads}, bridge={bridgeThreads}";
+            + $"resident={residentThreads}, bridge={bridgeThreads}, audio={audioThreads}";
 
         return ok ? CaseVerdict.Pass(actual) : CaseVerdict.Fail(actual);
     }
@@ -362,29 +370,65 @@ internal static class StaticChecks
 
     private static CaseVerdict NoAudioStream(VerifyContext ctx)
     {
+        // V2 adds an audio path, and the invariant moves from absence to confinement: the stream
+        // interfaces exist, but only in the two places that implement the path, and no other part
+        // of the product may name them. This is stricter than a simple allowlist because a control
+        // plane file that mentions a stream interface is exactly the drift the check exists for.
         string[] needles = ["IAudioRenderClient", "IAudioCaptureClient", "IAudioClient", "WASAPI", "Loopback"];
+
+        var allowed = new[]
+        {
+            "Core" + Path.DirectorySeparatorChar + "Audio" + Path.DirectorySeparatorChar + "Wasapi"
+                + Path.DirectorySeparatorChar,
+            "Core" + Path.DirectorySeparatorChar + "Audio" + Path.DirectorySeparatorChar + "AudioEngine.cs",
+        };
+
         var hits = new List<string>();
+        var inPath = new List<string>();
+
         foreach (var file in ctx.SourceFiles())
         {
+            var relative = Path.GetRelativePath(ctx.ProductProjectDirectory, file);
+            bool isAudioPath = allowed.Any(prefix =>
+                prefix.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
+                    ? string.Equals(relative, prefix, StringComparison.OrdinalIgnoreCase)
+                    : relative.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+
             var lines = File.ReadAllLines(file);
             for (var i = 0; i < lines.Length; i++)
             {
                 foreach (var needle in needles)
                 {
-                    if (lines[i].Contains(needle, StringComparison.Ordinal))
+                    if (!lines[i].Contains(needle, StringComparison.Ordinal))
                     {
-                        var isComment = lines[i].TrimStart().StartsWith("//", StringComparison.Ordinal);
-                        if (!isComment)
-                        {
-                            hits.Add($"{Path.GetFileName(file)}:{i + 1}:{needle}");
-                        }
+                        continue;
+                    }
+
+                    var isComment = lines[i].TrimStart().StartsWith("//", StringComparison.Ordinal);
+                    if (isComment)
+                    {
+                        continue;
+                    }
+
+                    if (isAudioPath)
+                    {
+                        inPath.Add($"{relative}:{i + 1}:{needle}");
+                    }
+                    else
+                    {
+                        hits.Add($"{relative}:{i + 1}:{needle}");
                     }
                 }
             }
         }
 
-        return hits.Count == 0
-            ? CaseVerdict.Pass("no audio streaming API outside comments")
-            : CaseVerdict.Fail(string.Join(" | ", hits));
+        if (hits.Count > 0)
+        {
+            return CaseVerdict.Fail("the streaming surface escaped the audio path: " + string.Join(" | ", hits));
+        }
+
+        return inPath.Count > 0
+            ? CaseVerdict.Pass($"{inPath.Count} stream reference(s), all under Core/Audio/Wasapi/ or in AudioEngine.cs")
+            : CaseVerdict.Fail("the audio path declares no stream interface at all");
     }
 }
