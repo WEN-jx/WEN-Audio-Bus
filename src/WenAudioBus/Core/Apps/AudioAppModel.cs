@@ -234,6 +234,17 @@ internal sealed class AudioAppRegistry : IDisposable
 
         foreach (var session in sessions)
         {
+            // WEN's own output is the mix, not an application in it. Listing it would let the user
+            // put a chain on the host's own signal — and, because a chain means "carry this app",
+            // would make WEN capture itself: its render is the very thing being captured, so the
+            // audio thread would wait on itself, and the pin would turn the endpoint's own session
+            // down to the capture level. Neither is a state the product should be able to reach, so
+            // the filter is here, where applications are identified, rather than in the mixer.
+            if (session.ProcessId == (uint)Environment.ProcessId)
+            {
+                continue;
+            }
+
             var key = BuildKey(session);
             if (!byKey.TryGetValue(key, out var list))
             {

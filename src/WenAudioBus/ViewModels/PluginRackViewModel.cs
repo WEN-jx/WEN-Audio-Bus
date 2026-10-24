@@ -517,6 +517,16 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     /// <summary>How many chains the rack is holding.</summary>
     public int ChainCount => Chains.Count;
 
+    /// <summary>
+    /// The mix graph itself, for the audio engine.
+    /// </summary>
+    /// <remarks>
+    /// The rack owns the graph because it owns the chains and the latency plan. The engine borrows
+    /// it to run blocks; it never mutates a chain, and the only object the two share is the graph's
+    /// stage list, which the process gate protects.
+    /// </remarks>
+    internal MixGraph Mix => _mix;
+
     // ------------------------------------------------------------------
     // The output compressor
     // ------------------------------------------------------------------
@@ -1102,22 +1112,27 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
             return false;
         }
 
-        var stage = _selectedChain.Chain.FindSlot(instanceKey)?.Stage;
-        bool removed = _selectedChain.Chain.Remove(instanceKey);
-
-        if (removed && stage is RemoteVst3PluginStage remote)
+        // One gate for the whole gesture: the chain drops the slot, the engine stops seeing it in
+        // the next block, and only then is the bridge child released.
+        lock (DspProcessGate.Gate)
         {
-            // The child is ended here rather than by the chain: the chain is control-plane data,
-            // and a plugin that has left a chain must not leave a process behind.
-            _host?.Release(remote);
-        }
+            var stage = _selectedChain.Chain.FindSlot(instanceKey)?.Stage;
+            bool removed = _selectedChain.Chain.Remove(instanceKey);
 
-        if (removed)
-        {
-            Raise(nameof(ShowOutputPluginWarning));
-        }
+            if (removed && stage is RemoteVst3PluginStage remote)
+            {
+                // The child is ended here rather than by the chain: the chain is control-plane data,
+                // and a plugin that has left a chain must not leave a process behind.
+                _host?.Release(remote);
+            }
 
-        return removed;
+            if (removed)
+            {
+                Raise(nameof(ShowOutputPluginWarning));
+            }
+
+            return removed;
+        }
     }
 
     /// <summary>Re-reads every chain and re-raises the figures the panel shows.</summary>
@@ -1278,6 +1293,47 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
         string.Equals(trackKey, MasterKey, StringComparison.Ordinal)
             ? _master
             : _tracks.TryGetValue(trackKey, out var row) ? row : null;
+
+    /// <summary>
+    /// The fader the graph currently holds for a track, or null when the track does not exist.
+    /// </summary>
+    /// <remarks>
+    /// The mixer's row and the track's gain are two views of one control, but a restored chain
+    /// writes only the graph's copy. Handing the figure back is what lets the row show what the
+    /// audio is actually doing, instead of a remembered 100% that the next touch would write over it.
+    /// </remarks>
+    internal float? TrackGain(string trackKey)
+    {
+        if (string.Equals(trackKey, MasterKey, StringComparison.Ordinal))
+        {
+            return _mix.MasterGain;
+        }
+
+        return _mix.FindTrack(trackKey)?.Gain;
+    }
+
+    /// <summary>
+    /// Makes sure a channel has a track and gives it the handle's fader.
+    /// </summary>
+    /// <remarks>
+    /// A channel boosted past unity before it ever had a plugin still needs a track: the boost is
+    /// the graph's gain, and a gain with no track has nowhere to live — the handle would move to
+    /// 200% while the sound stayed at 100%. The fader is written at the same time because the graph
+    /// would otherwise default the new track to unity, and the next pass would pull the handle back
+    /// down to match.
+    /// </remarks>
+    internal void EnsureTrackFor(string key, string displayName, float gain)
+    {
+        if (!EnsureTrack(key, displayName))
+        {
+            return;
+        }
+
+        if (_mix.FindTrack(key) is { } track)
+        {
+            SetTrackGain(track, gain);
+        }
+    }
 
     private bool EnsureTrack(string key, string displayName)
     {

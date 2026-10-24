@@ -37,6 +37,9 @@ internal sealed class SnapshotRestore
     private readonly Func<string, float, bool> _setVolume;
     private readonly Func<string, bool, bool> _setMute;
 
+    /// <summary>WEN's own gain for an application it is carrying, or null when it is not.</summary>
+    private readonly Func<string, float?>? _carriedGain;
+
     /// <summary>Session instances already restored in this run.</summary>
     /// <remarks>
     /// Keyed by session instance id rather than by application, so an
@@ -50,12 +53,14 @@ internal sealed class SnapshotRestore
         AudioAppRegistry registry,
         SettingsStore store,
         Func<string, float, bool> setVolume,
-        Func<string, bool, bool> setMute)
+        Func<string, bool, bool> setMute,
+        Func<string, float?>? carriedGain = null)
     {
         _registry = registry ?? throw new ArgumentNullException(nameof(registry));
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _setVolume = setVolume ?? throw new ArgumentNullException(nameof(setVolume));
         _setMute = setMute ?? throw new ArgumentNullException(nameof(setMute));
+        _carriedGain = carriedGain;
     }
 
     // ---- Diagnostics (surfaced in the full mixer; also used by the stage report) ----
@@ -105,11 +110,17 @@ internal sealed class SnapshotRestore
                 continue;
             }
 
+            // A carried application's session is not the user's own level: WEN holds it near zero
+            // and gives the level back inside its own graph. Writing a saved volume into that
+            // session would fight the pin, and reading it back would record the pin as the user's
+            // setting — which is how one bug left a session remembered at 0.01%.
+            float? carried = _carriedGain?.Invoke(app.Key);
+
             var saved = _store.Settings.Find(app.Key);
 
-            if (saved is not null && !_restoredSessions.Contains(instanceId))
+            if (carried is null && saved is not null && !_restoredSessions.Contains(instanceId))
             {
-                if (Apply(instanceId, app.Volume, app.Mute, saved))
+                if (Apply(instanceId, app.Volume, app.Mute, saved, RestoreTarget(app.Key, saved)))
                 {
                     _restoredSessions.Add(instanceId);
                     RestoredSessionCount++;
@@ -126,8 +137,10 @@ internal sealed class SnapshotRestore
             }
 
             // From here on the model's value is the truth: it is either what the
-            // user set or what WEN restored above, so it is what gets persisted.
-            _store.NoteApp(app.Key, app.DisplayName, app.Volume, app.Mute);
+            // user set or what WEN restored above, so it is what gets persisted. A
+            // carried application persists WEN's gain instead, which is the level
+            // the user actually hears.
+            _store.NoteApp(app.Key, app.DisplayName, carried ?? app.Volume, app.Mute);
         }
 
         MultiSessionSkipCount = multiSession;
@@ -135,13 +148,13 @@ internal sealed class SnapshotRestore
     }
 
     /// <summary>Writes the saved values, skipping writes that would change nothing.</summary>
-    private bool Apply(string instanceId, float currentVolume, bool currentMute, AppSetting saved)
+    private bool Apply(string instanceId, float currentVolume, bool currentMute, AppSetting saved, float targetVolume)
     {
         var ok = true;
 
-        if (Math.Abs(currentVolume - saved.Volume) >= 0.0005f)
+        if (Math.Abs(currentVolume - targetVolume) >= 0.0005f)
         {
-            ok &= _setVolume(instanceId, saved.Volume);
+            ok &= _setVolume(instanceId, targetVolume);
         }
 
         if (currentMute != saved.Mute)
@@ -150,5 +163,38 @@ internal sealed class SnapshotRestore
         }
 
         return ok;
+    }
+
+    /// <summary>A remembered volume only WEN's own pin could have produced: 0.01%.</summary>
+    /// <remarks>
+    /// The audio path lowers a carried application to this level before it captures it. Nothing
+    /// else in this product writes it without the user's hand, so a setting holding it is the pin
+    /// recorded as the user's choice — which one bug did — and restoring it would leave the
+    /// application silent on every launch. Only an application WEN had a chain for can have been
+    /// pinned, so that is the test: a chain plus this level means the setting is the pin.
+    /// </remarks>
+    private const float PinLikeVolume = 0.0004f;
+
+    private float RestoreTarget(string key, AppSetting saved)
+    {
+        if (saved.Volume > PinLikeVolume || !HasChain(key))
+        {
+            return saved.Volume;
+        }
+
+        return 1f;
+    }
+
+    private bool HasChain(string key)
+    {
+        foreach (var chain in _store.Settings.Chains)
+        {
+            if (string.Equals(chain.TrackKey, key, StringComparison.Ordinal) && chain.Plugins.Count > 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

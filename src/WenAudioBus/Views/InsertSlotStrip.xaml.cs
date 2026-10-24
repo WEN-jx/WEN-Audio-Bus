@@ -44,4 +44,19 @@ public partial class InsertSlotStrip : UserControl
             App.RequestPluginPicker(channel.Key, channel.DisplayName);
         }
     }
+
+    /// <summary>
+    /// The right-click menu's only item: the chain behind these cells.
+    /// </summary>
+    /// <remarks>
+    /// A short chain has no overflow cell, so without this the rack would be unreachable exactly
+    /// when it is needed most — one plugin added and no way to remove it again.
+    /// </remarks>
+    private void OnChainMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is AudioAppViewModel channel)
+        {
+            App.RequestChainPlugins(channel.Key);
+        }
+    }
 }

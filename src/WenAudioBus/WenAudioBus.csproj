@@ -55,12 +55,21 @@
     interfaces and are never mixed: the endpoint is the device, the session is
     one application on it. See docs/Product Constitution.md §4.3.
 
-    Still absent by design: multi-session aggregation, output device selection
-    and per-app routing, meters, gain above 100%, full device hot-plug handling,
-    audio capture/loopback, DSP/effects and any kernel driver. The audio surface
-    remains MMDeviceEnumerator + IAudioSessionManager2 + IAudioSessionControl2 +
-    ISimpleAudioVolume + IAudioEndpointVolume + IMMNotificationClient only, and
-    persistence never touches the audio path.
+    V2 adds exactly one thing to the audio surface: a shared-mode stream pair,
+    used only for an application whose channel has a plugin or whose fader is
+    past 100%. That application's capture is taken as a process tree, its
+    session volume is held near zero (-80 dB) so the untouched original cannot
+    be heard, the level is restored inside WEN's own graph, the chain and the
+    fader run, and the result is played on the same default output device. No
+    other application is touched, no device is chosen or reconfigured, and no
+    virtual device or driver is used. The engine is Core/Audio/AudioEngine.cs and
+    every stream interface is confined to Core/Audio/Wasapi/.
+
+    Still absent by design: output device selection and per-app routing,
+    exclusive mode, resampling, plugin-side latency reporting from third-party
+    modules, audio capture from input devices, and any kernel driver. Persistence
+    carries settings and plugin state only, plus the crash record of sessions the
+    audio path is currently holding down.
   -->
 
 </Project>

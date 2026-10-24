@@ -630,6 +630,10 @@ public partial class App : Application
         // possible before the children are ended, and then written by the flush below.
         _viewModel?.Plugins.CaptureChains();
 
+        // The audio path goes down before the flush: it is what clears the crash record of the
+        // sessions it lowered, and the flush below is the only write this process gets.
+        _viewModel?.ShutdownAudioPath();
+
         // Bounded and synchronous: one small file. Nothing here can hang the exit.
         _settings?.Flush();
 

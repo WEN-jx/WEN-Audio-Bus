@@ -549,9 +549,15 @@ internal sealed class PluginChainViewModel : INotifyPropertyChanged
         }
 
         var key = NextFreeKey();
-        _chain.Append(key, stage);
-        StatusText = string.Empty;
-        Reload();
+
+        // Loading happened above, outside the gate; only the swap is serialised against a block.
+        lock (DspProcessGate.Gate)
+        {
+            _chain.Append(key, stage);
+            StatusText = string.Empty;
+            Reload();
+        }
+
         return true;
     }
 
@@ -571,8 +577,7 @@ internal sealed class PluginChainViewModel : INotifyPropertyChanged
         }
 
         _chain.Append(instanceKey, stage);
-        Reload();
-    }
+        Reload();    }
 
     /// <summary>Re-raises the engine state words without touching a plugin.</summary>
     internal void RefreshEngineState()
@@ -608,13 +613,18 @@ internal sealed class PluginChainViewModel : INotifyPropertyChanged
     /// <summary>Removes the plugin with the given key.</summary>
     public bool Remove(string instanceKey)
     {
-        var removed = _chain.Remove(instanceKey);
-        if (removed)
+        // The chain disposes the stage, so the swap and the disposal happen while no block is
+        // inside it. Re-entrant: the rack takes the same gate around its own release.
+        lock (DspProcessGate.Gate)
         {
-            Reload();
-        }
+            var removed = _chain.Remove(instanceKey);
+            if (removed)
+            {
+                Reload();
+            }
 
-        return removed;
+            return removed;
+        }
     }
 
     /// <summary>Moves a plugin by one position.</summary>
@@ -635,7 +645,10 @@ internal sealed class PluginChainViewModel : INotifyPropertyChanged
         var moved = _chain.Move(from, to);
         if (moved)
         {
-            Reload();
+            lock (DspProcessGate.Gate)
+            {
+                Reload();
+            }
         }
 
         return moved;

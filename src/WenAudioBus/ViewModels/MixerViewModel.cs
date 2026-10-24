@@ -89,6 +89,29 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     private bool _volumeFlushPosted;
     private bool _refreshPosted;
 
+    /// <summary>
+    /// The audio path, created the first time an application actually needs carrying.
+    /// </summary>
+    /// <remarks>
+    /// Lazy on purpose: a user who never adds a plugin and never pushes a fader past 100% never
+    /// opens a stream, so the resident product stays the control surface it was.
+    /// </remarks>
+    private AudioEngine? _audio;
+
+    /// <summary>Sessions WEN lowered per carried application, with the values to put back.</summary>
+    private readonly Dictionary<string, List<PinnedSession>> _pinned = new(StringComparer.Ordinal);
+
+    /// <summary>Applications whose audio WEN is carrying right now.</summary>
+    private readonly HashSet<string> _carried = new(StringComparer.Ordinal);
+
+    /// <summary>Applications whose capture was refused, with the process id that was refused.</summary>
+    private readonly Dictionary<string, uint> _refused = new(StringComparer.Ordinal);
+
+    private string _audioNote = string.Empty;
+
+    /// <summary>Guards <see cref="SyncAudio"/> against re-entry from a row it is updating.</summary>
+    private bool _syncing;
+
     private string _startupStatus = "unknown";
 
     public MixerViewModel(Dispatcher dispatcher, SettingsStore settings)
@@ -103,7 +126,7 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         // The restore coordinator sees the same model the UI does. It is
         // subscribed after Refresh so the rows are already up to date when it
         // decides whether an application still needs its saved value applied.
-        _restore = new SnapshotRestore(_registry, settings, TrySetVolume, TrySetMute);
+        _restore = new SnapshotRestore(_registry, settings, TrySetVolume, TrySetMute, CarriedGain);
         _registry.Changed += _restore.OnModelChanged;
 
         // V2: the plugin rack edits the mix graph, one chain per channel plus the master bus. It
@@ -129,8 +152,10 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         "actually using Windows Audio and controls each one's volume and mute through Core Audio, " +
         "and it controls the system master volume of the current default output device. It never " +
         "changes which device is the default and never routes one application to a different " +
-        "device. Plugins you add to a chain run only inside WEN's own mix graph, on audio you put " +
-        "there deliberately; nothing is taken from another application's audio stream.";
+        "device. An application is only carried through WEN's own output when its channel has a " +
+        "plugin or its fader is pushed past 100%: while that lasts, WEN holds the application's " +
+        "Windows volume near zero, restores the level inside its own graph, and plays the result on " +
+        "the same default device. Every other application is untouched.";
 
     /// <summary>Applications with current audio activity, most active first. Unbounded.</summary>
     public ObservableCollection<AudioAppViewModel> MixerChannels { get; } = [];
@@ -187,7 +212,15 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
                  + Environment.NewLine
                  + $"settings {load.LoadState}   ·   stored apps {_settings.RecordedAppCount}   ·   writes {_settings.SaveCount} (failed {_settings.SaveFailureCount}, last {_settings.LastSaveMilliseconds:0.0} ms)   ·   startup {StartupStatus}"
                  + Environment.NewLine
-                 + $"restored sessions {_restore.RestoredSessionCount}   ·   restore failures {_restore.RestoreFailureCount}   ·   waiting for app {_restore.WaitingCount}   ·   multi-session skipped {_restore.MultiSessionSkipCount}   ·   last ui mode {load.LastUiMode}";
+                 + $"restored sessions {_restore.RestoredSessionCount}   ·   restore failures {_restore.RestoreFailureCount}   ·   waiting for app {_restore.WaitingCount}   ·   multi-session skipped {_restore.MultiSessionSkipCount}   ·   last ui mode {load.LastUiMode}"
+                 + Environment.NewLine
+                 + $"audio path  {(_audio is null ? "未启动" : _audio.Status)}   ·   carried {_carried.Count}"
+                 + (_carried.Count > 0 ? $" [{string.Join(", ", _carried.Select(key => _rows.TryGetValue(key, out var carriedRow) ? carriedRow.DisplayName : key))}]" : string.Empty)
+                 + $"   ·   refused {_refused.Count}   ·   blocks {_audio?.Blocks ?? 0}"
+                 + (_audio is null
+                     ? string.Empty
+                     : $"   ·   captured {_audio.CapturedFrames} frames   ·   signal {_audio.TracksWithSignal}/{_carried.Count}   ·   peak {_audio.BusPeak:0.0000}")
+                 + (_audioNote.Length > 0 ? Environment.NewLine + _audioNote : string.Empty);
         }
     }
 
@@ -231,6 +264,10 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     {
         _registry.Start();
 
+        // Anything a previous run lowered comes back before the first refresh, so the mixer's
+        // first reading of an application is that application's own level.
+        RestorePinnedSessions();
+
         // The endpoint controller borrows the enumerator discovery has just
         // opened, so it is created here rather than in the constructor. Wiring it
         // before the windows are built means the master row is bound from the
@@ -254,6 +291,7 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     private void OnMasterChanged()
     {
         _masterRow?.Apply();
+        _audio?.InvalidateDevice();
         Raise(nameof(DiagnosticsText));
     }
 
@@ -425,7 +463,8 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
                     QueueVolume,
                     (id, mute) => TrySetMute(id, mute),
                     OnRowDragStateChanged,
-                    SetChannelGain);
+                    SetChannelGain,
+                    OnRowAudioChanged);
                 _rows[app.Key] = row;
             }
 
@@ -474,7 +513,6 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         Raise(nameof(HasCompactChannels));
         Raise(nameof(HasOtherApps));
         Raise(nameof(CompactIsTruncated));
-        Raise(nameof(DiagnosticsText));
 
         // The rack's rows follow the same channels, so a track exists for exactly the applications
         // the mixer is showing. Rows are added but never removed: an application going quiet is not
@@ -483,6 +521,16 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         Plugins.SyncTracks(mixer.Select(row => (row.Key, row.DisplayName)));
         Plugins.RefreshEngineStates();
         RefreshChainSummaries();
+
+        // The audio path follows the same pass: which applications need carrying, and whether the
+        // one that were being carried still do. Called here rather than on a clock because every
+        // input it depends on — chains, gains, sessions, process ids — is refreshed right above.
+        SyncAudio();
+
+        // After the audio path, so the line reports the state this pass produced rather than the one
+        // before it. Raised before, the diagnostics lagged every change by a full pass — which reads
+        // as an engine that never started while it was already running.
+        Raise(nameof(DiagnosticsText));
     }
 
     /// <summary>
@@ -554,7 +602,435 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         {
             track.Gain = gain;
         }
+
+        // A gain change only matters to the audio path when it changes whether the application is
+        // carried at all: a carried application's gain is read by the graph block by block, so
+        // moving the fader does not need a reconcile.
+        bool carried = _carried.Contains(key);
+        if (carried || gain > 1.0005f)
+        {
+            SyncAudio();
+        }
     }
+
+    /// <summary>
+    /// A row changed something the audio path has to know about (mute, or the fader crossing
+    /// unity). Cheap when nothing changed: the sync compares sets before it touches anything.
+    /// </summary>
+    private void OnRowAudioChanged() => SyncAudio();
+
+    /// <summary>
+    /// Brings the audio path in line with what the mixer is showing.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Two decisions live here, and they are the same decision seen from two sides: which
+    /// applications need carrying (a chain, or a fader past unity) and which of those can actually
+    /// be carried (a live process whose sessions WEN can take).
+    /// </para>
+    /// <para>
+    /// The order matters. An application's sessions are lowered <b>before</b> the engine is told to
+    /// carry it, because a capture that opens first would let the original and its copy overlap; if
+    /// the engine then refuses the capture, the refusal handler puts the sessions back. An
+    /// application that cannot be pinned is never handed to the engine at all.
+    /// </para>
+    /// <para>
+    /// Called from the standard refresh pass and from the few row events that can change the
+    /// answer. It owns no clock.
+    /// </para>
+    /// </remarks>
+    private void SyncAudio()
+    {
+        if (_disposed || _syncing)
+        {
+            return;
+        }
+
+        _syncing = true;
+        try
+        {
+            var sessions = _discovery.Snapshot();
+
+            var desired = new List<AudioTrackRequest>();
+            foreach (var row in _rows.Values)
+            {
+                if (row.ProcessId == 0)
+                {
+                    continue;
+                }
+
+                // The host itself is never a track. The registry already hides it, and this second
+                // check is here because carrying WEN would mean capturing the very render that is
+                // being produced — the audio thread would wait for its own output.
+                if (row.ProcessId == (uint)Environment.ProcessId)
+                {
+                    continue;
+                }
+
+                // The graph may already hold this track's fader — a restored chain writes it there
+                // and nowhere else. Taking it over first means the membership test below judges the
+                // number the audio uses, and the handle shows that number instead of a stale 100%.
+                if (Plugins.FindRow(row.Key) is not null)
+                {
+                    if (Plugins.TrackGain(row.Key) is { } authored)
+                    {
+                        row.AdoptGain(authored);
+                    }
+                }
+                else if (row.Gain > 1.0005f)
+                {
+                    // A boost on a channel that has no chain yet: give it a track so the handle
+                    // means something. Without this the sound would stay at 100% while the fader
+                    // says 200% — a control that does nothing is worse than no control.
+                    Plugins.EnsureTrackFor(row.Key, row.DisplayName, row.Gain);
+                }
+
+                // A chain is what makes an application worth carrying; a fader past unity is the
+                // other reason, because Windows cannot go past 100% and WEN's gain only exists in
+                // the graph.
+                if (!row.HasInserts && row.Gain <= 1.0005f)
+                {
+                    continue;
+                }
+
+                if (Plugins.FindRow(row.Key) is null)
+                {
+                    continue;
+                }
+
+                desired.Add(new AudioTrackRequest(row.Key, row.ProcessId, row.Mute, 0));
+            }
+
+            var wanted = new HashSet<string>(desired.Select(request => request.Key), StringComparer.Ordinal);
+
+            foreach (var key in _carried.ToList())
+            {
+                if (!wanted.Contains(key))
+                {
+                    Unpin(key);
+                }
+            }
+
+            foreach (var request in desired)
+            {
+                if (_carried.Contains(request.Key))
+                {
+                    // The pin is re-asserted on every pass: the snapshot restore and the Windows
+                    // mixer can both write a session volume, and a pin that silently stopped
+                    // holding would bring the original back alongside the processed copy.
+                    Repin(request.Key, request.ProcessId, sessions);
+                    continue;
+                }
+
+                if (_refused.TryGetValue(request.Key, out uint refused) && refused == request.ProcessId)
+                {
+                    continue;
+                }
+
+                if (Pin(request.Key, request.ProcessId, sessions))
+                {
+                    _carried.Add(request.Key);
+                }
+            }
+
+            var active = desired.Where(request => _carried.Contains(request.Key)).ToList();
+
+            foreach (var row in _rows.Values)
+            {
+                row.CaptureActive = _carried.Contains(row.Key);
+            }
+
+            if (active.Count == 0)
+            {
+                _audio?.Configure([]);
+            }
+            else
+            {
+                (_audio ??= CreateAudio()).Configure(active);
+            }
+
+            Raise(nameof(DiagnosticsText));
+        }
+        finally
+        {
+            _syncing = false;
+        }
+    }
+
+    /// <summary>Lowers every live session of an application and remembers what to put back.</summary>
+    private bool Pin(string key, uint processId, IReadOnlyList<AudioSessionSnapshot> sessions)
+    {
+        var live = sessions
+            .Where(session => session.ProcessId == processId && session.VolumeAvailable)
+            .ToList();
+
+        if (live.Count == 0)
+        {
+            return false;
+        }
+
+        var record = new List<PinnedSession>(live.Count);
+        foreach (var session in live)
+        {
+            // A level sitting on the pin is the pin, not the user's choice. It is what the session
+            // still holds when a previous run was killed while WEN was carrying this application, so
+            // reading it as the pre-pin level would write that run's accident into the crash record
+            // and restore the application at −80 dB forever after. Unity is the honest fallback.
+            float recorded = session.Volume;
+            if (recorded <= AudioEngine.SessionCeiling * 4f)
+            {
+                recorded = 1f;
+            }
+
+            record.Add(new PinnedSession
+            {
+                InstanceId = session.InstanceId,
+                Volume = recorded,
+                Mute = session.Mute,
+            });
+        }
+
+        // The record is persisted before the level changes: if the process dies between the two
+        // lines, the next start still knows what to restore.
+        _pinned[key] = record;
+        PersistPinnedSessions();
+
+        foreach (var session in live)
+        {
+            _discovery.TrySetSessionMute(session.InstanceId, false);
+            _discovery.TrySetSessionVolume(session.InstanceId, AudioEngine.SessionCeiling);
+        }
+
+        // The fader becomes WEN's gain, so it starts at the level the application had a moment ago:
+        // adding a plugin must not change how loud the application is. A multi-session application
+        // seeds from its loudest session, which is the one the user hears.
+        //
+        // A level sitting on WEN's own pin is the one case that has to be read differently: a
+        // remembered volume can survive from a run that was killed while the pin was holding, and
+        // seeding it would make the application 80 dB too quiet instead of carrying it at the level
+        // it used to have. No user sets a fader to -80 dB and expects it to be the level a plugin
+        // chain starts from, so the seed falls back to unity.
+        if (_rows.TryGetValue(key, out var row) && !row.CaptureActive)
+        {
+            float seed = live.Max(session => session.Volume);
+            if (seed <= AudioEngine.SessionCeiling * 4f)
+            {
+                seed = 1f;
+            }
+
+            row.SeedGainForCapture(seed);
+        }
+
+        return true;
+    }
+
+    /// <summary>Re-asserts the pin of an application that is already carried.</summary>
+    private void Repin(string key, uint processId, IReadOnlyList<AudioSessionSnapshot> sessions)
+    {
+        if (!_pinned.TryGetValue(key, out var record))
+        {
+            return;
+        }
+
+        var live = sessions
+            .Where(session => session.ProcessId == processId && session.VolumeAvailable)
+            .ToList();
+
+        if (live.Count == 0)
+        {
+            // The application is gone while WEN still thinks it is carrying it. Nothing is left to
+            // capture, so the carry is released; leaving it would keep a track in the graph and keep
+            // a crash record on disk for a process that no longer exists.
+            Unpin(key);
+            return;
+        }
+
+        // A restarted application has new sessions: the old record describes ids that no longer
+        // exist, so it is replaced rather than repaired.
+        if (!live.Any(session => record.Any(pinned => pinned.InstanceId == session.InstanceId)))
+        {
+            Unpin(key);
+            if (Pin(key, processId, sessions))
+            {
+                _carried.Add(key);
+            }
+
+            return;
+        }
+
+        foreach (var session in live)
+        {
+            if (session.Mute)
+            {
+                _discovery.TrySetSessionMute(session.InstanceId, false);
+            }
+
+            if (session.Volume > AudioEngine.SessionCeiling * 4f)
+            {
+                _discovery.TrySetSessionVolume(session.InstanceId, AudioEngine.SessionCeiling);
+            }
+        }
+    }
+
+    /// <summary>Puts an application's sessions back and stops remembering them.</summary>
+    private void Unpin(string key)
+    {
+        if (!_pinned.Remove(key, out var record))
+        {
+            return;
+        }
+
+        _carried.Remove(key);
+
+        // The fader is where the user left it, and while the application was carried that number
+        // was WEN's gain. So the session comes back at the fader's level, not at the level it had
+        // before the capture — moving the fader in between is a decision, not noise.
+        float? fader = _rows.TryGetValue(key, out var row) ? Math.Clamp(row.Fader, 0f, 1f) : null;
+
+        float? written = null;
+        foreach (var pinned in record)
+        {
+            var target = fader ?? pinned.Volume;
+            _discovery.TrySetSessionVolume(pinned.InstanceId, target);
+            _discovery.TrySetSessionMute(pinned.InstanceId, pinned.Mute);
+            written = target;
+        }
+
+        // The row's own copy of the session volume is the pin until this point, so it is replaced
+        // with the level that was just written back. Without this the pin would be saved as the
+        // application's volume and as its chain's fader, which is how one run left a chain at 0.01%.
+        if (row is not null && written is not null)
+        {
+            row.AfterRelease(written.Value);
+        }
+
+        PersistPinnedSessions();
+    }
+
+    /// <summary>Writes the crash record from what is pinned right now.</summary>
+    private void PersistPinnedSessions()
+    {
+        var record = _settings.Settings.PinnedSessions;
+        record.Clear();
+
+        foreach (var list in _pinned.Values)
+        {
+            record.AddRange(list);
+        }
+
+        _settings.NoteChanged();
+    }
+
+    /// <summary>
+    /// Puts back anything a previous run lowered and could not restore.
+    /// </summary>
+    /// <remarks>
+    /// Runs before the first refresh, so the applications are already at their own volume when the
+    /// mixer first reads them. A session that no longer exists simply fails to match, which is the
+    /// common case: the crash record outlives the applications it names.
+    /// </remarks>
+    private void RestorePinnedSessions()
+    {
+        var record = _settings.Settings.PinnedSessions;
+        if (record.Count == 0)
+        {
+            return;
+        }
+
+        int restored = 0;
+        foreach (var pinned in record)
+        {
+            // A record can only hold a pin-like level if an older build wrote its own pin where the
+            // pre-pin level belonged. Restoring such a figure would keep the application silent, so
+            // the same fallback the pin applies applies here: anything on the pin's footprint comes
+            // back at unity.
+            float target = pinned.Volume <= AudioEngine.SessionCeiling * 4f ? 1f : pinned.Volume;
+
+            bool volume = _discovery.TrySetSessionVolume(pinned.InstanceId, target);
+            bool mute = _discovery.TrySetSessionMute(pinned.InstanceId, pinned.Mute);
+
+            if (volume || mute)
+            {
+                restored++;
+            }
+        }
+
+        record.Clear();
+        _settings.NoteChanged();
+
+        _audioNote = restored > 0
+            ? $"上次没有正常退出：已把 {restored} 个被接管的会话恢复到原来的音量"
+            : "上次没有正常退出：崩溃记录里的会话已经不在了，无需恢复";
+    }
+
+    /// <summary>WEN's own gain for an application it is carrying, or null when it is not.</summary>
+    /// <remarks>
+    /// The settings store remembers a volume per application so a later run can put it back. While
+    /// an application is carried, its session volume is WEN's pin and not the user's level, so the
+    /// value worth remembering is the fader — otherwise the pin would be remembered as the setting.
+    /// </remarks>
+    private float? CarriedGain(string key)
+        => _rows.TryGetValue(key, out var row) && row.CaptureActive ? row.Gain : null;
+
+    /// <summary>Creates and starts the audio thread on first use.</summary>
+    private AudioEngine CreateAudio()
+    {
+        var engine = new AudioEngine(Plugins.Mix);
+        engine.TrackRefused += OnTrackRefused;
+        engine.Start();
+        return engine;
+    }
+
+    /// <summary>
+    /// The engine could not open one application's capture after its volume had been lowered.
+    /// </summary>
+    /// <remarks>
+    /// The handler has to undo the pin, or that application would be inaudible with nothing
+    /// carrying it. The process id is remembered so the same application is not tried again until
+    /// it restarts — a retry loop here would be a permanent, silent fight with an application WEN
+    /// cannot capture.
+    /// </remarks>
+    private void OnTrackRefused(string key, string reason)
+    {
+        _dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _refused[key] = _rows.TryGetValue(key, out var row) ? row.ProcessId : 0;
+            Unpin(key);
+            _audioNote = $"无法接管 {key}，已把它的音量放回：{reason}";
+            SyncAudio();
+        }));
+    }
+
+    /// <summary>Stops the audio path and puts every carried application back.</summary>
+    private void ShutdownAudio()
+    {
+        _audio?.Dispose();
+        _audio = null;
+
+        // Both collections are walked: a pin that outlived its carried flag would otherwise leave an
+        // application silent with nothing carrying it, which is the worst failure this design has.
+        foreach (var key in _pinned.Keys.ToList())
+        {
+            Unpin(key);
+        }
+
+        _carried.Clear();
+    }
+
+    /// <summary>
+    /// Stops the audio path and gives every carried application its volume back.
+    /// </summary>
+    /// <remarks>
+    /// Public because the exit sequence has to run it <b>before</b> the settings flush: clearing the
+    /// crash record happens here, and a flush that ran first would leave the record of a clean exit
+    /// on disk. Idempotent, so <see cref="Dispose"/> calls it again without effect.
+    /// </remarks>
+    public void ShutdownAudioPath() => ShutdownAudio();
 
     /// <summary>
     /// Reorders a collection to match the model order without recreating rows.
@@ -597,6 +1073,10 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         }
 
         _disposed = true;
+
+        // Stop the audio path and hand every carried application back before anything else is
+        // torn down: while the engine is running, those sessions are relying on WEN to be audible.
+        ShutdownAudio();
 
         // The endpoint controller borrows discovery's enumerator, so it has to be
         // torn down first; discovery releases the enumerator itself.

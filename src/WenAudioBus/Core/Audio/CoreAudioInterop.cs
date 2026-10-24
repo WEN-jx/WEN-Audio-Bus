@@ -51,9 +51,12 @@ namespace WenAudioBus.Core.Audio;
 //   IMMNotificationClient.OnDefaultDeviceChanged /
 //     OnDeviceStateChanged / OnDeviceRemoved             (M9, implemented)
 //
-// Deliberately absent: IAudioClient, IAudioRenderClient, IAudioCaptureClient,
+// Deliberately absent here: IAudioClient, IAudioRenderClient, IAudioCaptureClient,
 // IChannelAudioVolume, IPolicyConfig, IAudioPolicyConfigFactory,
-// ActivateAudioInterfaceAsync / process loopback.
+// ActivateAudioInterfaceAsync / process loopback. Those live in Core/Audio/Wasapi/
+// and exist for exactly one purpose: the audio path that carries an application
+// with a plugin, or with its fader past unity, through WEN's own graph. This file
+// stays the control surface, and nothing here opens a stream.
 //
 // V2 adds IAudioMeterInformation (read-only peak metering). It was on the
 // absent list through M9, and its arrival is a widening of what the product

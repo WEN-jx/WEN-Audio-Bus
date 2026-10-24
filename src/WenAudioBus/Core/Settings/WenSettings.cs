@@ -106,6 +106,24 @@ internal sealed class WenSettings
     /// <summary>The output compressor's mode and settings.</summary>
     public OutputSnapshot Output { get; set; } = new();
 
+    /// <summary>
+    /// Sessions WEN lowered to carry an application's audio and has not put back yet.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// This is the crash record. While WEN carries an application, that application's Windows
+    /// session volume is held near zero, so the untouched original cannot be heard alongside the
+    /// processed copy. If the process is killed hard, nothing gets a chance to undo that write and
+    /// the application would stay silent — so the originals are written here before the level is
+    /// changed, and restored on the next start.
+    /// </para>
+    /// <para>
+    /// Empty in normal operation: a clean stop restores the sessions and clears the list. It only
+    /// holds anything after an unclean end, and only for the applications that were being carried.
+    /// </para>
+    /// </remarks>
+    public List<PinnedSession> PinnedSessions { get; set; } = [];
+
     // ---- Runtime-only, never serialised ----
 
     /// <summary>How this instance was obtained. Diagnostics only.</summary>
@@ -168,6 +186,38 @@ internal sealed class WenSettings
         // cannot also cost the plugin snapshot.
         Chains = PluginSnapshotSanitizer.Sanitize(Chains);
         Output = OutputSnapshot.Sanitized(Output);
+
+        // A crash record is only useful if it names a session and a level that can be written back.
+        // Anything else is dropped rather than written to Core Audio on the next start.
+        if (PinnedSessions is null)
+        {
+            PinnedSessions = [];
+        }
+        else
+        {
+            var pinned = new List<PinnedSession>(PinnedSessions.Count);
+            var seenSessions = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (var entry in PinnedSessions)
+            {
+                var id = entry?.InstanceId?.Trim();
+                if (entry is null || string.IsNullOrEmpty(id) || !seenSessions.Add(id))
+                {
+                    continue;
+                }
+
+                entry.InstanceId = id;
+                entry.Volume = ClampVolume(entry.Volume);
+                pinned.Add(entry);
+
+                if (pinned.Count >= 256)
+                {
+                    break;
+                }
+            }
+
+            PinnedSessions = pinned;
+        }
 
         if (StateBlob is { Length: > 0 } blob
             && !string.Equals(blob, PluginSnapshotCaps.StateBlobFileName, StringComparison.Ordinal))
@@ -252,6 +302,19 @@ internal sealed class AppSetting
     /// <summary>Session volume in [0, 1].</summary>
     public float Volume { get; set; } = 1f;
 
+    public bool Mute { get; set; }
+}
+
+/// <summary>One session WEN lowered and still owes a restore.</summary>
+internal sealed class PinnedSession
+{
+    /// <summary>The session this record belongs to, as Windows names it right now.</summary>
+    public string InstanceId { get; set; } = string.Empty;
+
+    /// <summary>The volume the session had before WEN lowered it, in [0, 1].</summary>
+    public float Volume { get; set; } = 1f;
+
+    /// <summary>The mute state the session had before WEN unmuted it.</summary>
     public bool Mute { get; set; }
 }
 

@@ -41,6 +41,7 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
     private readonly Action<string?, bool> _setMute;
     private readonly Action<bool>? _dragStateChanged;
     private readonly Action<string, float>? _setGain;
+    private readonly Action? _audioChanged;
 
     /// <summary>True while the model is being pushed into this row (prevents write-back).</summary>
     private bool _applyingModel;
@@ -84,6 +85,8 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
     private float _gain = 1f;
     private bool _gainAvailable;
     private bool _hasInserts;
+    private bool _captureActive;
+    private uint _processId;
     private string _insertText = "无插件";
 
     public AudioAppViewModel(
@@ -91,13 +94,15 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
         Action<string?, float> setVolume,
         Action<string?, bool> setMute,
         Action<bool>? dragStateChanged = null,
-        Action<string, float>? setGain = null)
+        Action<string, float>? setGain = null,
+        Action? audioChanged = null)
     {
         Key = snapshot.Key;
         _setVolume = setVolume;
         _setMute = setMute;
         _dragStateChanged = dragStateChanged;
         _setGain = setGain;
+        _audioChanged = audioChanged;
 
         Apply(snapshot);
     }
@@ -108,6 +113,137 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
 
     /// <summary>Instance id of the single controllable session, or null.</summary>
     public string? SessionInstanceId { get; private set; }
+
+    /// <summary>The process this identity is currently producing sound from, or zero.</summary>
+    /// <remarks>
+    /// Not part of identity — an application that restarts keeps its chain and its settings — but
+    /// it is what a capture stream needs, so the row carries it for the audio path to read.
+    /// </remarks>
+    public uint ProcessId
+    {
+        get => _processId;
+        private set => _processId = value;
+    }
+
+    /// <summary>
+    /// True while WEN carries this application's audio through its own output.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// When this is true the Windows session volume is no longer the user's fader: WEN holds the
+    /// session near zero so the untouched original cannot be heard, restores the level inside its
+    /// own graph, and the fader becomes WEN's gain. So the fader reads and writes the gain, the
+    /// session volume is left alone, and the model's session value is not allowed to overwrite the
+    /// row — it is WEN's pin, not the user's number.
+    /// </para>
+    /// <para>
+    /// It also makes the fader available for a multi-session application: one capture covers the
+    /// whole process tree, so the "several sessions, not controllable" rule stops applying the
+    /// moment the application is carried.
+    /// </para>
+    /// </remarks>
+    public bool CaptureActive
+    {
+        get => _captureActive;
+        internal set
+        {
+            if (_captureActive == value)
+            {
+                return;
+            }
+
+            _captureActive = value;
+
+            Raise(nameof(CaptureActive));
+            Raise(nameof(FaderAvailable));
+            RaiseFader();
+        }
+    }
+
+    /// <summary>
+    /// Takes the session's level over as WEN's gain when a capture starts.
+    /// </summary>
+    /// <remarks>
+    /// Called by the mixer at the moment the sessions are lowered, with the level they had a moment
+    /// earlier. Without it the handle would jump to 100% (or, worse, to the pinned near-zero level)
+    /// the instant a plugin is added, and the level the user chose would be lost.
+    /// </remarks>
+    internal void SeedGainForCapture(float sessionVolume)
+    {
+        // A fader already past unity is WEN's own number, not the session's.
+        if (_gain > 1.0005f)
+        {
+            return;
+        }
+
+        var seed = Math.Clamp(sessionVolume, 0f, 1f);
+        if (Math.Abs(seed - _gain) < 1e-4f)
+        {
+            return;
+        }
+
+        _gain = seed;
+        Raise(nameof(Gain));
+        Raise(nameof(GainText));
+        RaiseFader();
+        _setGain?.Invoke(Key, _gain);
+    }
+
+    /// <summary>
+    /// Mirrors a fader the graph already holds, without writing anything.
+    /// </summary>
+    /// <remarks>
+    /// A restored chain carries its track's fader, and the restore writes that number straight into
+    /// the mix. The row is the other copy of the same control: if it kept its own figure the handle
+    /// would show a level the audio does not have, and the next touch would write the wrong number
+    /// back over the saved one. So the row takes the graph's value when the graph is what changed.
+    /// </remarks>
+    internal void AdoptGain(float gain)
+    {
+        if (!float.IsFinite(gain))
+        {
+            return;
+        }
+
+        float clamped = GainStage.Sanitize(gain);
+        if (Math.Abs(_gain - clamped) < 0.0005f)
+        {
+            return;
+        }
+
+        _gain = clamped;
+        Raise(nameof(Gain));
+        Raise(nameof(GainText));
+        RaiseFader();
+    }
+
+    /// <summary>
+    /// Takes the level that was just written back, without writing it to the session again.
+    /// </summary>
+    /// <remarks>
+    /// Called when a capture ends. Until now the row's session value was WEN's pin, and that number
+    /// must not survive the release: it is not the user's level, and a row left holding it would
+    /// remember the pin as the application's volume (and as the chain's fader) on the next save.
+    /// A fader past unity is WEN's own number and is kept, because that choice is the user's.
+    /// </remarks>
+    internal void AfterRelease(float sessionVolume)
+    {
+        _captureActive = false;
+        _volume = Clamp(sessionVolume);
+
+        if (_gain <= 1.0005f)
+        {
+            _gain = 1f;
+        }
+
+        Raise(nameof(CaptureActive));
+        Raise(nameof(Gain));
+        Raise(nameof(GainText));
+        Raise(nameof(Volume));
+        Raise(nameof(VolumeText));
+        Raise(nameof(FaderAvailable));
+        RaiseFader();
+    }
 
     public string DisplayName
     {
@@ -265,7 +401,16 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
 
             if (!_applyingModel)
             {
-                _setMute(SessionInstanceId, value);
+                if (_captureActive)
+                {
+                    // The session stays unmuted while it is carried; the mute belongs to WEN's own
+                    // block, so the engine is told instead of Windows.
+                    _audioChanged?.Invoke();
+                }
+                else
+                {
+                    _setMute(SessionInstanceId, value);
+                }
             }
         }
     }
@@ -358,7 +503,7 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
     /// </remarks>
     public float Fader
     {
-        get => _gain > 1f ? _gain : _volume;
+        get => _captureActive ? _gain : _gain > 1f ? _gain : _volume;
         set
         {
             if (!float.IsFinite(value))
@@ -372,7 +517,13 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
                 return;
             }
 
-            if (clamped > 1f)
+            if (_captureActive)
+            {
+                // WEN owns the signal: the whole 0–200% is its own gain, and the session volume is
+                // the pin, so it must not be written from here.
+                Gain = clamped;
+            }
+            else if (clamped > 1f)
             {
                 Volume = 1f;
                 Gain = clamped;
@@ -384,6 +535,7 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
             }
 
             RaiseFader();
+            _audioChanged?.Invoke();
         }
     }
 
@@ -402,7 +554,7 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
                 return $"{Math.Round(fader * 100)}%  +{20.0 * Math.Log10(fader):0.0} dB";
             }
 
-            return VolumeAvailable ? $"{Math.Round(fader * 100)}%" : "--";
+            return _captureActive || VolumeAvailable ? $"{Math.Round(fader * 100)}%" : "--";
         }
     }
 
@@ -415,7 +567,7 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
     /// control that can be dragged while nothing changes is worse than a dimmed one, which is the
     /// rule the V1 strip already followed.
     /// </remarks>
-    public bool FaderAvailable => VolumeAvailable;
+    public bool FaderAvailable => _captureActive || VolumeAvailable;
 
     /// <summary>What the strip's insert line says: how many plugins this channel's chain holds.</summary>
     public string InsertText
@@ -534,6 +686,7 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
             }
 
             SessionInstanceId = snapshot.PrimarySessionInstanceId;
+            ProcessId = snapshot.ProcessId;
             VolumeAvailable = snapshot.VolumeAvailable;
             ControlNote = DescribeUnavailability(snapshot);
             ControlBadge = DescribeBadge(snapshot);
@@ -542,7 +695,7 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
             // the value, not the model. Just after a drag the row's own value is
             // kept until the model's echo catches up, so the thumb does not snap
             // back to a stale reading and then jump forward again.
-            if (!_userDraggingVolume)
+            if (!_userDraggingVolume && !_captureActive)
             {
                 var volume = Clamp(snapshot.Volume);
                 bool holdLocal = !float.IsNaN(_localVolume)
@@ -562,7 +715,7 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
                 }
             }
 
-            if (_mute != snapshot.Mute)
+            if (!_captureActive && _mute != snapshot.Mute)
             {
                 _mute = snapshot.Mute;
                 Raise(nameof(Mute));

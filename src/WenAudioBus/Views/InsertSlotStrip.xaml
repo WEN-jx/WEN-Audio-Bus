@@ -3,6 +3,12 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              AutomationProperties.AutomationId="WenInsertStrip">
 
+    <UserControl.ContextMenu>
+        <ContextMenu>
+            <MenuItem Header="插件链…" Click="OnChainMenuClick" />
+        </ContextMenu>
+    </UserControl.ContextMenu>
+
     <!--
         A channel's insert cells: the DAW arrangement, one cell per plugin position, drawn under the
         track's name and above its fader.
@@ -11,6 +17,10 @@
         one is a click on the cell rather than a button somewhere else; a filled cell says which
         plugin is there, and clicking it opens that plugin's own window. A chain longer than the
         strip ends in a cell that says how many are past it rather than dropping them.
+
+        The right-click menu is the way into the rack. Without it a short chain would have no way
+        back: removing a plugin, reordering it, reading its latency and reaching its parameters all
+        live in the rack, and a chain of one plugin never grows an overflow cell to open it from.
 
         The control owns no state: it reads the cells off its data context (the channel row) and
         forwards a click to the composition root, which is the only part that owns windows.
