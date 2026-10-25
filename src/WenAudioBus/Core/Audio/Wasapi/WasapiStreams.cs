@@ -275,8 +275,13 @@ internal sealed class ProcessCaptureStream : IDisposable
         return false;
     }
 
-    private static void SafeRelease(object comObject)
+    private static void SafeRelease(object? comObject)
     {
+        if (comObject is null)
+        {
+            return;
+        }
+
         try
         {
             Marshal.ReleaseComObject(comObject);

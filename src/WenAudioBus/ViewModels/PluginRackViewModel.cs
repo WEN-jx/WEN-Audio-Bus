@@ -8,6 +8,7 @@ using WenAudioBus.Core.Dsp.Stages;
 using WenAudioBus.Core.Plugins;
 using WenAudioBus.Core.Plugins.Bridge;
 using WenAudioBus.Core.Settings;
+using WenAudioBus.PluginHost;
 
 namespace WenAudioBus.ViewModels;
 
@@ -271,7 +272,22 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     private readonly Dictionary<string, RackTrackViewModel> _tracks = new(StringComparer.Ordinal);
     private readonly RackTrackViewModel _master;
 
+    /// <summary>
+    /// Whether chains and their presets are recorded and read back.
+    /// </summary>
+    /// <remarks>
+    /// <b>Off by decision.</b> The saved chain a run leaves behind is also the chain the next run
+    /// starts from, and while the plugin path is still being brought up, a chain that half-loads
+    /// turns into a channel that is quietly wrong — a fader at 103%, a plugin whose entry no longer
+    /// matches, a track nobody asked for. Nothing is deleted while this is off: the settings keep
+    /// the chains they already hold, and turning the constant back to true after the plugin path is
+    /// confirmed restores them.
+    /// </remarks>
+    private static readonly bool SnapshotsEnabled = false;
+
     private IsolatedPluginHost? _host;
+    private Vst3PluginManager? _plugins;
+    private readonly Dictionary<string, PluginEditorHost> _editors = new(StringComparer.Ordinal);
     private PluginCatalogRowViewModel? _selectedPlugin;
     private RackTrackViewModel? _selectedChain;
     private string _statusText = string.Empty;
@@ -318,7 +334,7 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     /// <param name="settings">The store the chains are saved in.</param>
     /// <param name="mix">The graph to edit, or null to make a default one.</param>
     /// <param name="createStage">
-    /// How a plugin becomes a stage. Null uses the isolated host, which is the product path.
+    /// How a plugin becomes a stage. Null uses the in-process path, which is the product path.
     /// </param>
     /// <param name="readLevelHint">
     /// Reads the current output balance verdict. Null means metering is not wired up, in which case
@@ -332,7 +348,7 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     {
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _mix = mix ?? new MixGraph(DspFormat.Default);
-        _createStage = createStage ?? LoadIsolated;
+        _createStage = createStage ?? LoadInProcess;
         _readLevelHint = readLevelHint;
 
         _master = new RackTrackViewModel(
@@ -1198,6 +1214,13 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
 
         _restored = true;
 
+        if (!SnapshotsEnabled)
+        {
+            _readyToCapture = true;
+            StatusText = "快照功能已关闭：本次不读取、也不写入已保存的插件链";
+            return true;
+        }
+
         try
         {
             return RestoreChainsCore();
@@ -1279,7 +1302,7 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     /// <summary>Records the chains and their presets in the settings.</summary>
     public void CaptureChains()
     {
-        if (_disposed || _updating || !_readyToCapture)
+        if (!SnapshotsEnabled || _disposed || _updating || !_readyToCapture)
         {
             return;
         }
@@ -1399,6 +1422,59 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
         return match?.ClassIndex ?? -1;
     }
 
+    /// <summary>
+    /// The product path: plugins run in this process, next to the audio thread.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The isolated bridge was the previous default, and it cost the audio path everything the
+    /// isolation was supposed to save: a block had to make a round trip to another process and back
+    /// on the audio thread, with a 500 ms wait allowed for the answer. Any moment the plugin's own
+    /// window was busy — dragging a knob, opening the editor, the plugin redrawing — that round trip
+    /// missed the render deadline, and the mix crackled. A child that stopped answering did not
+    /// just silence its own plugin: the audio thread sat in the wait while holding the graph gate,
+    /// the UI thread waited for the gate, and Windows declared the product hung.
+    /// </para>
+    /// <para>
+    /// So processing happens here. The trade is real and is written down rather than hidden: a
+    /// plugin that corrupts memory now takes the product with it instead of a child process. What
+    /// makes that survivable is the crash record — every carried application's session level is on
+    /// disk before the pin is written, so the next start puts those applications back.
+    /// </para>
+    /// </remarks>
+    private DspStage? LoadInProcess(string binaryPath, int classIndex)
+    {
+        if (string.IsNullOrWhiteSpace(binaryPath) || classIndex < 0)
+        {
+            StatusText = "the saved plugin is not usable any more";
+            return null;
+        }
+
+        var entry = _scanner.Inspect(binaryPath);
+        if (entry.Descriptor is not { } descriptor)
+        {
+            StatusText = entry.Failure ?? "the module could not be read";
+            return null;
+        }
+
+        if (classIndex >= descriptor.Classes.Count)
+        {
+            StatusText = $"class index {classIndex} is out of range for '{descriptor.FileName}'";
+            return null;
+        }
+
+        _plugins ??= new Vst3PluginManager();
+
+        var stage = _plugins.Load(descriptor, descriptor.Classes[classIndex]);
+        if (!stage.HasInstance)
+        {
+            StatusText = stage.Failure ?? "the plugin could not be loaded";
+        }
+
+        Raise(nameof(LivePluginCount));
+        return stage;
+    }
+
     /// <summary>The product path: one child process per plugin.</summary>
     private DspStage? LoadIsolated(string binaryPath, int classIndex)
     {
@@ -1461,7 +1537,9 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     /// </remarks>
     private void CaptureSoon()
     {
-        if (_disposed || _updating || !_readyToCapture || _gainCapturePosted || _dispatcher.HasShutdownStarted)
+        if (!SnapshotsEnabled
+            || _disposed || _updating || !_readyToCapture || _gainCapturePosted
+            || _dispatcher.HasShutdownStarted)
         {
             return;
         }
@@ -1502,7 +1580,7 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
 
         // Recording is the half that has to wait, because a capture taken before the saved chains
         // have been read back would write an empty list over them.
-        if (!_updating && _readyToCapture)
+        if (SnapshotsEnabled && !_updating && _readyToCapture)
         {
             _updating = true;
             try
@@ -1545,12 +1623,22 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
 
                 break;
 
-            case Vst3PluginStage local:
-                if (!local.TryCreateView("editor", out _))
+            case Vst3PluginStage { Instance: { } instance }:
+                if (_editors.TryGetValue(instanceKey, out var existing))
                 {
-                    StatusText = "this plugin has no window to open";
+                    existing.SetVisible(true);
+                    break;
                 }
 
+                var host = new PluginEditorHost();
+                if (!host.TryOpen(instance))
+                {
+                    StatusText = host.UnavailableReason ?? "this plugin has no window to open";
+                    host.Dispose();
+                    break;
+                }
+
+                _editors[instanceKey] = host;
                 break;
 
             default:
@@ -1565,6 +1653,11 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
         {
             remote.CloseRemoteEditor();
         }
+
+        if (_editors.Remove(instanceKey, out var host))
+        {
+            host.Dispose();
+        }
     };
 
     public void Dispose()
@@ -1576,6 +1669,15 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
 
         _disposed = true;
 
+        // Editor windows hold a view into an instance; closing them before the chains let go is
+        // what keeps a plugin's window alive after its module has been released.
+        foreach (var editor in _editors.Values)
+        {
+            editor.Dispose();
+        }
+
+        _editors.Clear();
+
         // Presets are recorded by the application before the settings are flushed; this method
         // only ends the children. Doing it the other way round would either write to a store that
         // is already closed or release an instance before its state could be read.
@@ -1585,6 +1687,12 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
         // The graph owns the chains and the track engines, so it releases them; releasing a chain
         // here as well would dispose the same object twice.
         _mix.Dispose();
+
+        // In-process instances are the manager's, and a module must not be unloaded while an
+        // instance still points into it. The chains have let go above, so this is the point where
+        // the modules can go.
+        _plugins?.Dispose();
+        _plugins = null;
     }
 
     private void Raise([CallerMemberName] string? name = null) =>

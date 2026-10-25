@@ -134,6 +134,13 @@ internal sealed class Vst3PluginStage : DspStage, IDisposable, IBypassableStage,
     /// <summary>Whether a live native instance is currently attached.</summary>
     public bool HasInstance => _instance is not null;
 
+    /// <summary>The live instance, for the host that opens its editor.</summary>
+    /// <remarks>
+    /// The instance belongs to the manager; handing it out lets a window host attach an
+    /// <c>IPlugView</c> without the stage having to know anything about windows.
+    /// </remarks>
+    internal Vst3ProcessorInstance? Instance => _instance;
+
     /// <summary>The class this stage was created for, when it was created from a descriptor.</summary>
     public PluginClass? PluginClass { get; private set; }
 

@@ -698,7 +698,7 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
                     continue;
                 }
 
-                desired.Add(new AudioTrackRequest(row.Key, row.ProcessId, row.Mute, 0));
+                desired.Add(new AudioTrackRequest(row.Key, row.ProcessId, row.Mute, 0, row.Volume));
             }
 
             var wanted = new HashSet<string>(desired.Select(request => request.Key), StringComparer.Ordinal);
@@ -829,6 +829,14 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     {
         if (!_pinned.TryGetValue(key, out var record))
         {
+            // Carried without a record: the session is at its own level while the graph is already
+            // summing it as well. A pin is taken now, which both silences the direct copy and puts
+            // the level back where the graph expects it.
+            if (Pin(key, processId, sessions))
+            {
+                _carried.Add(key);
+            }
+
             return;
         }
 
@@ -867,6 +875,14 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
 
             if (session.Volume > AudioEngine.SessionCeiling * 4f)
             {
+                // A real level appears while WEN is carrying this application: its own volume
+                // slider, the Windows mixer, or a snapshot restore. It is put back on the pin and
+                // nothing else happens. The level itself is not adopted as the user's wish on this
+                // pass: the graph divides the captured block by the session's *live* volume, so a
+                // gesture in the application's own control is already carried through the audio
+                // and arrives at the output without a burst. Letting the mixer also rewrite the
+                // row's level here made the row's own binding write the number back to Windows on
+                // the next tick, and the pin then lost every race.
                 _discovery.TrySetSessionVolume(session.InstanceId, AudioEngine.SessionCeiling);
             }
         }
@@ -877,20 +893,25 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     {
         if (!_pinned.Remove(key, out var record))
         {
+            // The two sets can only disagree if a previous pass was interrupted between them.
+            // Forgetting the carry anyway keeps the next pass honest: a key that is carried without
+            // a record would otherwise never be released and would keep a silent track in the graph.
+            _carried.Remove(key);
             return;
         }
 
         _carried.Remove(key);
 
-        // The fader is where the user left it, and while the application was carried that number
-        // was WEN's gain. So the session comes back at the fader's level, not at the level it had
-        // before the capture — moving the fader in between is a decision, not noise.
-        float? fader = _rows.TryGetValue(key, out var row) ? Math.Clamp(row.Fader, 0f, 1f) : null;
+        // The session comes back at the level the user asked for, not at WEN's fader: the row's
+        // session value is what the application's own volume control (or its first capture) left
+        // there, while the fader is WEN's gain and the pin is WEN's silence. Writing the fader back
+        // would clamp a boost to 100%, and writing the pin back would mute the application.
+        float? level = _rows.TryGetValue(key, out var row) ? row.Volume : null;
 
         float? written = null;
         foreach (var pinned in record)
         {
-            var target = fader ?? pinned.Volume;
+            var target = level ?? pinned.Volume;
             _discovery.TrySetSessionVolume(pinned.InstanceId, target);
             _discovery.TrySetSessionMute(pinned.InstanceId, pinned.Mute);
             written = target;

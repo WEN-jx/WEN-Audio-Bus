@@ -11,7 +11,12 @@ namespace WenAudioBus.Core.Audio;
 /// track still has to be drained — otherwise its capture buffer would accumulate audio that
 /// belongs to the past.
 /// </remarks>
-internal readonly record struct AudioTrackRequest(string Key, uint ProcessId, bool Muted, int Generation);
+internal readonly record struct AudioTrackRequest(
+    string Key,
+    uint ProcessId,
+    bool Muted,
+    int Generation,
+    float Volume);
 
 /// <summary>
 /// Carries the applications that have a chain (or a fader above unity) through the mix graph and
@@ -251,7 +256,7 @@ internal sealed class AudioEngine : IDisposable
                         continue;
                     }
 
-                    ApplyMakeup(_scratch, samples);
+                    Makeup(_scratch, samples, track);
 
                     int index = track.Track.Index;
                     if (index >= 0 && index < _mix.TrackCount
@@ -310,11 +315,66 @@ internal sealed class AudioEngine : IDisposable
         return true;
     }
 
-    private static void ApplyMakeup(float[] buffer, int samples)
+    /// <summary>
+    /// Restores a carried application's level inside the graph.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Capture is taken after the session's own volume, so what arrives is the application's audio
+    /// multiplied by whatever the session holds at that instant. The steady state is WEN's pin
+    /// (1e-4), which is why the multiplier is about 10000. The pin is not the only value the
+    /// session ever holds, though: an application that moves its own volume slider writes its own
+    /// number, and for the block that arrives during that moment the capture already carries the
+    /// move. The guard below catches exactly that block instead of amplifying it by another 80 dB.
+    /// </para>
+    /// <para>
+    /// The multiplier is smoothed per block, and the first block after a capture starts at its
+    /// target, so the level is right immediately rather than fading in.
+    /// </para>
+    /// </remarks>
+    private static void Makeup(float[] buffer, int samples, ActiveTrack track)
     {
+        float wanted = Math.Clamp(track.Volume, 0f, 1f);
+        float target = wanted * MakeupGain;
+
+        track.Makeup = track.Makeup < 0f
+            ? target
+            : track.Makeup + (target - track.Makeup) * 0.35f;
+
+        float gain = track.Makeup;
+
+        // The multiplier assumes the application's own session volume is sitting on WEN's pin.
+        // When the application moves its own volume slider, the block that arrives during that
+        // moment is already at the new level, and multiplying it again would turn a gesture into a
+        // clipped burst — the crackle. The block itself carries the evidence: a pinned block peaks
+        // around 1e-4, a released one is thousands of times larger. A block that would come out far
+        // past full scale is passed through untouched, which is exactly the level the application
+        // asked for; the next block is back on the pin and the multiplier applies again. This is a
+        // guard on one block, not a limiter on the signal, and it needs no reading from Windows on
+        // the audio thread.
+        float peak = 0f;
         for (int i = 0; i < samples; i++)
         {
-            buffer[i] *= MakeupGain;
+            float value = Math.Abs(buffer[i]);
+            if (value > peak)
+            {
+                peak = value;
+            }
+        }
+
+        if (peak * gain > 4f)
+        {
+            return;
+        }
+
+        if (Math.Abs(gain - 1f) < 1e-4f)
+        {
+            return;
+        }
+
+        for (int i = 0; i < samples; i++)
+        {
+            buffer[i] *= gain;
         }
     }
 
@@ -398,6 +458,7 @@ internal sealed class AudioEngine : IDisposable
                 if (_active.TryGetValue(request.Key, out var existing))
                 {
                     existing.Muted = request.Muted;
+                    existing.Volume = request.Volume;
                     continue;
                 }
             }
@@ -423,7 +484,10 @@ internal sealed class AudioEngine : IDisposable
 
             lock (_active)
             {
-                _active[request.Key] = new ActiveTrack(capture, track, request.Muted);
+                _active[request.Key] = new ActiveTrack(capture, track, request.Muted)
+                {
+                    Volume = request.Volume,
+                };
             }
 
             opened++;
@@ -494,5 +558,11 @@ internal sealed class AudioEngine : IDisposable
         public DspTrack Track { get; } = track;
 
         public bool Muted { get; set; } = muted;
+
+        /// <summary>The level the user asked for this application, 0..1.</summary>
+        public float Volume { get; set; } = 1f;
+
+        /// <summary>The multiplier currently applied; negative until the first block.</summary>
+        public float Makeup { get; set; } = -1f;
     }
 }
