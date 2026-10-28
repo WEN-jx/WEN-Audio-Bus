@@ -33,8 +33,9 @@ Windows 音频总线应用：按音频会话抓取系统 / 应用声音，经内
 ## 仓库结构
 
 ```
+WENAudioBus.slnx     解决方案入口
 src/WenAudioBus/     主程序（WPF）
-src/archive/         冻结资产
+archive/             冻结资产
   Driver/            微软 SysVAD 虚拟音频驱动样本（MS-PL，仅作参考，不参与构建）
   WENAudioEngine/    早期引擎实现存档
 tools/               辅助工具
@@ -51,8 +52,8 @@ docs/                设计文档、阶段记录、发布说明
 需要 .NET 10 SDK 与 Windows 10/11。
 
 ```powershell
-dotnet build src/WENAudioBus.slnx -c Debug
-dotnet run --project src/src/WenAudioBus/WenAudioBus.csproj
+dotnet build WENAudioBus.slnx -c Debug
+dotnet run --project src/WenAudioBus/WenAudioBus.csproj
 ```
 
 生成安装包（需要 Windows SDK / WDK 环境，具体见 `packaging/Build-Release.ps1`）：
@@ -72,4 +73,4 @@ V2 中部分能力（虚拟音频设备、多轨）仍处于原型或验证阶�
 
 本项目代码 **保留所有权利（All rights reserved）**，详见 [LICENSE](LICENSE)。
 
-仓库中 `src/archive/Driver/` 为微软官方示例代码，按 **MS-PL** 许可分发，其归属与许可条款见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+仓库中 `archive/Driver/` 为微软官方示例代码，按 **MS-PL** 许可分发，其归属与许可条款见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。

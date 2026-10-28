@@ -9,8 +9,8 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 位置 | `src/archive/Driver/` |
-| 文件数 | 203 |
+| 位置 | `archive/Driver/` |
+| 文件数 | 197 |
 | 来源 | Microsoft Windows Driver Samples（`Windows-driver-samples`，`audio/sysvad`） |
 | 版权 | Copyright (c) Microsoft Corporation. All rights reserved. |
 | 许可证 | **Microsoft Public License (MS-PL)** |
@@ -18,7 +18,7 @@
 
 ### 说明
 
-`src/archive/Driver/` 为微软官方 SysVAD 虚拟音频设备驱动示例的冻结副本，用于
+`archive/Driver/` 为微软官方 SysVAD 虚拟音频设备驱动示例的冻结副本，用于
 理解 Windows 音频驱动模型与虚拟设备接入方式。本项目**未修改**该目录内容，
 也未将其编译产物随安装包分发。
 
