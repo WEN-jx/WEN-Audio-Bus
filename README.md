@@ -13,7 +13,7 @@ Windows 音频总线应用：按音频会话抓取系统 / 应用声音，经内
 | 版本 | 状态 | Git 标记 | 安装包实际编译自 | 说明 |
 | --- | --- | --- | --- | --- |
 | 1.0.0 | 已发布 | `v1.0.0` → `9e8fb28` | `9e8fb28` | 交付文档完整 |
-| 2.0.0 | 已发布，但未打 tag | 无 | `39cd344`（2026-10-25） | 见下方说明 |
+| 2.0.0 | 已发布 | `v2.0.0` → `39cd344` | `39cd344`（2026-10-25） | 文档记录的发版点与产物不一致，见下方说明 |
 | 开发中 | 未发布 | — | `39cd344` + 未提交改动 | VST3 增益安全修复仍在开发 |
 
 ### 关于 V1 的两个提交
@@ -27,14 +27,16 @@ Windows 音频总线应用：按音频会话抓取系统 / 应用声音，经内
 
 - `docs/release/V2-Release-Notes.md` 记录 2.0.0 于 **2026-10-17** 在提交 `3370f0c` 发布。
 - 但实际分发的 `WEN-Audio-Bus-2.0.0-Setup.zip` 编译自 **`39cd344`（2026-10-25）**，比 `3370f0c` 晚 **37 个提交**，其中包含 V2-7 阶段的后续改动。
-- 由于「文档记录的发版点」与「实际产物来源」无法一一对应，本仓库**不为 2.0.0 打 tag**，直到版本边界重新对齐。
+- 由于「文档记录的发版点」与「实际产物来源」无法一一对应，`v2.0.0` 标签**指向实际构建提交 `39cd344`**，与 `v1.0.0` 采用同一规则：**tag 对齐分发产物，而不是文档记录的封版点**。
+- 需要强调的是：`39cd344` 是 2.0.0 安装包的**构建来源**，**不是**文档意义上的 2.0.0 发布提交。文档记录的发布点仍是 `3370f0c`。这一处版本记录不一致**尚未修复**，保留在案，待版本边界重新对齐后处理。
 - 2.0.0 安装包的 SHA-256 记录见 Release 资产中的 `SHA256SUMS.txt`。
 
 ## 仓库结构
 
 ```
+WENAudioBus.slnx     解决方案入口
 src/WenAudioBus/     主程序（WPF）
-src/archive/         冻结资产
+archive/             冻结资产
   Driver/            微软 SysVAD 虚拟音频驱动样本（MS-PL，仅作参考，不参与构建）
   WENAudioEngine/    早期引擎实现存档
 tools/               辅助工具
@@ -51,8 +53,8 @@ docs/                设计文档、阶段记录、发布说明
 需要 .NET 10 SDK 与 Windows 10/11。
 
 ```powershell
-dotnet build src/WENAudioBus.slnx -c Debug
-dotnet run --project src/src/WenAudioBus/WenAudioBus.csproj
+dotnet build WENAudioBus.slnx -c Debug
+dotnet run --project src/WenAudioBus/WenAudioBus.csproj
 ```
 
 生成安装包（需要 Windows SDK / WDK 环境，具体见 `packaging/Build-Release.ps1`）：
@@ -72,4 +74,4 @@ V2 中部分能力（虚拟音频设备、多轨）仍处于原型或验证阶�
 
 本项目代码 **保留所有权利（All rights reserved）**，详见 [LICENSE](LICENSE)。
 
-仓库中 `src/archive/Driver/` 为微软官方示例代码，按 **MS-PL** 许可分发，其归属与许可条款见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+仓库中 `archive/Driver/` 为微软官方示例代码，按 **MS-PL** 许可分发，其归属与许可条款见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
