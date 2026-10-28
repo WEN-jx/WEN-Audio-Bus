@@ -149,6 +149,12 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         // The console strips show each chain's gain and plugin count, so the mixer follows the rack's
         // own change notice. Same objects, same thread: nothing is copied and no clock is added.
         Plugins.PropertyChanged += OnPluginsChanged;
+
+        // A chain edit is invisible to Windows: no session appears or disappears, so nothing would
+        // otherwise tell the audio path that an application now needs carrying. This is the notice
+        // that makes inserting a plugin take effect at once instead of whenever the next session
+        // event happens to arrive.
+        Plugins.CarryingChanged += SyncAudio;
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -237,6 +243,16 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
                  + (_audioNote.Length > 0 ? Environment.NewLine + _audioNote : string.Empty);
         }
     }
+
+    /// <summary>
+    /// The running audio engine, or null before anything needed carrying.
+    /// </summary>
+    /// <remarks>
+    /// Diagnostics and the acceptance harness read this to count blocks, captured frames and the
+    /// master bus peak. The product's own view of the path is <see cref="DiagnosticsText"/>, which
+    /// is what the UI shows; this is the same object that line is written from.
+    /// </remarks>
+    internal AudioEngine? AudioPath => _audio;
 
     /// <summary>One-line state of the endpoint (master) volume, for diagnostics.</summary>
     private string MasterStateText => _master is null

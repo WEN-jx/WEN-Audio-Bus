@@ -45,6 +45,9 @@
     <!-- V3-0 instrument (not shipped): drives discovery and session control against real
          applications to measure multi-session behaviour on this machine. -->
     <InternalsVisibleTo Include="WenSessionLab" />
+    <!-- V3 instrument (not shipped): drives the mixer, the plugin rack and the audio engine
+         against a real application, to measure whether a plugin really processes real audio. -->
+    <InternalsVisibleTo Include="WenChainLab" />
   </ItemGroup>
 
   <!--

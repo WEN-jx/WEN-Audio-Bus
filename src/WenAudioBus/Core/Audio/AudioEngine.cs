@@ -614,7 +614,6 @@ internal sealed class AudioEngine : IDisposable
             _opening.RemoveWhere(key => !desired.Any(d => d.Key == key));
         }
 
-        int opening = 0;
         foreach (var request in desired)
         {
             var track = _mix.FindTrack(request.Key);
@@ -652,12 +651,31 @@ internal sealed class AudioEngine : IDisposable
                 request.Key, request.ProcessId, request.Muted, request.Volume, request.SessionVolume,
                 _render.Format.Copy()));
             _openSignal.Set();
-            opening++;
+        }
+
+        NoteStatus();
+    }
+
+    /// <summary>
+    /// Rewrites the running status line.
+    /// </summary>
+    /// <remarks>
+    /// Called where the carried set changes, not per block: the line is diagnostic text, and
+    /// building a string inside <see cref="RenderBlock"/> would put an allocation on the audio
+    /// thread for something nobody reads at that rate. It used to be written only by
+    /// <see cref="Reconcile"/>, which meant the count froze at the moment the captures were asked
+    /// for — before any of them had arrived — and the line read "承载 0 条轨道" for as long as the
+    /// engine ran, while it was in fact carrying one.
+    /// </remarks>
+    private void NoteStatus()
+    {
+        if (_render is null)
+        {
+            return;
         }
 
         _status = $"音频通路运行中 · {_mix.Format.SampleRate} Hz / {_mix.Format.Channels} ch · "
             + $"承载 {ActiveCount()} 条轨道 · 缓冲 {_render.BufferFrames} 帧"
-            + (opening > 0 ? $" · 新开 {opening}" : string.Empty)
             + (PendingOpens > 0 ? $" · 打开中 {PendingOpens}" : string.Empty);
     }
 
@@ -748,6 +766,10 @@ internal sealed class AudioEngine : IDisposable
             }
 
             _idle = false;
+
+            // The carried set just grew, so the count the diagnostics line shows has to be
+            // rewritten here: the next Reconcile may never come.
+            NoteStatus();
         }
     }
 

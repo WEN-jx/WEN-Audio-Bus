@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    V3 plugin-path instrument. Not part of the product solution and not shipped.
+
+    It exists because "does a plugin work when you click it" is not a question code can answer by
+    being read: it depends on Windows handing over a real capture of a real process, on the engine
+    really opening the default device, and on the plugin's block really landing in the master bus.
+    This tool drives the product's own MixerViewModel, plugin rack and AudioEngine against a real
+    application and prints what each one did.
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>WenChainLab</AssemblyName>
+    <RootNamespace>WenChainLab</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\WenAudioBus\WenAudioBus.csproj" />
+  </ItemGroup>
+
+</Project>

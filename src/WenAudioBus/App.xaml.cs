@@ -146,6 +146,14 @@ public partial class App : Application
             return;
         }
 
+        // 0d. A create probe loads one plugin and processes one block, in a child, so that a plugin
+        //     which faults on create is found out before the product loads it in its own process.
+        //     Recognised here for the same reason as the others: it must not take the mutex.
+        if (PluginHostRole.TryRunCreateProbe(e.Args))
+        {
+            return;
+        }
+
         // 1. Only one WEN may be resident.
         _instance = SingleInstance.Acquire();
 

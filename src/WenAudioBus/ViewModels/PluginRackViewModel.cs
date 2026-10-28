@@ -286,6 +286,16 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     private static readonly bool SnapshotsEnabled = true;
 
     private IsolatedPluginHost? _host;
+
+    /// <summary>
+    /// Why the last plugin could not be loaded, or null when it could.
+    /// </summary>
+    /// <remarks>
+    /// Kept here rather than only in <see cref="StatusText"/> because the add path overwrites the
+    /// status line with a generic sentence of its own, and a refusal that carries a reason — "this
+    /// plugin crashes its own process" — is worth more than "the plugin could not be loaded".
+    /// </remarks>
+    private string? _loadFailure;
     private Vst3PluginManager? _plugins;
     private readonly Dictionary<string, PluginEditorHost> _editors = new(StringComparer.Ordinal);
     private PluginCatalogRowViewModel? _selectedPlugin;
@@ -374,6 +384,20 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
+
+    /// <summary>
+    /// Raised when the rack changed something that can alter which applications the audio path has
+    /// to carry: a plugin joining or leaving a chain, or one being switched on or off.
+    /// </summary>
+    /// <remarks>
+    /// <b>Why the mixer cannot discover this on its own.</b> Whether an application needs carrying
+    /// depends on whether its chain holds a plugin, and the rack is the only object that knows when
+    /// that changed. The mixer's own refresh runs when Windows says a session changed; a plugin
+    /// being added changes nothing Windows can see, so without this notice the graph sits there with
+    /// a plugin in it and not one sample to process. That is exactly what was measured on the
+    /// development machine: a real plugin added in 32 ms, and the engine never created.
+    /// </remarks>
+    internal event Action? CarryingChanged;
 
     /// <summary>
     /// The parts of the last restore that could not be honoured, each with its reason.
@@ -1103,10 +1127,11 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     /// <summary>The one place a plugin joins a chain, whichever screen asked for it.</summary>
     private bool AddTo(RackTrackViewModel track, PluginCatalogRowViewModel plugin)
     {
+        _loadFailure = null;
         bool added = track.Chain.AddPlugin(plugin.BundlePath, plugin.ClassIndex);
         StatusText = added
             ? string.Empty
-            : _host?.LastFailure ?? "the plugin could not be loaded";
+            : _loadFailure ?? _host?.LastFailure ?? "the plugin could not be loaded";
 
         if (added)
         {
@@ -1162,6 +1187,11 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
             if (removed)
             {
                 Raise(nameof(ShowOutputPluginWarning));
+
+                // The chain got shorter, so an application that was carried only for this plugin
+                // has to be released. Remove does not go through the chain's own reload, so the
+                // notice is raised here.
+                CarryingChanged?.Invoke();
             }
 
             return removed;
@@ -1502,12 +1532,28 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
             return null;
         }
 
+        // The plugin is about to be created in this process, and a plugin that faults on create
+        // takes the process with it — measured on this machine: TDR Nova, 0xC0000005, product gone.
+        // So the same create is run once in a child that is allowed to die, and a plugin that kills
+        // it is refused here, with the reason, instead of being loaded.
+        var probe = PluginCreateProbe.Run(Environment.ProcessPath ?? string.Empty, binaryPath, classIndex);
+        if (!probe.Usable)
+        {
+            _loadFailure = probe.Crashed
+                ? $"插件在独立进程中崩溃，已拒绝加载：{probe.Text}"
+                : $"插件未能通过试加载，已拒绝加载：{probe.Text}";
+            StatusText = _loadFailure;
+            Raise(nameof(LivePluginCount));
+            return null;
+        }
+
         _plugins ??= new Vst3PluginManager();
 
         var stage = _plugins.Load(descriptor, descriptor.Classes[classIndex]);
         if (!stage.HasInstance)
         {
-            StatusText = stage.Failure ?? "the plugin could not be loaded";
+            _loadFailure = stage.Failure ?? "the plugin could not be loaded";
+            StatusText = _loadFailure;
         }
 
         Raise(nameof(LivePluginCount));
@@ -1637,6 +1683,10 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
         Raise(nameof(GraphText));
         Raise(nameof(LivePluginCount));
         Raise(nameof(LiveProcessCount));
+
+        // The chain's shape changed, so the set of applications the audio path has to carry may
+        // have changed with it.
+        CarryingChanged?.Invoke();
     }
 
     /// <summary>The editor opener for one chain.</summary>

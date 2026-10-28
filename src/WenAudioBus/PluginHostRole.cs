@@ -204,6 +204,27 @@ internal static class PluginHostRole
     }
 
     /// <summary>
+    /// Runs the create probe when this invocation is a child asked whether one plugin can be
+    /// created and process a block without taking the process down.
+    /// </summary>
+    /// <returns>True when the probe role was taken over.</returns>
+    /// <remarks>
+    /// The answer is one line on standard output and an exit code, because a module that faults
+    /// cannot print anything: the exit code is how the parent tells "refused" from "died". The
+    /// child never starts the product — no mutex, no tray, no discovery, no audio.
+    /// </remarks>
+    public static bool TryRunCreateProbe(string[] args)
+    {
+        if (!PluginCreateProbe.IsProbeInvocation(args))
+        {
+            return false;
+        }
+
+        Environment.Exit(PluginCreateProbe.RunAsChild(args));
+        return true;
+    }
+
+    /// <summary>
     /// Runs the bridge until the parent asks it to stop or the application ends.
     /// </summary>
     /// <returns>
