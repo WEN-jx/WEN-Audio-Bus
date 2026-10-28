@@ -66,6 +66,21 @@ internal sealed class PluginSlotViewModel : INotifyPropertyChanged
     /// </remarks>
     internal RemoteVst3PluginStage? RemoteStage => Stage as RemoteVst3PluginStage;
 
+    /// <summary>
+    /// The binary this plugin was loaded from, or empty when it does not say.
+    /// </summary>
+    /// <remarks>
+    /// What identifies a plugin well enough to find it again, which is also what a preset has to
+    /// record: without the binary and the class inside it, a saved payload is unaddressable.
+    /// </remarks>
+    public string BinaryPath => (Stage as IPluginStateStage)?.PluginBinaryPath ?? string.Empty;
+
+    /// <summary>The class inside that binary, as the factory addresses it.</summary>
+    public string? ClassId => (Stage as IPluginStateStage)?.PluginClassId;
+
+    /// <summary>False when the plugin cannot serialise, so there is no preset to keep.</summary>
+    public bool CanPreset => Stage is IPluginStateStage;
+
     public ObservableCollection<PluginParameterViewModel> Parameters { get; }
 
     /// <summary>Whether the plugin publishes any parameter at all.</summary>

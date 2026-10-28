@@ -468,6 +468,12 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
         Chains = new ObservableCollection<RackTrackViewModel>();
         Available = new ObservableCollection<PluginCatalogRowViewModel>();
 
+        // One preset library for the whole rack, next to the settings like the index. It is built
+        // here rather than on first use so a window opened from any surface sees the same shelf.
+        Presets = new PluginPresetLibraryViewModel(
+            this,
+            PluginPresetStore.Load(_settings.DataDirectory));
+
         // The master bus is always the last row: it is the one chain that exists whether or not any
         // application is playing, so it is also the one a first-time user can add a plugin to.
         Chains.Add(_master);
@@ -1157,6 +1163,16 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
         ForceRescan = force,
     };
 
+    /// <summary>
+    /// The plugin preset library: one plugin's own settings, kept and called back on purpose.
+    /// </summary>
+    /// <remarks>
+    /// The third layer of memory, after the settings' crash record and the named mixer snapshots.
+    /// It is the only one that travels: a preset can be exported and handed to somebody else, and
+    /// an import puts it beside what is already here rather than over it.
+    /// </remarks>
+    public PluginPresetLibraryViewModel Presets { get; }
+
     /// <summary>Fills the picker from a finished scan.</summary>
     private void ApplyCatalog(IReadOnlyList<PluginScanEntry> entries, IReadOnlyList<string> roots)
     {
@@ -1415,6 +1431,17 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     /// </remarks>
     internal bool ApplyMixerSnapshot(IReadOnlyList<PluginChainSnapshot> chains, OutputSnapshot output)
         => RestoreChains(chains, output);
+
+    /// <summary>
+    /// Announces that a plugin's own state changed from outside the chain's own edits.
+    /// </summary>
+    /// <remarks>
+    /// Putting a preset back changes what a plugin sounds like without changing the chain's
+    /// structure, so nothing else would notice: no stage was added or moved, and no latency moved
+    /// with it. Without this the settings would still hold the old parameters, and the rack would
+    /// carry on showing a plugin whose sound no longer matches what would be restored.
+    /// </remarks>
+    internal void NoteChainEdited() => OnChainEdited();
 
     /// <summary>Reads the chains and their real parameters right now, for a named snapshot.</summary>
     internal List<PluginChainSnapshot> CaptureChainsNow() => _snapshots.CaptureChains(_mix);

@@ -62,6 +62,22 @@ public partial class PluginRackPanel : UserControl
     }
 
     /// <summary>
+    /// Opens this plugin's own presets.
+    /// </summary>
+    /// <remarks>
+    /// A plugin's settings are worth keeping separately from a mixer: the same compressor on another
+    /// track, the same EQ on another machine. The library belongs to the rack, so a window opened
+    /// here is the same one the mixer would open.
+    /// </remarks>
+    private void OnPresets(object sender, RoutedEventArgs e)
+    {
+        if (SlotOf(sender) is { } slot)
+        {
+            App.RequestPluginPresets(slot.InstanceKey);
+        }
+    }
+
+    /// <summary>
     /// Shows the plugin's own interface, embedded in this panel when the plugin runs in the host
     /// child and offers a window, and as a separate window when it does not.
     /// </summary>

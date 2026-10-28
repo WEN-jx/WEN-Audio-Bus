@@ -98,6 +98,10 @@
                         <ToggleButton Content="参数" Style="{StaticResource RackMiniToggle}"
                                       IsChecked="{Binding ShowParameters, Mode=TwoWay}"
                                       ToolTip="通用参数列表（插件没有窗口时也能用）" />
+                        <Button Content="预设" Style="{StaticResource RackMiniButton}"
+                                IsEnabled="{Binding CanPreset, Mode=OneWay}"
+                                ToolTip="这个插件自己的预设：保存、调用、导入导出。和完整快照互不影响"
+                                Click="OnPresets" />
                         <Button Content="移除" Style="{StaticResource RackMiniButton}"
                                 ToolTip="从链中移除" Click="OnRemovePlugin" />
                     </WrapPanel>

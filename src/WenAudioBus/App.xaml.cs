@@ -51,6 +51,7 @@ public partial class App : Application
     private MixerWindow? _mixer;
     private PluginRackWindow? _rackWindow;
     private MixerSnapshotWindow? _snapshotWindow;
+    private PluginPresetWindow? _presetWindow;
     private DispatcherTimer? _compactHideTimer;
     private string? _startupError;
     private bool _mixerGeometryRestored;
@@ -126,6 +127,22 @@ public partial class App : Application
         if (Current is App app)
         {
             app.Dispatcher.BeginInvoke(new Action(app.ShowSnapshots));
+        }
+    }
+
+    /// <summary>
+    /// Asks the resident instance for one plugin's own presets.
+    /// </summary>
+    /// <remarks>
+    /// The library belongs to the rack, so this only has to find the slot and keep one window. A
+    /// cell does not own windows, and a preset saved from the compact panel has to land in the same
+    /// library as one saved from the mixer.
+    /// </remarks>
+    internal static void RequestPluginPresets(string instanceKey)
+    {
+        if (Current is App app)
+        {
+            app.Dispatcher.BeginInvoke(new Action(() => app.ShowPluginPresets(instanceKey)));
         }
     }
 
@@ -468,6 +485,40 @@ public partial class App : Application
 
         _snapshotWindow.Show();
         _snapshotWindow.Activate();
+    }
+
+    /// <summary>
+    /// Opens one plugin's preset library in a window of its own.
+    /// </summary>
+    private void ShowPluginPresets(string instanceKey)
+    {
+        if (_viewModel?.Plugins is not { } rack)
+        {
+            return;
+        }
+
+        if (_presetWindow is null)
+        {
+            _presetWindow = new PluginPresetWindow(rack.Presets);
+        }
+
+        var slot = rack.SelectedChain?.Chain.Slots
+            .FirstOrDefault(s => string.Equals(s.InstanceKey, instanceKey, StringComparison.Ordinal));
+
+        _presetWindow.ShowSlot(slot);
+
+        if (_mixer?.IsVisible == true)
+        {
+            _presetWindow.Owner = _mixer;
+        }
+        else
+        {
+            _presetWindow.Owner = null;
+            _presetWindow.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        }
+
+        _presetWindow.Show();
+        _presetWindow.Activate();
     }
 
     /// <summary>
