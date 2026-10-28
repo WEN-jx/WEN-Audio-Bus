@@ -179,8 +179,27 @@ internal sealed class PluginSnapshotService
         ArgumentNullException.ThrowIfNull(store);
 
         var settings = store.Settings;
+        ApplySnapshot(mix, settings.Chains, settings.Output, settings);
+    }
 
-        foreach (var saved in settings.Chains)
+    /// <summary>
+    /// Puts a named mixer snapshot's own chains and output back, rather than the settings'.
+    /// </summary>
+    /// <remarks>
+    /// A named snapshot carries its presets inline, so unlike the settings path there is no sidecar
+    /// to resolve them from. <paramref name="blob"/> may therefore be null, and a slot that still
+    /// asks for the sidecar is reported as unavailable instead of being read from the wrong place.
+    /// </remarks>
+    public void ApplySnapshot(
+        MixGraph mix,
+        IReadOnlyList<PluginChainSnapshot> chains,
+        OutputSnapshot output,
+        WenSettings? blob = null)
+    {
+        ArgumentNullException.ThrowIfNull(mix);
+        ArgumentNullException.ThrowIfNull(chains);
+
+        foreach (var saved in chains)
         {
             var chain = ResolveChain(mix, saved.TrackKey);
             if (chain is null)
@@ -196,11 +215,11 @@ internal sealed class PluginSnapshotService
 
             foreach (var slot in saved.Plugins)
             {
-                ApplySlot(chain, saved.TrackKey, slot, settings);
+                ApplySlot(chain, saved.TrackKey, slot, blob);
             }
         }
 
-        ApplyOutput(mix, settings.Output);
+        ApplyOutput(mix, output);
     }
 
     /// <summary>Writes the presets to the sidecar and leaves references in the JSON.</summary>
@@ -320,7 +339,7 @@ internal sealed class PluginSnapshotService
         PluginChain chain,
         string trackKey,
         PluginSlotSnapshot saved,
-        WenSettings settings)
+        WenSettings? settings)
     {
         var live = chain.Find(saved.InstanceKey);
         if (live is null)
@@ -373,11 +392,13 @@ internal sealed class PluginSnapshotService
         }
     }
 
-    private static byte[]? ResolvePayload(PluginSlotSnapshot slot, WenSettings settings)
+    private static byte[]? ResolvePayload(PluginSlotSnapshot slot, WenSettings? settings)
     {
         if (slot.StateIndex >= 0)
         {
-            return slot.StateIndex < settings.LoadedStateBlob.Count
+            // A named snapshot keeps its presets inline, so asking for the sidecar here means the
+            // entry was written by the settings path and is being restored from somewhere else.
+            return settings is not null && slot.StateIndex < settings.LoadedStateBlob.Count
                 ? settings.LoadedStateBlob[slot.StateIndex]
                 : null;
         }

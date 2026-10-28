@@ -85,6 +85,17 @@ internal sealed class SettingsStore : IDisposable
 
     public WenSettings Settings { get; }
 
+    /// <summary>
+    /// The directory this store reads and writes.
+    /// </summary>
+    /// <remarks>
+    /// Not called <c>Directory</c>: that would shadow <see cref="System.IO.Directory"/> inside this
+    /// type, which saves depend on. Everything that needs to put a file next to the settings — the
+    /// plugin index, the named snapshot library — asks this instead of re-deriving it, so a run with
+    /// an overridden data directory gets one directory and not three.
+    /// </remarks>
+    public string DataDirectory => _directory;
+
     /// <summary>Full path of the settings file (for diagnostics and tests).</summary>
     public string SettingsPath => Path.Combine(_directory, FileName);
 

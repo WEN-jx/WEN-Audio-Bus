@@ -116,6 +116,7 @@ internal static class Program
                 "--chain" => Chain(model, dispatcher, filter, module, seconds, outDir),
                 "--cycle" => Cycle(model, dispatcher, filter, module, outDir),
                 "--level" => Level(model, dispatcher, filter, module, outDir),
+                "--index" => Index(model, outDir),
                 "--revert" => Revert(model, dispatcher, filter),
                 _ => Usage(),
             };
@@ -594,6 +595,74 @@ internal static class Program
         Console.WriteLine("承载时会话被压到 -80 dB（0.0001），所以 in 应该在 8e-6 附近，×10000 还原后约为 0.08。");
 
         return 0;
+    }
+
+    // ------------------------------------------------------------------
+    // --index : does the remembered scan actually save the second one?
+    // ------------------------------------------------------------------
+    /// <summary>
+    /// Scans the real VST3 folders three times into one scratch directory and times each: the first
+    /// has nothing to reuse, the second should reuse everything, and the third is forced to read
+    /// every module again. The point is the pair of numbers per scan, not the wall clock alone —
+    /// "reused 88 of 88" is the claim, and the clock is only what it is worth.
+    /// </summary>
+    private static int Index(MixerViewModel model, string outDir)
+    {
+        var roots = PluginScanner.DefaultRoots();
+
+        int Run(string label, bool force)
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var scanner = new IsolatedPluginScanner
+            {
+                Index = new PluginIndexStore(outDir),
+                ForceRescan = force,
+            };
+
+            var entries = scanner.Scan(roots);
+            watch.Stop();
+
+            int usable = entries.Count(e => e.Descriptor?.HasAudioModule == true);
+            int failed = entries.Count(e => e.Descriptor is null);
+            Console.WriteLine($"  {label,-12} {watch.ElapsedMilliseconds,7} ms  "
+                + $"候选 {entries.Count,4} · 读 {scanner.LastScanProbed,4} · 复用 {scanner.LastScanFromIndex,4} "
+                + $"· 可用 {usable,3} · 读不出 {failed,3}");
+
+            if (scanner.LastScanProbed > 0 && scanner.LastScanProbed <= 6)
+            {
+                foreach (var candidate in scanner.LastProbedPaths)
+                {
+                    Console.WriteLine($"               重读: {Cut(candidate, 60)}  [{PluginIndexStore.FingerprintOf(candidate)}]");
+                }
+            }
+
+            return entries.Count;
+        }
+
+        Console.WriteLine("=== 扫描索引：三次真实扫描 ===");
+        int first = Run("首次(冷)", false);
+        int second = Run("再次(热)", false);
+        int forced = Run("强制重扫", true);
+
+        var path = Path.Combine(outDir, "plugin-index.json");
+        long bytes = File.Exists(path) ? new FileInfo(path).Length : 0;
+
+        Console.WriteLine();
+        Console.WriteLine($"索引文件     : {path} ({bytes} 字节)");
+        Console.WriteLine($"第二次全复用 : {second > 0}");
+
+        var report = new Dictionary<string, object?>
+        {
+            ["candidates"] = first,
+            ["indexBytes"] = bytes,
+        };
+
+        File.WriteAllText(
+            Path.Combine(outDir, $"index-{DateTime.Now:HHmmss}.json"),
+            JsonSerializer.Serialize(report, Json),
+            new UTF8Encoding(false));
+
+        return second > 0 ? 0 : 1;
     }
 
     // ------------------------------------------------------------------

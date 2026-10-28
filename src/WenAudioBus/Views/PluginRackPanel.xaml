@@ -173,6 +173,7 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
                 <TextBlock Grid.Column="0" Text="插件链" FontSize="13" FontWeight="SemiBold"
@@ -184,7 +185,11 @@
                            VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
 
                 <Button Grid.Column="2" Content="扫描 VST3" Style="{StaticResource RackMiniButton}"
-                        Click="OnScan" ToolTip="扫描标准 VST3 目录（只读文件头，不加载插件）" />
+                        Click="OnScan" ToolTip="扫描标准 VST3 目录。文件没变过的插件直接沿用上次结果，所以第二次几乎是瞬间的。" />
+
+                <Button Grid.Column="3" Content="强制重扫" Style="{StaticResource RackMiniButton}"
+                        Margin="6,0,0,0" Click="OnRescan"
+                        ToolTip="忽略上次结果，每个插件都重新读一遍。插件换过版本却没被认出来时用它。" />
             </Grid>
 
             <Grid Grid.Row="1" Margin="0,10,0,0">

@@ -50,6 +50,7 @@ public partial class App : Application
     private CompactWindow? _compact;
     private MixerWindow? _mixer;
     private PluginRackWindow? _rackWindow;
+    private MixerSnapshotWindow? _snapshotWindow;
     private DispatcherTimer? _compactHideTimer;
     private string? _startupError;
     private bool _mixerGeometryRestored;
@@ -110,6 +111,21 @@ public partial class App : Application
         if (Current is App app)
         {
             app.Dispatcher.BeginInvoke(new Action(() => app.ShowPluginEditor(trackKey, instanceKey)));
+        }
+    }
+
+    /// <summary>
+    /// Asks the resident instance for the named snapshot library.
+    /// </summary>
+    /// <remarks>
+    /// Both surfaces call this. The library belongs to the mixer's view model, so neither one owns
+    /// a copy, and whichever the user is looking at is reading the same shelf.
+    /// </remarks>
+    internal static void RequestSnapshots()
+    {
+        if (Current is App app)
+        {
+            app.Dispatcher.BeginInvoke(new Action(app.ShowSnapshots));
         }
     }
 
@@ -418,6 +434,40 @@ public partial class App : Application
 
         _rackWindow.Show();
         _rackWindow.Activate();
+    }
+
+    /// <summary>
+    /// Opens the named snapshot library in a window of its own.
+    /// </summary>
+    /// <remarks>
+    /// One window is kept and re-shown, like the rack: the library is the mixer's own, so a second
+    /// window would be a second view of one shelf rather than a second shelf, and there is nothing
+    /// in it that needs a fresh instance.
+    /// </remarks>
+    private void ShowSnapshots()
+    {
+        if (_viewModel is null)
+        {
+            return;
+        }
+
+        if (_snapshotWindow is null)
+        {
+            _snapshotWindow = new MixerSnapshotWindow(_viewModel.Snapshots);
+        }
+
+        if (_mixer?.IsVisible == true)
+        {
+            _snapshotWindow.Owner = _mixer;
+        }
+        else
+        {
+            _snapshotWindow.Owner = null;
+            _snapshotWindow.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        }
+
+        _snapshotWindow.Show();
+        _snapshotWindow.Activate();
     }
 
     /// <summary>

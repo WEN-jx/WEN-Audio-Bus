@@ -26,6 +26,32 @@ internal static class Program
             return 0;
         }
 
+        // Scan-probe mode: the one-module question the isolated scanner asks a child of itself.
+        // The scanner re-launches whatever executable it is running in, so this harness has to
+        // answer that call too — otherwise a scan it starts would find nothing.
+        if (args.Length > 0 && args[0].Equals("--plugin-scan-module", StringComparison.OrdinalIgnoreCase))
+        {
+            if (args.Length < 2 || string.IsNullOrWhiteSpace(args[1]))
+            {
+                return 2;
+            }
+
+            try
+            {
+                var entry = new WenAudioBus.Core.Plugins.PluginScanner().Inspect(args[1]);
+                Console.Out.WriteLine(WenAudioBus.Core.Plugins.PluginScanPayload.Serialize(entry));
+                Console.Out.Flush();
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                Console.Out.WriteLine(WenAudioBus.Core.Plugins.PluginScanPayload.Serialize(
+                    new WenAudioBus.Core.Plugins.PluginScanEntry(args[1], null, $"{ex.GetType().Name}: {ex.Message}")));
+                Console.Out.Flush();
+                return 0;
+            }
+        }
+
         // Mock-host mode: run the mock WEN Audio Platform over a real named pipe
         // as a separate process, so the adapter can be exercised against a real
         // out-of-process peer and then watch that peer disappear.

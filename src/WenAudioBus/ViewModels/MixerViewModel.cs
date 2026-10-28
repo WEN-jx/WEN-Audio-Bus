@@ -155,6 +155,13 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         // that makes inserting a plugin take effect at once instead of whenever the next session
         // event happens to arrive.
         Plugins.CarryingChanged += SyncAudio;
+
+        // The named snapshot library reads this same view model, so it never sees a second copy of
+        // the mixer. One store for both surfaces: the compact panel and the full mixer address the
+        // same rows and therefore the same snapshot.
+        Snapshots = new MixerSnapshotLibraryViewModel(
+            this,
+            MixerSnapshotStore.Load(_settings.DataDirectory));
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -189,6 +196,15 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     /// them between runs.
     /// </summary>
     public PluginRackViewModel Plugins { get; }
+
+    /// <summary>
+    /// The named mixer snapshots.
+    /// </summary>
+    /// <remarks>
+    /// Distinct from the chain the settings carry between runs: that one is a crash record, this one
+    /// is a shelf the user fills on purpose.
+    /// </remarks>
+    public MixerSnapshotLibraryViewModel Snapshots { get; }
 
     /// <summary>
     /// The system master volume row (the default output device), or null before

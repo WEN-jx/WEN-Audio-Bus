@@ -304,6 +304,8 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     private string _scanText = "not scanned yet";
     private string _scanTooltip = "the scan has not run yet";
     private bool _scanInFlight;
+    private int _lastScanProbed;
+    private int _lastScanFromIndex;
     private bool _visible;
     private bool _updating;
     private bool _restored;
@@ -961,12 +963,15 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     /// module is read in a child process, because reading a module means running its code — ten
     /// of the modules installed on the development machine crash the reader outright.
     /// </remarks>
-    public bool ScanPlugins()
+    public bool ScanPlugins() => ScanPlugins(false);
+
+    /// <param name="force">Read every module again even when the index already remembers it.</param>
+    public bool ScanPlugins(bool force)
     {
         try
         {
             var roots = PluginScanner.DefaultRoots();
-            var entries = new IsolatedPluginScanner().Scan(roots);
+            var entries = NewScanner(force).Scan(roots);
             ApplyCatalog(entries, roots);
             return Available.Count > 0;
         }
@@ -986,7 +991,16 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     /// on the UI thread would freeze the window for the whole time. Progress is reported per
     /// module, which also shows that a broken module costs one entry rather than the session.
     /// </remarks>
-    public void BeginScan()
+    public void BeginScan() => BeginScan(false);
+
+    /// <summary>
+    /// Runs the scan on a worker and applies the result on the dispatcher.
+    /// </summary>
+    /// <param name="force">
+    /// True to read every module again. A module whose file is unchanged is answered from the
+    /// index otherwise, which is what makes a second launch quick.
+    /// </param>
+    public void BeginScan(bool force)
     {
         if (_scanInFlight)
         {
@@ -1003,17 +1017,19 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
         {
             IReadOnlyList<PluginScanEntry>? entries = null;
             string? failure = null;
+            int probed = 0;
+            int reused = 0;
 
             try
             {
-                var scanner = new IsolatedPluginScanner
-                {
-                    Progress = text => _dispatcher.BeginInvoke(
-                        DispatcherPriority.Background,
-                        new Action(() => ScanText = "scanning  " + text)),
-                };
+                var scanner = NewScanner(force);
+                scanner.Progress = text => _dispatcher.BeginInvoke(
+                    DispatcherPriority.Background,
+                    new Action(() => ScanText = "scanning  " + text));
 
                 entries = scanner.Scan(roots);
+                probed = scanner.LastScanProbed;
+                reused = scanner.LastScanFromIndex;
             }
             catch (Exception ex)
             {
@@ -1023,6 +1039,8 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
             _dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
             {
                 _scanInFlight = false;
+                _lastScanProbed = probed;
+                _lastScanFromIndex = reused;
 
                 if (entries is null)
                 {
@@ -1035,6 +1053,20 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
             }));
         });
     }
+
+    /// <summary>
+    /// One scanner, carrying the remembered results of the last scan.
+    /// </summary>
+    /// <remarks>
+    /// The index lives next to the settings, so a second launch answers unchanged modules from
+    /// disk instead of starting a child process per module — the scan of a real machine is
+    /// measured in tens of seconds, and it used to be paid in full every time.
+    /// </remarks>
+    private IsolatedPluginScanner NewScanner(bool force) => new()
+    {
+        Index = new PluginIndexStore(_settings.DataDirectory),
+        ForceRescan = force,
+    };
 
     /// <summary>Fills the picker from a finished scan.</summary>
     private void ApplyCatalog(IReadOnlyList<PluginScanEntry> entries, IReadOnlyList<string> roots)
@@ -1052,7 +1084,8 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
 
         int unreadable = catalog.Failures.Count();
         ScanText = $"{Available.Count} plugin(s) in {catalog.Modules.Count()} module(s)"
-            + (unreadable > 0 ? $", {unreadable} unreadable" : string.Empty);
+            + (unreadable > 0 ? $", {unreadable} unreadable" : string.Empty)
+            + (_lastScanFromIndex > 0 ? $" · {_lastScanFromIndex} 个沿用上次结果" : string.Empty);
 
         var failures = catalog.Failures.ToList();
 
@@ -1280,8 +1313,28 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     }
 
     private bool RestoreChainsCore()
+        => RestoreChains(_settings.Settings.Chains, _settings.Settings.Output);
+
+    /// <summary>
+    /// The plugin half of a named mixer snapshot: rebuilds the chains, then hands them to the
+    /// snapshot service to have their presets put back.
+    /// </summary>
+    /// <remarks>
+    /// Same work as the settings restore, with the source swapped. The two are kept as one code path
+    /// because the interesting part is not where the chains came from — it is what happens when a
+    /// plugin cannot be rebuilt, and that has to behave identically either way.
+    /// </remarks>
+    internal bool ApplyMixerSnapshot(IReadOnlyList<PluginChainSnapshot> chains, OutputSnapshot output)
+        => RestoreChains(chains, output);
+
+    /// <summary>Reads the chains and their real parameters right now, for a named snapshot.</summary>
+    internal List<PluginChainSnapshot> CaptureChainsNow() => _snapshots.CaptureChains(_mix);
+
+    /// <summary>Reads the output compressor right now, for a named snapshot.</summary>
+    internal OutputSnapshot CaptureOutputNow() => _snapshots.CaptureOutputSnapshot(_mix);
+
+    private bool RestoreChains(IReadOnlyList<PluginChainSnapshot> saved, OutputSnapshot output)
     {
-        var saved = _settings.Settings.Chains;
         if (saved.Count == 0)
         {
             SnapshotProblems.Clear();
@@ -1345,7 +1398,7 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
             }
         }
 
-        _snapshots.Apply(_mix, _settings);
+        _snapshots.ApplySnapshot(_mix, saved, output);
         _mix.Replan();
 
         // The strength knob is not stored, so it is re-derived from the restored parameters.

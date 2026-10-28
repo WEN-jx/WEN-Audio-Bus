@@ -38,5 +38,8 @@ public partial class CompactWindow : Window
     /// Opens the full mixer. The panel does not do this itself — it asks the
     /// composition root, which owns the window.
     /// </summary>
+    /// <summary>Opens the named snapshot library — the same one the full mixer opens.</summary>
+    private void OnSnapshots(object sender, RoutedEventArgs e) => App.RequestSnapshots();
+
     private void OnOpenFullMixer(object sender, RoutedEventArgs e) => App.RequestFullMixer();
 }

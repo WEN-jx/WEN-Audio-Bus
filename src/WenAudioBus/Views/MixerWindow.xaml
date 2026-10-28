@@ -235,6 +235,16 @@
                               Style="{StaticResource RackMiniToggle}"
                               IsChecked="{Binding Plugins.IsVisible, Mode=TwoWay}"
                               ToolTip="显示 / 隐藏插件链" />
+
+                <!--
+                    Named snapshots. The settings already remember whatever the mixer was when the
+                    process ended; these are the ones the user names and calls on purpose.
+                -->
+                <Button Content="快照" Margin="6,0,0,0"
+                        AutomationProperties.AutomationId="WenMixerSnapshotsButton"
+                        Style="{StaticResource RackMiniButton}"
+                        Click="OnSnapshots"
+                        ToolTip="保存 / 调用命名快照（推子、会话音量、插件链与真实参数、输出）" />
             </StackPanel>
         </Grid>
 

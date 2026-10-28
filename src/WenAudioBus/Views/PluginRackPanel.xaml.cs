@@ -30,7 +30,17 @@ public partial class PluginRackPanel : UserControl
     /// The view model runs this on a worker and reads each module in a child process, so this
     /// handler stays instant even when a module is broken. See <see cref="PluginRackViewModel.BeginScan"/>.
     /// </remarks>
-    private void OnScan(object sender, RoutedEventArgs e) => Rack?.BeginScan();
+    private void OnScan(object sender, RoutedEventArgs e) => Rack?.BeginScan(false);
+
+    /// <summary>
+    /// Scans again and reads every module, ignoring what the last scan remembered.
+    /// </summary>
+    /// <remarks>
+    /// The ordinary scan answers unchanged modules from the index, which is what makes a second
+    /// launch quick. The one question that cannot answer is whether a file was replaced without
+    /// changing its length or its timestamp; this is how a user asks it.
+    /// </remarks>
+    private void OnRescan(object sender, RoutedEventArgs e) => Rack?.BeginScan(true);
 
     /// <summary>Adds the picked plugin to the selected chain.</summary>
     private void OnAddPlugin(object sender, RoutedEventArgs e) => Rack?.AddSelected();

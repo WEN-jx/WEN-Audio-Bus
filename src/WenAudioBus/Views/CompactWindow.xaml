@@ -120,12 +120,24 @@
                        Visibility="{Binding CompactIsTruncated, Converter={StaticResource BoolToVis}}" />
 
             <!-- The second way into the full mixer, next to the tray menu. -->
-            <Button x:Name="OpenFullMixerButton"
-                    Style="{StaticResource CompactLinkButton}"
-                    Content="完整 Mixer"
-                    HorizontalAlignment="Right" VerticalAlignment="Center"
-                    Click="OnOpenFullMixer"
-                    ToolTip="打开完整 Mixer（显示全部符合规则的应用）" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <!--
+                    The named snapshots, from the compact panel. Same library as the full mixer's:
+                    the rows are the same objects, so a snapshot saved here is the one recalled there.
+                -->
+                <Button Content="快照"
+                        AutomationProperties.AutomationId="WenCompactSnapshotsButton"
+                        Style="{StaticResource CompactLinkButton}"
+                        Margin="0,0,10,0"
+                        Click="OnSnapshots"
+                        ToolTip="保存 / 调用命名快照" />
+
+                <Button x:Name="OpenFullMixerButton"
+                        Style="{StaticResource CompactLinkButton}"
+                        Content="完整 Mixer"
+                        Click="OnOpenFullMixer"
+                        ToolTip="打开完整 Mixer（显示全部符合规则的应用）" />
+            </StackPanel>
         </Grid>
     </Grid>
 </Window>

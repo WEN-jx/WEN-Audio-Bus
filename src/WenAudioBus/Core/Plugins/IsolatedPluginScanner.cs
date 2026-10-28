@@ -48,6 +48,50 @@ internal sealed class IsolatedPluginScanner
     public Action<string>? Progress { get; set; }
 
     /// <summary>
+    /// Where remembered results are kept. Null means every module is read every time, which is
+    /// the behaviour this type had before and the behaviour a caller gets by not setting this.
+    /// </summary>
+    public PluginIndexStore? Index { get; set; }
+
+    /// <summary>
+    /// How old a remembered <i>failure</i> may be before the module is asked again.
+    /// </summary>
+    /// <remarks>
+    /// A success is worth remembering indefinitely: the module answered, and nothing about leaving
+    /// it alone can change that. A failure is different — it may have been a one-off crash, a
+    /// child that lost a race, or a plugin that has since been repaired without its binary
+    /// changing in any way the fingerprint can see. Remembering it forever would turn one bad
+    /// moment into a permanent absence, and the user would have to know to press rescan to find
+    /// out. A week is long enough that a genuinely broken module is not retried on every launch,
+    /// and short enough that a repaired one comes back on its own.
+    /// </remarks>
+    public static readonly TimeSpan FailureRetryAfter = TimeSpan.FromDays(7);
+
+    /// <summary>
+    /// Read every module even when the index already knows it.
+    /// </summary>
+    /// <remarks>
+    /// The question the index cannot answer is "did somebody replace this file without changing
+    /// its length or its timestamp". Pressing rescan is how a user asks it, and the answer is
+    /// written back over whatever was remembered.
+    /// </remarks>
+    public bool ForceRescan { get; set; }
+
+    /// <summary>How many modules of the last scan were answered from the index.</summary>
+    public int LastScanFromIndex { get; private set; }
+
+    /// <summary>How many modules of the last scan were actually read.</summary>
+    public int LastScanProbed { get; private set; }
+
+    /// <summary>
+    /// Which modules the last scan had to read. A module that appears here on every run is a
+    /// fingerprint that never holds still, which is worth knowing rather than assuming.
+    /// </summary>
+    public IReadOnlyList<string> LastProbedPaths => _probedPaths;
+
+    private readonly List<string> _probedPaths = [];
+
+    /// <summary>
     /// How many modules are read at once.
     /// </summary>
     /// <remarks>
@@ -67,7 +111,31 @@ internal sealed class IsolatedPluginScanner
 
         var candidates = _enumerator.EnumerateCandidates(roots).ToList();
         var entries = new PluginScanEntry[candidates.Count];
+        var remembered = new PluginIndexEntry?[candidates.Count];
+
+        // What the index already knows, keyed by candidate. Loaded once rather than per module:
+        // the folder walk is the part that has to happen every time, and the answers are already
+        // on disk.
+        var known = new Dictionary<string, PluginIndexEntry>(StringComparer.OrdinalIgnoreCase);
+        if (Index is not null && !ForceRescan)
+        {
+            var loaded = Index.Load();
+            if (loaded.State == PluginIndexState.Loaded)
+            {
+                foreach (var entry in loaded.Index.Entries)
+                {
+                    known[entry.Path] = entry;
+                }
+            }
+        }
+
         int finished = 0;
+        int fromIndex = 0;
+
+        lock (_probedPaths)
+        {
+            _probedPaths.Clear();
+        }
 
         Parallel.For(
             0,
@@ -76,7 +144,29 @@ internal sealed class IsolatedPluginScanner
             index =>
             {
                 var candidate = candidates[index];
-                entries[index] = Inspect(candidate);
+                var fingerprint = PluginIndexStore.FingerprintOf(candidate);
+
+                if (!ForceRescan
+                    && !string.Equals(fingerprint, "missing", StringComparison.Ordinal)
+                    && known.TryGetValue(candidate, out var cached)
+                    && string.Equals(cached.Fingerprint, fingerprint, StringComparison.Ordinal)
+                    && (cached.Module is not null || FailureIsStillFresh(cached)))
+                {
+                    entries[index] = FromIndex(cached);
+                    remembered[index] = cached;
+                    Interlocked.Increment(ref fromIndex);
+                }
+                else
+                {
+                    var entry = Inspect(candidate);
+                    entries[index] = entry;
+                    remembered[index] = ToIndex(candidate, fingerprint, entry);
+
+                    lock (_probedPaths)
+                    {
+                        _probedPaths.Add(candidate);
+                    }
+                }
 
                 // Reported after the module is done, so the number is "modules read", not
                 // "modules started" - a progress line that outruns the work is a lie.
@@ -84,7 +174,76 @@ internal sealed class IsolatedPluginScanner
                 Progress?.Invoke($"{done}/{candidates.Count}  {System.IO.Path.GetFileName(candidate)}");
             });
 
+        LastScanFromIndex = fromIndex;
+        LastScanProbed = candidates.Count - fromIndex;
+
+        // Written only for the candidates that exist now. A module that has been uninstalled
+        // leaves nothing behind, so the index cannot grow without bound on a machine where
+        // plugins come and go.
+        Index?.Save(remembered.Where(entry => entry is not null).Select(entry => entry!));
+
         return entries;
+    }
+
+    /// <summary>Whether a remembered failure is recent enough to be believed.</summary>
+    private static bool FailureIsStillFresh(PluginIndexEntry cached)
+    {
+        if (cached.ScannedUtc <= 0)
+        {
+            return false;
+        }
+
+        var scanned = new DateTimeOffset(cached.ScannedUtc, TimeSpan.Zero);
+        return DateTimeOffset.UtcNow - scanned < FailureRetryAfter;
+    }
+
+    /// <summary>Rebuilds a scan entry from what the index remembered.</summary>
+    private static PluginScanEntry FromIndex(PluginIndexEntry remembered)
+    {
+        var module = remembered.Module;
+
+        if (module is null)
+        {
+            return new PluginScanEntry(
+                remembered.Path, null, remembered.Failure ?? "the module could not be read");
+        }
+
+        var classes = module.Classes
+            .Select(c => new PluginClass(c.Name, c.Category, c.ClassIndex, c.ClassId, c.Kind))
+            .ToList();
+
+        var descriptor = new PluginDescriptor(
+            module.BinaryPath,
+            module.BundlePath,
+            module.Vendor,
+            module.VendorUrl,
+            module.VendorEmail,
+            module.FactoryFlags,
+            classes);
+
+        return new PluginScanEntry(remembered.Path, descriptor, null);
+    }
+
+    /// <summary>Records what a scan just found, failures included.</summary>
+    private static PluginIndexEntry ToIndex(string candidate, string fingerprint, PluginScanEntry entry)
+    {
+        var descriptor = entry.Descriptor;
+
+        var module = descriptor is null
+            ? null
+            : new PluginIndexModule(
+                descriptor.BinaryPath,
+                descriptor.BundlePath,
+                descriptor.Vendor,
+                descriptor.VendorUrl,
+                descriptor.VendorEmail,
+                descriptor.FactoryFlags,
+                descriptor.Classes
+                    .Select(c => new PluginIndexClass(c.Name, c.Category, c.ClassIndex, c.ClassId, c.Kind))
+                    .ToList());
+
+        return new PluginIndexEntry(
+            candidate, fingerprint, module, entry.Failure, DateTimeOffset.UtcNow.UtcTicks);
     }
 
     /// <summary>Reads one module in a child process.</summary>

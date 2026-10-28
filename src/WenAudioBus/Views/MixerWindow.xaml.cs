@@ -25,6 +25,9 @@ public partial class MixerWindow : Window
 
     private MixerViewModel? Model => DataContext as MixerViewModel;
 
+    /// <summary>Opens the named snapshot library. The library is the mixer's own.</summary>
+    private void OnSnapshots(object sender, RoutedEventArgs e) => App.RequestSnapshots();
+
     /// <summary>
     /// Quick add for the master chain, from the output column.
     /// </summary>
