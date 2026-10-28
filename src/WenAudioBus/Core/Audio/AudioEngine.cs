@@ -126,6 +126,8 @@ internal sealed class AudioEngine : IDisposable
     private long _capturedFrames;
     private int _tracksWithSignal;
     private volatile float _busPeak;
+    private volatile float _inputPeak;
+    private volatile float _restoreGain;
     private int _writeFailures;
     private volatile bool _stop;
     private bool _disposed;
@@ -184,6 +186,28 @@ internal sealed class AudioEngine : IDisposable
 
     /// <summary>Peak of the most recent block on the mix bus, in linear amplitude.</summary>
     public float BusPeak => _busPeak;
+
+    /// <summary>
+    /// Peak of the most recent block as the captures delivered it, before any restore.
+    /// </summary>
+    /// <remarks>
+    /// The number that answers "is the plugin being handed real audio, and how much of it". A
+    /// carried application's session sits on the pin, so this is expected to be quiet — the point
+    /// is that it is non-zero and that it tracks the application's own level. Read together with
+    /// <see cref="RestoreGain"/> and <see cref="BusPeak"/> it says where a level was lost: quiet in
+    /// and quiet out with a gain of one means the pin was never compensated.
+    /// </remarks>
+    public float InputPeak => _inputPeak;
+
+    /// <summary>
+    /// The gain the last block was multiplied by to undo the pin, 1 when nothing was undone.
+    /// </summary>
+    /// <remarks>
+    /// Measured, because the restore is a division by a level the control plane observed, and an
+    /// observation that is stale or that came back as the pin itself makes the division come out at
+    /// one — a restore that silently does nothing. This is the number that shows it.
+    /// </remarks>
+    public float RestoreGain => _restoreGain;
 
     /// <summary>
     /// How many times a block arrived later than the device could wait for it.
@@ -372,6 +396,9 @@ internal sealed class AudioEngine : IDisposable
         {
             _mix.BeginBlock(frames);
 
+            float loudestIn = 0f;
+            float loudestGain = 0f;
+
             lock (_active)
             {
                 foreach (var track in _active.Values)
@@ -385,7 +412,21 @@ internal sealed class AudioEngine : IDisposable
                         continue;
                     }
 
-                    Makeup(_scratch, samples, track);
+                    float inPeak = Peak(_scratch, samples);
+                    float gain = Makeup(_scratch, samples, track);
+
+                    // The loudest capture and the largest restore of this block: with one track
+                    // they are that track's numbers, and with several they are the ones a listener
+                    // would notice first, which is what a diagnostic is for.
+                    if (inPeak > loudestIn)
+                    {
+                        loudestIn = inPeak;
+                    }
+
+                    if (gain > loudestGain)
+                    {
+                        loudestGain = gain;
+                    }
 
                     int index = track.Track.Index;
                     if (index >= 0 && index < _mix.TrackCount
@@ -420,6 +461,8 @@ internal sealed class AudioEngine : IDisposable
             Interlocked.Exchange(ref _capturedFrames, captured);
             Volatile.Write(ref _tracksWithSignal, heard);
             _busPeak = Peak(_mix.Bus, samples);
+            _inputPeak = loudestIn;
+            _restoreGain = loudestGain;
         }
 
         if (_render is null)
@@ -497,7 +540,7 @@ internal sealed class AudioEngine : IDisposable
     /// one block at +6 dBFS instead of an 80 dB burst; it never engages on a consistent block.
     /// </para>
     /// </remarks>
-    private static void Makeup(float[] buffer, int samples, ActiveTrack track)
+    private static float Makeup(float[] buffer, int samples, ActiveTrack track)
     {
         float wanted = Math.Clamp(track.Volume, 0f, 1f);
         float divisor = Math.Clamp(track.SessionVolume, SessionCeiling, 1f);
@@ -505,7 +548,7 @@ internal sealed class AudioEngine : IDisposable
 
         if (Math.Abs(gain - 1f) < 1e-4f)
         {
-            return;
+            return 1f;
         }
 
         if (gain > 1f)
@@ -534,6 +577,8 @@ internal sealed class AudioEngine : IDisposable
         {
             buffer[i] *= gain;
         }
+
+        return gain;
     }
 
     /// <summary>The loudest a restored block is allowed to leave, so one stale divisor cannot clip.</summary>

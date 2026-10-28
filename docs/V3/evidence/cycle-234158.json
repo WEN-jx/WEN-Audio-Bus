@@ -1,0 +1,198 @@
+{
+  "filter": "WenAudioProbe",
+  "plugin": "ValhallaFreqEcho",
+  "carriedAfterMs": 404,
+  "cycles": [
+    {
+      "cycle": 1,
+      "offPeak": 0.004978806,
+      "onPeak": 0.001421415,
+      "differed": true,
+      "carried": true,
+      "blocks": 209,
+      "stalls": 0
+    },
+    {
+      "cycle": 2,
+      "offPeak": 0.004978806,
+      "onPeak": 0.00142137,
+      "differed": true,
+      "carried": true,
+      "blocks": 267,
+      "stalls": 0
+    },
+    {
+      "cycle": 3,
+      "offPeak": 0.004978806,
+      "onPeak": 0.001421274,
+      "differed": true,
+      "carried": true,
+      "blocks": 324,
+      "stalls": 0
+    },
+    {
+      "cycle": 4,
+      "offPeak": 0.004978806,
+      "onPeak": 0.001421689,
+      "differed": true,
+      "carried": true,
+      "blocks": 381,
+      "stalls": 0
+    },
+    {
+      "cycle": 5,
+      "offPeak": 0.004978806,
+      "onPeak": 0.001421274,
+      "differed": true,
+      "carried": true,
+      "blocks": 440,
+      "stalls": 0
+    },
+    {
+      "cycle": 6,
+      "offPeak": 0.004978806,
+      "onPeak": 0.001421452,
+      "differed": true,
+      "carried": true,
+      "blocks": 496,
+      "stalls": 0
+    },
+    {
+      "cycle": 7,
+      "offPeak": 0.004978806,
+      "onPeak": 0.001421586,
+      "differed": true,
+      "carried": true,
+      "blocks": 553,
+      "stalls": 0
+    },
+    {
+      "cycle": 8,
+      "offPeak": 0.004978806,
+      "onPeak": 0.001421304,
+      "differed": true,
+      "carried": true,
+      "blocks": 611,
+      "stalls": 0
+    },
+    {
+      "cycle": 9,
+      "offPeak": 0.004978806,
+      "onPeak": 0.001421289,
+      "differed": true,
+      "carried": true,
+      "blocks": 668,
+      "stalls": 0
+    },
+    {
+      "cycle": 10,
+      "offPeak": 0.004978806,
+      "onPeak": 0.001421452,
+      "differed": true,
+      "carried": true,
+      "blocks": 727,
+      "stalls": 0
+    },
+    {
+      "cycle": 11,
+      "offPeak": 0.004978806,
+      "onPeak": 0.001421511,
+      "differed": true,
+      "carried": true,
+      "blocks": 783,
+      "stalls": 0
+    },
+    {
+      "cycle": 12,
+      "offPeak": 0.004978806,
+      "onPeak": 0.001421244,
+      "differed": true,
+      "carried": true,
+      "blocks": 841,
+      "stalls": 0
+    },
+    {
+      "cycle": 13,
+      "offPeak": 0.004978806,
+      "onPeak": 0.001421289,
+      "differed": true,
+      "carried": true,
+      "blocks": 898,
+      "stalls": 0
+    },
+    {
+      "cycle": 14,
+      "offPeak": 0.004978806,
+      "onPeak": 0.001421252,
+      "differed": true,
+      "carried": true,
+      "blocks": 956,
+      "stalls": 0
+    },
+    {
+      "cycle": 15,
+      "offPeak": 0.004978806,
+      "onPeak": 0.001421326,
+      "differed": true,
+      "carried": true,
+      "blocks": 1014,
+      "stalls": 0
+    },
+    {
+      "cycle": 16,
+      "offPeak": 0.004978806,
+      "onPeak": 0.001421541,
+      "differed": true,
+      "carried": true,
+      "blocks": 1070,
+      "stalls": 0
+    },
+    {
+      "cycle": 17,
+      "offPeak": 0.004978806,
+      "onPeak": 0.001421318,
+      "differed": true,
+      "carried": true,
+      "blocks": 1128,
+      "stalls": 0
+    },
+    {
+      "cycle": 18,
+      "offPeak": 0.004978806,
+      "onPeak": 0.001421637,
+      "differed": true,
+      "carried": true,
+      "blocks": 1185,
+      "stalls": 0
+    },
+    {
+      "cycle": 19,
+      "offPeak": 0.004978806,
+      "onPeak": 0.001421586,
+      "differed": true,
+      "carried": true,
+      "blocks": 1243,
+      "stalls": 0
+    },
+    {
+      "cycle": 20,
+      "offPeak": 0.004978806,
+      "onPeak": 0.001421259,
+      "differed": true,
+      "carried": true,
+      "blocks": 1301,
+      "stalls": 0
+    }
+  ],
+  "everyOffDiffered": true,
+  "everyOnCarried": true,
+  "worstOffMs": 340,
+  "removed": true,
+  "carriedAfterRemove": false,
+  "readded": true,
+  "carriedAfterReadd": true,
+  "stillFlowing": true,
+  "rowVolume": 0.062245533,
+  "blocks": 2188,
+  "stalls": 0
+}

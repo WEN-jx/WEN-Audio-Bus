@@ -112,7 +112,10 @@ internal static class Program
             return mode switch
             {
                 "--live" => Live(model, filter),
+                "--picker" => Picker(model, dispatcher, filter, module, outDir),
                 "--chain" => Chain(model, dispatcher, filter, module, seconds, outDir),
+                "--cycle" => Cycle(model, dispatcher, filter, module, outDir),
+                "--level" => Level(model, dispatcher, filter, module, outDir),
                 "--revert" => Revert(model, dispatcher, filter),
                 _ => Usage(),
             };
@@ -304,6 +307,374 @@ internal static class Program
     }
 
     // ------------------------------------------------------------------
+    // --cycle : disable stops at once; start/stop repeatedly; remove releases
+    // ------------------------------------------------------------------
+    /// <summary>
+    /// The acceptance questions a single "it loaded" run does not answer: does switching a plugin
+    /// off stop the processing in the next block, does doing it twenty times in a row stay stable,
+    /// does removing a plugin let go of the application, and does adding one again recover.
+    /// </summary>
+    private static int Cycle(MixerViewModel model, Dispatcher dispatcher, string filter, string? module, string outDir)
+    {
+        var row = model.MixerChannels.FirstOrDefault(r =>
+            r.DisplayName.Contains(filter, StringComparison.OrdinalIgnoreCase));
+
+        if (row is null)
+        {
+            Console.WriteLine($"no mixer channel matches '{filter}'. Start one first (WenAudioProbe --tone).");
+            return 1;
+        }
+
+        Console.WriteLine($"target : {row.DisplayName} (pid {row.ProcessId})");
+
+        model.Plugins.ScanPlugins();
+        Console.WriteLine($"scan   : {model.Plugins.Available.Count} plugin(s)");
+
+        var plugin = module is null
+            ? model.Plugins.Available.FirstOrDefault()
+            : model.Plugins.Available.FirstOrDefault(p =>
+                p.BundlePath.Contains(module, StringComparison.OrdinalIgnoreCase));
+
+        if (plugin is null)
+        {
+            Console.WriteLine($"no plugin matches '{module ?? "(any)"}'");
+            return 1;
+        }
+
+        Console.WriteLine($"plugin : {plugin.DisplayName}");
+
+        // ---- 1. add, and time how long the audio path takes to actually carry it ----
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        bool added = model.Plugins.AddPluginToChain(row.Key, plugin);
+
+        long carriedMs = -1;
+        for (int i = 0; i < 60 && carriedMs < 0; i++)
+        {
+            Pump(dispatcher, TimeSpan.FromMilliseconds(100));
+            if (row.CaptureActive)
+            {
+                carriedMs = watch.ElapsedMilliseconds;
+            }
+        }
+
+        watch.Stop();
+        Pump(dispatcher, TimeSpan.FromSeconds(1.5));
+
+        Console.WriteLine();
+        Console.WriteLine("=== 1. 点击添加 → 通路接管耗时 ===");
+        Console.WriteLine($"  added={added}  carried after {carriedMs} ms  ({row.CaptureActive})");
+        Console.WriteLine($"  row: volume={row.Volume:0.000000} gain={row.Gain:0.000} muted={row.Mute}");
+        Console.WriteLine($"  engine: blocks={model.AudioPath?.Blocks ?? 0} "
+            + $"captured={model.AudioPath?.CapturedFrames ?? 0} "
+            + $"signal={model.AudioPath?.TracksWithSignal ?? 0}");
+        Console.WriteLine($"  level : 捕获 {(model.AudioPath?.InputPeak ?? 0f):0.000000000} "
+            + $"× {(model.AudioPath?.RestoreGain ?? 0f):0.0} → 总线 {(model.AudioPath?.BusPeak ?? 0f):0.000000000}");
+
+        var chain = model.Plugins.FindRow(row.Key);
+        var slot = chain?.Chain.Slots.FirstOrDefault();
+
+        if (slot is null)
+        {
+            Console.WriteLine("  no slot in the chain; nothing to cycle");
+            return 1;
+        }
+
+        // ---- 2. twenty start/stop cycles: does it stay stable, and does off take effect now? ----
+        Console.WriteLine();
+        Console.WriteLine("=== 2. 连续启停 20 次 ===");
+        var cycles = new List<Dictionary<string, object?>>();
+        bool everyOffDiffered = true;
+        bool everyOnCarried = true;
+        long worstOffMs = 0;
+
+        for (int i = 1; i <= 20; i++)
+        {
+            // Switch off, then read the very next thing the engine produced. The bus peak is the
+            // peak of the last block, so a change here means the switch took effect at once
+            // rather than at the next reconcile.
+            var offWatch = System.Diagnostics.Stopwatch.StartNew();
+            slot.Bypassed = true;
+            Pump(dispatcher, TimeSpan.FromMilliseconds(250));
+            double offPeak = model.AudioPath?.BusPeak ?? 0f;
+            offWatch.Stop();
+
+            slot.Bypassed = false;
+            Pump(dispatcher, TimeSpan.FromMilliseconds(250));
+            double onPeak = model.AudioPath?.BusPeak ?? 0f;
+
+            bool differed = Math.Abs(offPeak - onPeak) > 1e-9;
+            everyOffDiffered &= differed;
+            everyOnCarried &= row.CaptureActive;
+
+            if (differed)
+            {
+                worstOffMs = Math.Max(worstOffMs, offWatch.ElapsedMilliseconds);
+            }
+
+            if (i <= 3 || i % 5 == 0)
+            {
+                Console.WriteLine($"  #{i,2}  off: peak {offPeak:0.000000000} state {slot.StateText,-8} "
+                    + $"| on: peak {onPeak:0.000000000}  carried={(row.CaptureActive ? "yes" : "no")}");
+            }
+
+            cycles.Add(new Dictionary<string, object?>
+            {
+                ["cycle"] = i,
+                ["offPeak"] = Math.Round(offPeak, 9),
+                ["onPeak"] = Math.Round(onPeak, 9),
+                ["differed"] = differed,
+                ["carried"] = row.CaptureActive,
+                ["blocks"] = model.AudioPath?.Blocks ?? 0,
+                ["stalls"] = model.AudioPath?.Stalls ?? 0,
+            });
+        }
+
+        var afterCycles = model.AudioPath;
+        Console.WriteLine($"  20 次后: blocks={afterCycles?.Blocks ?? 0} stalls={afterCycles?.Stalls ?? 0} "
+            + $"state={slot.StateText}  status={afterCycles?.Status}");
+
+        // ---- 3. remove: the plugin must stop, and the application must be let go ----
+        Console.WriteLine();
+        Console.WriteLine("=== 3. 移除插件 ===");
+        model.Plugins.SelectedChain = chain;
+        bool removed = slot.Remove();
+        Pump(dispatcher, TimeSpan.FromSeconds(4));
+
+        var afterRemove = model.AudioPath;
+
+        // Read the answers now, not in the conclusion: the row is a live object and re-reading it
+        // later would answer the fourth question instead of the third.
+        bool carriedAfterRemove = row.CaptureActive;
+        Console.WriteLine($"  removed={removed}  chain now {model.Plugins.FindRow(row.Key)?.Chain.Slots.Count ?? 0} plugin(s)");
+        Console.WriteLine($"  carried={carriedAfterRemove}  inserts={row.HasInserts}  status={afterRemove?.Status}");
+
+        // ---- 4. add again: recovery ----
+        Console.WriteLine();
+        Console.WriteLine("=== 4. 再次添加（异常恢复）===");
+        bool readded = model.Plugins.AddPluginToChain(row.Key, plugin);
+        Pump(dispatcher, TimeSpan.FromSeconds(5));
+
+        var afterReadd = model.AudioPath;
+        bool carriedAfterReadd = row.CaptureActive;
+        long blocksAfterReadd = afterReadd?.Blocks ?? 0;
+
+        Console.WriteLine($"  added={readded}  chain {model.Plugins.FindRow(row.Key)?.Chain.Slots.Count ?? 0} plugin(s) "
+            + $"carried={carriedAfterReadd}");
+        Console.WriteLine($"  blocks={blocksAfterReadd} signal={afterReadd?.TracksWithSignal ?? 0} "
+            + $"peak={(afterReadd?.BusPeak ?? 0f):0.000000000}");
+
+        Pump(dispatcher, TimeSpan.FromSeconds(2));
+        bool stillFlowing = (model.AudioPath?.Blocks ?? 0) > blocksAfterReadd;
+
+        Console.WriteLine();
+        Console.WriteLine("=== 结论 ===");
+        Console.WriteLine($"点击后通路接管      : {carriedMs >= 0} ({carriedMs} ms)");
+        Console.WriteLine($"禁用立即改变声音    : {everyOffDiffered}");
+        Console.WriteLine($"20 次启停全程承载   : {everyOnCarried}");
+        Console.WriteLine($"移除后释放该应用    : {removed && !carriedAfterRemove}");
+        Console.WriteLine($"再次添加恢复正常    : {readded && carriedAfterReadd && stillFlowing}");
+
+        var report = new Dictionary<string, object?>
+        {
+            ["filter"] = filter,
+            ["plugin"] = plugin.DisplayName,
+            ["carriedAfterMs"] = carriedMs,
+            ["cycles"] = cycles,
+            ["everyOffDiffered"] = everyOffDiffered,
+            ["everyOnCarried"] = everyOnCarried,
+            ["worstOffMs"] = worstOffMs,
+            ["removed"] = removed,
+            ["carriedAfterRemove"] = carriedAfterRemove,
+            ["readded"] = readded,
+            ["carriedAfterReadd"] = carriedAfterReadd,
+            ["stillFlowing"] = stillFlowing,
+            ["rowVolume"] = row.Volume,
+            ["blocks"] = model.AudioPath?.Blocks ?? 0,
+            ["stalls"] = model.AudioPath?.Stalls ?? 0,
+        };
+
+        var path = Path.Combine(outDir, $"cycle-{DateTime.Now:HHmmss}.json");
+        File.WriteAllText(path, JsonSerializer.Serialize(report, Json), new UTF8Encoding(false));
+        Console.WriteLine();
+        Console.WriteLine("evidence : " + path);
+
+        bool ok = carriedMs >= 0 && everyOffDiffered && everyOnCarried
+            && removed && !row.CaptureActive && readded && row.CaptureActive && stillFlowing;
+
+        return ok ? 0 : 1;
+    }
+
+    // ------------------------------------------------------------------
+    // --level : where does the level go, one stage at a time
+    // ------------------------------------------------------------------
+    /// <summary>
+    /// Walks the audio path with a known tone and prints what each stage hands to the next: what the
+    /// capture delivered, what the restore multiplied it by, what the track summed, what left the
+    /// bus. An empty chain comes first, so a level lost before the plugin is never blamed on it.
+    /// </summary>
+    private static int Level(MixerViewModel model, Dispatcher dispatcher, string filter, string? module, string outDir)
+    {
+        var row = model.MixerChannels.FirstOrDefault(r =>
+            r.DisplayName.Contains(filter, StringComparison.OrdinalIgnoreCase));
+
+        if (row is null)
+        {
+            Console.WriteLine($"no mixer channel matches '{filter}'. Start one first (WenAudioProbe --tone).");
+            return 1;
+        }
+
+        Console.WriteLine($"target : {row.DisplayName} (pid {row.ProcessId})");
+
+        void Read(string label)
+        {
+            var audio = model.AudioPath;
+            Console.WriteLine($"  {label,-16} fader={row.Fader:0.00} vol={row.Volume:0.000000} "
+                + $"gain={row.Gain:0.00} | 捕获 {(audio?.InputPeak ?? 0f):0.000000000} "
+                + $"×{audio?.RestoreGain ?? 0f,7:0.0} → 总线 {(audio?.BusPeak ?? 0f):0.000000000}"
+                + (row.CaptureActive ? string.Empty : "   [未承载]"));
+        }
+
+        Console.WriteLine();
+        Console.WriteLine("=== A. 空链（只靠推子过 100% 让通路承载）===");
+
+        // A channel with no plugin is not carried at all, so this first reading needs a reason for
+        // the path to take the application: a fader past unity, which only the graph can deliver.
+        row.Fader = 2f;
+        Pump(dispatcher, TimeSpan.FromSeconds(6));
+        Read("A 空链 gain=2");
+
+        Console.WriteLine();
+        Console.WriteLine("=== B. 加一个真实插件 ===");
+        model.Plugins.ScanPlugins();
+        Console.WriteLine($"  scan: {model.Plugins.Available.Count} plugin(s)");
+
+        var plugin = module is null
+            ? model.Plugins.Available.FirstOrDefault()
+            : model.Plugins.Available.FirstOrDefault(p =>
+                p.BundlePath.Contains(module, StringComparison.OrdinalIgnoreCase));
+
+        if (plugin is null)
+        {
+            Console.WriteLine($"  no plugin matches '{module ?? "(any)"}'");
+            return 1;
+        }
+
+        bool added = model.Plugins.AddPluginToChain(row.Key, plugin);
+        Pump(dispatcher, TimeSpan.FromSeconds(6));
+        Console.WriteLine($"  added={added}  {plugin.DisplayName}");
+        Read("B 插件处理中");
+
+        var chain = model.Plugins.FindRow(row.Key);
+        var slot = chain?.Chain.Slots.FirstOrDefault();
+
+        if (slot is not null)
+        {
+            Console.WriteLine();
+            Console.WriteLine("=== C. 旁路该插件 ===");
+            slot.Bypassed = true;
+            Pump(dispatcher, TimeSpan.FromSeconds(3));
+            Read($"C 旁路({slot.StateText})");
+
+            Console.WriteLine();
+            Console.WriteLine("=== D. 恢复该插件 ===");
+            slot.Bypassed = false;
+            Pump(dispatcher, TimeSpan.FromSeconds(3));
+            Read($"D 处理({slot.StateText})");
+
+            Console.WriteLine();
+            Console.WriteLine("=== E. 移除该插件（回到空链）===");
+            model.Plugins.SelectedChain = chain;
+            slot.Remove();
+            Pump(dispatcher, TimeSpan.FromSeconds(5));
+            Read("E 空链");
+        }
+
+        Console.WriteLine();
+        Console.WriteLine("音源本身是 440 Hz / 幅度 0.08 的单声道循环音，立体声后峰值约 0.16。");
+        Console.WriteLine("承载时会话被压到 -80 dB（0.0001），所以 in 应该在 8e-6 附近，×10000 还原后约为 0.08。");
+
+        return 0;
+    }
+
+    // ------------------------------------------------------------------
+    // --picker : the compact panel's own route to a plugin, walked for real
+    // ------------------------------------------------------------------
+    /// <summary>
+    /// Drives the picker the compact panel opens: scan the real folders, pick a plugin, insert it.
+    /// </summary>
+    /// <remarks>
+    /// The compact panel and the full mixer share one rack, so they must agree about what was found
+    /// and about what an insert did. This walks the compact route — the quick picker — rather than
+    /// the rack's, and reports both, because "it works in the rack" is not the same claim.
+    /// </remarks>
+    private static int Picker(MixerViewModel model, Dispatcher dispatcher, string filter, string? module, string outDir)
+    {
+        var row = model.MixerChannels.FirstOrDefault(r =>
+            r.DisplayName.Contains(filter, StringComparison.OrdinalIgnoreCase));
+
+        if (row is null)
+        {
+            Console.WriteLine($"no mixer channel matches '{filter}'.");
+            return 1;
+        }
+
+        Console.WriteLine($"target : {row.DisplayName}");
+
+        var picker = new PluginPickerViewModel(model.Plugins, row.Key, row.DisplayName);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        model.Plugins.ScanPlugins();
+        watch.Stop();
+
+        Console.WriteLine($"scan   : {model.Plugins.Available.Count} plugin(s) in {watch.ElapsedMilliseconds} ms");
+        Console.WriteLine($"empty? : {picker.IsEmpty}  hint: {picker.EmptyHint}");
+
+        var chosen = module is null
+            ? model.Plugins.Available.FirstOrDefault()
+            : model.Plugins.Available.FirstOrDefault(p =>
+                p.BundlePath.Contains(module, StringComparison.OrdinalIgnoreCase));
+
+        if (chosen is null)
+        {
+            Console.WriteLine($"no plugin matches '{module}'");
+            return 1;
+        }
+
+        picker.Selected = chosen;
+        Console.WriteLine($"chosen : {chosen.DisplayName}  can insert: {picker.CanInsert}");
+
+        bool added = picker.Insert();
+        Console.WriteLine($"insert : {added}   status: {picker.StatusText}");
+
+        Pump(dispatcher, TimeSpan.FromSeconds(6));
+
+        var audio = model.AudioPath;
+        var chainRow = model.Plugins.FindRow(row.Key);
+        Console.WriteLine($"chain  : {chainRow?.Chain.Slots.Count ?? 0} plugin(s)");
+        Console.WriteLine($"engine : {audio?.Status ?? "(not created)"}  blocks={audio?.Blocks ?? 0} "
+            + $"signal={audio?.TracksWithSignal ?? 0} peak={(audio?.BusPeak ?? 0f):0.000000}");
+        Console.WriteLine($"row    : inserts={(row.HasInserts ? "yes" : "no")} captured={(row.CaptureActive ? "yes" : "no")}");
+
+        var report = new Dictionary<string, object?>
+        {
+            ["filter"] = filter,
+            ["plugin"] = chosen.DisplayName,
+            ["inserted"] = added,
+            ["status"] = picker.StatusText,
+            ["blocks"] = audio?.Blocks ?? 0,
+            ["signal"] = audio?.TracksWithSignal ?? 0,
+            ["peak"] = audio?.BusPeak ?? 0f,
+            ["carried"] = row.CaptureActive,
+        };
+
+        var path = Path.Combine(outDir, $"picker-{DateTime.Now:HHmmss}.json");
+        File.WriteAllText(path, JsonSerializer.Serialize(report, Json), new UTF8Encoding(false));
+        Console.WriteLine("evidence : " + path);
+
+        picker.Detach();
+        return added && row.CaptureActive ? 0 : 1;
+    }
+
+    // ------------------------------------------------------------------
     // --revert : put an application's sessions back the way Windows expects
     // ------------------------------------------------------------------
     private static int Revert(MixerViewModel model, Dispatcher dispatcher, string filter)
@@ -340,8 +711,8 @@ internal static class Program
 
     private static int Usage()
     {
-        Console.WriteLine("usage: WenChainLab [--live | --chain --module <name> | --revert] "
-            + "[--name exe] [--seconds N] [--out dir]");
+        Console.WriteLine("usage: WenChainLab [--live | --chain --module <name> | --cycle --module <name> "
+            + "| --level --module <name> | --revert] [--name exe] [--seconds N] [--out dir]");
         return 1;
     }
 

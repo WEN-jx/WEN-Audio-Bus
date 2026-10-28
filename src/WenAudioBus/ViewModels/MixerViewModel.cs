@@ -239,7 +239,8 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
                  + $"   ·   opening {_audio?.PendingOpens ?? 0}"
                  + (_audio is null
                      ? string.Empty
-                     : $"   ·   captured {_audio.CapturedFrames} frames   ·   signal {_audio.TracksWithSignal}/{_carried.Count}   ·   peak {_audio.BusPeak:0.0000}")
+                     : $"   ·   captured {_audio.CapturedFrames} frames   ·   signal {_audio.TracksWithSignal}/{_carried.Count}"
+                       + $"   ·   捕获峰值 {_audio.InputPeak:0.000000} ×{_audio.RestoreGain:0.0} → 总线 {_audio.BusPeak:0.0000}")
                  + (_audioNote.Length > 0 ? Environment.NewLine + _audioNote : string.Empty);
         }
     }
@@ -795,7 +796,7 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
                     candidate.ProcessId,
                     candidate.Mute,
                     0,
-                    candidate.Volume,
+                    LevelFor(candidate.Key, candidate.Volume),
                     DivisorFor(candidate.Key)))
                 .ToList();
 
@@ -831,6 +832,31 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     /// </remarks>
     private float DivisorFor(string key) =>
         _divisor.TryGetValue(key, out float divisor) ? divisor : AudioEngine.SessionCeiling;
+
+    /// <summary>
+    /// The level an application's track asks the engine to restore, for one application.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Unity, not the number the session reports.</b> A carried application's session is sitting
+    /// on WEN's pin, so the level the discovery reads back from it is the pin itself — 1e-4. Asking
+    /// the engine for that level cancels the restore exactly: it divides the captured block by the
+    /// pin and then multiplies it by the same pin, and the application reaches the output 80 dB
+    /// down, which is another way of saying silent. Measured on a 440 Hz tone at 0.08, the master
+    /// bus peaked at 1.66e-5 instead of the 0.16 it should have been.
+    /// </para>
+    /// <para>
+    /// The level a user chose is not lost when the pin goes on: <see cref="AudioAppViewModel.Fader"/>
+    /// becomes WEN's gain from that moment, seeded from the level the application had, and the
+    /// graph's track applies it. Unity is therefore the honest request here — put back what the pin
+    /// removed, and let the fader say how loud the result is.
+    /// </para>
+    /// <para>
+    /// An application that is not carried keeps reporting its own level, which is also what its
+    /// session holds, so the two are the same number and nothing changes for it.
+    /// </para>
+    /// </remarks>
+    private float LevelFor(string key, float observed) => _carried.Contains(key) ? 1f : observed;
 
     /// <summary>Lowers every live session of an application and remembers what to put back.</summary>
     private bool Pin(string key, uint processId, IReadOnlyList<AudioSessionSnapshot> sessions)
