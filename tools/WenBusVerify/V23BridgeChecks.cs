@@ -107,7 +107,12 @@ internal static class V23BridgeChecks
             bool allowed =
                 relative.StartsWith("Integration/", StringComparison.OrdinalIgnoreCase)
                 || relative.StartsWith(BridgeDirectory + "/", StringComparison.OrdinalIgnoreCase)
-                || relative.Equals(BridgeDirectory + "/PluginBridgeProtocol.cs", StringComparison.OrdinalIgnoreCase);
+                || relative.Equals(BridgeDirectory + "/PluginBridgeProtocol.cs", StringComparison.OrdinalIgnoreCase)
+
+                // V3-9's published internal master: one file, one mapped file, no Platform surface.
+                // Allowed by name rather than by directory, and inventoried by V3-R-STA-002, so the
+                // N-12 exception stays as narrow here as it is in S1-STA-004.
+                || relative.Equals("Core/Audio/MasterTap.cs", StringComparison.OrdinalIgnoreCase);
 
             var text = File.ReadAllText(file);
 

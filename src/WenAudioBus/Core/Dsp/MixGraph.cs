@@ -1,3 +1,4 @@
+using WenAudioBus.Core.Dsp.Routing;
 using WenAudioBus.Core.Dsp.Stages;
 
 namespace WenAudioBus.Core.Dsp;
@@ -57,6 +58,15 @@ internal sealed class MixGraph : IDisposable
     private readonly PluginChain _masterChain = new();
     private readonly DspEngine _masterEngine = new();
 
+    /// <summary>The numbered bus space. Bus 0 is the master, and it is what <see cref="Bus"/> reads.</summary>
+    private readonly BusSpace _buses;
+
+    /// <summary>
+    /// The sends. Edited only through <see cref="AddSend"/> and <see cref="RemoveSend"/>, both of
+    /// which take the process gate.
+    /// </summary>
+    private readonly List<SendSpec> _sends = new();
+
     /// <summary>
     /// The built-in output compressor. It is not part of <see cref="_masterChain"/>: it belongs to
     /// the product, not to the user's plugin rack, and it must survive the rack being bypassed or
@@ -67,7 +77,6 @@ internal sealed class MixGraph : IDisposable
     private OutputCompressorMode _outputMode = OutputCompressorMode.Off;
 
     private DspFormat _format;
-    private float[] _bus;
     private float[] _scratch;
     private int _maxFrames;
     private int _blockFrames;
@@ -90,8 +99,11 @@ internal sealed class MixGraph : IDisposable
         WarningTracks = warningTracks > 0 ? Math.Min(warningTracks, MaxTracks) : DefaultWarningTracks;
 
         _maxFrames = format.MaxBlockFrames;
-        _bus = new float[_maxFrames * format.Channels];
         _scratch = new float[_maxFrames * format.Channels];
+
+        // The bus space owns the master buffer, which is what makes every bus, including the master,
+        // one numbered destination rather than a special case.
+        _buses = new BusSpace(format);
 
         _masterChain.SetFormat(format);
         _masterChain.ApplyTo(_masterEngine);
@@ -186,8 +198,24 @@ internal sealed class MixGraph : IDisposable
     /// <summary>True when the built-in compressor is the one processing the output.</summary>
     public bool OutputCompressorEnabled => _outputMode == OutputCompressorMode.Native;
 
-    /// <summary>The summed bus. Valid once <see cref="EndBlock"/> has run for the current block.</summary>
-    public float[] Bus => _bus;
+    /// <summary>
+    /// The master bus: the sum, after <see cref="EndBlock"/> has run for the current block.
+    /// </summary>
+    /// <remarks>
+    /// Bus 0, which is the buffer the device is fed and the buffer the master tap publishes. It is
+    /// the same array the mixer has always read; what changed is that it is now one numbered
+    /// destination among several rather than a field of its own.
+    /// </remarks>
+    public float[] Bus => _buses.Master;
+
+    /// <summary>The numbered bus space.</summary>
+    public BusSpace Buses => _buses;
+
+    /// <summary>The sends, in the order they were added.</summary>
+    public IReadOnlyList<SendSpec> Sends => _sends;
+
+    /// <summary>How many sends there are.</summary>
+    public int SendCount => _sends.Count;
 
     /// <summary>Frames the last block honoured, after clamping to the format's maximum.</summary>
     public int LastOutputFrames { get; private set; }
@@ -332,7 +360,9 @@ internal sealed class MixGraph : IDisposable
     {
         get
         {
-            int count = 2;
+            // One scratch plus the buses that have been routed to. A mix that never routes holds
+            // the master alone, which is what it held before routing existed.
+            int count = 1 + _buses.LiveCount;
             foreach (var track in _tracks)
             {
                 count += track.Engine.LiveBufferCount;
@@ -402,6 +432,18 @@ internal sealed class MixGraph : IDisposable
                 _tracks[j].Index = j;
             }
 
+            // Sends address a track by position, and every position after the removed one just
+            // moved. A send left pointing at the old index would silently tap a different track,
+            // which is a routing change nobody made.
+            _sends.RemoveAll(send => send.TrackIndex == i);
+            foreach (var send in _sends)
+            {
+                if (send.TrackIndex > i)
+                {
+                    send.TrackIndex--;
+                }
+            }
+
             removed.Dispose();
             Replan();
             return true;
@@ -451,13 +493,138 @@ internal sealed class MixGraph : IDisposable
         _masterChain.RefreshEngine(_masterEngine);
     }
 
+    // ------------------------------------------------------------------
+    // Routing: which bus a track feeds, and what else it is copied to
+    // ------------------------------------------------------------------
+
+    /// <summary>The bus a track feeds, or the master when the track is unknown.</summary>
+    public BusId BusOf(string name)
+    {
+        var track = FindTrack(name);
+        return track?.OutputBus ?? BusId.Master;
+    }
+
+    /// <summary>
+    /// Points a track's output at a bus, allocating that bus's buffer as part of the same edit.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// This moves the track's signal; it does not add a copy. See <see cref="SendSpec"/> for the
+    /// difference and for why the two are separate operations.
+    /// </para>
+    /// <para>
+    /// <b>Why it takes the process gate.</b> Changing where a track's audio goes is a structural
+    /// edit of the graph — the same class of change as adding a plugin or retiring a stage. Pure
+    /// Data's rule, which the map made explicit, is that <i>every</i> structural edit goes through
+    /// the same door rather than only the ones that involve plugins: a send added while a block is
+    /// being summed would be writing into a buffer the block is reading. The hold is one block, so
+    /// this waits at most that long on an edit a person triggered by hand.
+    /// </para>
+    /// </remarks>
+    public bool SetTrackBus(string name, BusId bus)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        if (!bus.IsValid)
+        {
+            return false;
+        }
+
+        lock (DspProcessGate.Gate)
+        {
+            var track = FindTrack(name);
+            if (track is null)
+            {
+                return false;
+            }
+
+            // Allocate before the assignment, so the audio path cannot see a bus without a buffer.
+            _buses.Ensure(bus);
+            track.OutputBus = bus;
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Adds a send from a track to a bus.
+    /// </summary>
+    /// <returns>The send, so the caller can hold it and remove it later.</returns>
+    public SendSpec? AddSend(int trackIndex, BusId target, float level = 1f, bool preFader = false)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        if (trackIndex < 0 || trackIndex >= _tracks.Count || !target.IsValid)
+        {
+            return null;
+        }
+
+        lock (DspProcessGate.Gate)
+        {
+            // A second send to the same bus from the same track at the same tap would be a level
+            // that quietly doubled. Re-pointing the existing one is what a user means.
+            foreach (var existing in _sends)
+            {
+                if (existing.TrackIndex == trackIndex
+                    && existing.Target.Number == target.Number
+                    && existing.PreFader == preFader)
+                {
+                    existing.Level = level;
+                    return existing;
+                }
+            }
+
+            _buses.Ensure(target);
+            var send = new SendSpec(trackIndex, target, level, preFader);
+            _sends.Add(send);
+            return send;
+        }
+    }
+
+    /// <summary>Removes a send.</summary>
+    public bool RemoveSend(SendSpec send)
+    {
+        ArgumentNullException.ThrowIfNull(send);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        lock (DspProcessGate.Gate)
+        {
+            if (!_sends.Remove(send))
+            {
+                return false;
+            }
+
+            if (!_sends.Any(other => other.Target.Number == send.Target.Number))
+            {
+                _buses.Unreference(send.Target);
+            }
+
+            return true;
+        }
+    }
+
+    /// <summary>The sends from one track, in the order they were added.</summary>
+    public IReadOnlyList<SendSpec> SendsFrom(int trackIndex)
+        => _sends.Where(send => send.TrackIndex == trackIndex).ToList();
+
+    /// <summary>
+    /// Why audio is being lost to the routing, or null when it is not.
+    /// </summary>
+    /// <remarks>
+    /// A bus with no buffer is a control-plane bug, and the one thing the product must not do with
+    /// it is drop the audio silently. This is the string the host puts in front of the user.
+    /// </remarks>
+    public string? RoutingProblems => _buses.RoutingProblems;
+
     /// <summary>Changes the format, rebuilding the mix's own buffers and every track's configuration.</summary>
     public void SetFormat(DspFormat format)
     {
         _format = format;
         _maxFrames = format.MaxBlockFrames;
-        _bus = new float[_maxFrames * format.Channels];
         _scratch = new float[_maxFrames * format.Channels];
+
+        // Every bus that has been routed to is reallocated at the new block size; the ones nobody
+        // has pointed at stay unallocated, so a mix that never routes holds one buffer, not sixteen.
+        _buses.SetFormat(format);
 
         foreach (var track in _tracks)
         {
@@ -505,7 +672,9 @@ internal sealed class MixGraph : IDisposable
 
         if (frames > 0)
         {
-            Array.Clear(_bus, 0, frames * _format.Channels);
+            // Every live bus, not just the master: a bus left holding last block's audio would make
+            // a send accumulate into a rising hum.
+            _buses.Clear(frames);
         }
     }
 
@@ -557,15 +726,47 @@ internal sealed class MixGraph : IDisposable
 
         // One scratch for every track: the mix's own memory does not grow with the track count.
         Array.Copy(input, 0, _scratch, 0, samples);
-        track.ProcessInto(_scratch, frames);
 
-        var bus = _bus;
-        for (int i = 0; i < samples; i++)
-        {
-            bus[i] += _scratch[i];
-        }
+        // The chain, then the pre-fader sends, then the fader and balance, then the track's own
+        // output bus and the post-fader sends. The order is what makes "pre-fader" mean what it
+        // says without running the plugins twice.
+        track.ProcessChainInto(_scratch, frames);
+        ApplySends(track.Index, samples, preFader: true);
+        track.ApplyTrim(_scratch, frames);
+
+        _buses.MixInto(track.OutputBus, _scratch, samples);
+        ApplySends(track.Index, samples, preFader: false);
 
         return true;
+    }
+
+    /// <summary>
+    /// Copies a track's current block into every bus it has a send to, at that send's level.
+    /// </summary>
+    /// <remarks>
+    /// Called twice per track — once before the fader, once after — so a send's pre/post setting is
+    /// a property of where it taps rather than a second code path. A send costs a multiply per
+    /// sample and no latency, so adding one never moves the alignment.
+    /// </remarks>
+    private void ApplySends(int trackIndex, int samples, bool preFader)
+    {
+        int count = _sends.Count;
+        if (count == 0)
+        {
+            return;
+        }
+
+        var source = _scratch;
+        for (int i = 0; i < count; i++)
+        {
+            var send = _sends[i];
+            if (send.TrackIndex != trackIndex || send.PreFader != preFader)
+            {
+                continue;
+            }
+
+            _buses.MixIntoScaled(send.Target, source, samples, send.Level);
+        }
     }
 
     /// <summary>Applies the master chain, the fader and the output compressor to the summed bus.</summary>
@@ -580,18 +781,25 @@ internal sealed class MixGraph : IDisposable
 
         if (frames > 0)
         {
+            int samples = frames * _format.Channels;
+
+            // A bus is a way station, not a destination: everything sent to one has to reach the
+            // master, or the send would look like it works and be inaudible. The fold happens here,
+            // after every track and before the master chain, so the master chain sees the whole sum.
+            _buses.FoldIntoMaster(samples);
+
+            var bus = _buses.Master;
+
             if (!_masterBypassed)
             {
                 // After the sum, never before it. This one line is the ordering §F-D-03 requires.
-                _masterEngine.ProcessInto(_bus, frames);
+                _masterEngine.ProcessInto(bus, frames);
             }
 
             // The master fader trims the finished bus, whether or not the master chain is bypassed.
             float gain = _masterGain;
             if (gain != 1f)
             {
-                int samples = frames * _format.Channels;
-                var bus = _bus;
                 for (int i = 0; i < samples; i++)
                 {
                     bus[i] *= gain;
@@ -603,7 +811,7 @@ internal sealed class MixGraph : IDisposable
             // caught here rather than reaching the device unmanaged.
             if (OutputCompressorEnabled)
             {
-                _outputCompressor.Process(_bus, 0, frames);
+                _outputCompressor.Process(bus, 0, frames);
             }
         }
 
@@ -673,8 +881,12 @@ internal sealed class MixGraph : IDisposable
         parts.Add($"master: {MasterLatencyFrames} frame(s), "
             + (_masterBypassed ? "bypassed" : "active"));
 
+        string routing = _sends.Count == 0 && _buses.LiveCount == 1
+            ? string.Empty
+            : $" || buses=[{_buses.Describe()}], sends=[{string.Join("; ", _sends)}]";
+
         return string.Join(" | ", parts)
-            + $" || target={AlignmentTargetFrames}, total={TotalLatencyFrames}";
+            + $" || target={AlignmentTargetFrames}, total={TotalLatencyFrames}{routing}";
     }
 
     public void Dispose()

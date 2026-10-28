@@ -221,7 +221,18 @@ internal sealed class PluginPresetLibraryViewModel : INotifyPropertyChanged
         return ok;
     }
 
-    public bool Rename(string id, string? name) => After(_store.Rename(id, name), $"已重命名为「{name}」");
+    public bool Rename(string id, string? name)
+    {
+        // An empty or whitespace name is not a rename: it would leave the preset findable only by
+        // its id, which is not a thing a user ever sees.
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            StatusText = "名字不能为空";
+            return false;
+        }
+
+        return After(_store.Rename(id, name), $"已重命名为「{name}」");
+    }
 
     public bool Delete(string id)
     {

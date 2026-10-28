@@ -321,6 +321,7 @@
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
     
                             <StackPanel Grid.Row="0" DataContext="{Binding MasterRow}">
@@ -576,6 +577,60 @@
                                                 ToolTip="打开 Windows 的声音设置。切换默认设备是 Windows 的决定，WEN 不使用非公开接口改它" />
                                     </StackPanel>
                                 </Border>
+                            </StackPanel>
+
+                            <!--
+                                V3-9 · the internal master, and the two ways to have it.
+
+                                The master is the one signal in the product that is ours rather than
+                                captured, so it is the one worth handing to another program. Two ways
+                                to do that, and the cheaper one needs no protocol at all: OBS's
+                                application capture follows a process's own render, and WEN renders
+                                the master on its own process, so pointing it at WEN gives exactly the
+                                master and nothing else on the device. The shared-memory region is for
+                                a consumer that wants the samples inside its own process; the layout
+                                is written down in docs/V3/BUS-TAP-PROTOCOL.md.
+
+                                What is deliberately not here is a routing matrix. Every track feeds
+                                bus 0 unless something says otherwise, and the interface for saying
+                                otherwise exists without being drawn: a send is a thing you add when
+                                you need one, not a grid you fill in.
+                            -->
+                            <StackPanel Grid.Row="6" Margin="0,10,0,0">
+                                <Border Height="1" Background="#FF323A46" Margin="0,0,0,8" />
+
+                                <TextBlock Text="内部 Master" FontSize="10" Foreground="#FF7A8490" />
+
+                                <Grid Margin="0,3,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <TextBlock Grid.Column="0" Width="14" FontSize="9" TextAlignment="Center"
+                                               FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Text" Value="&#xE7BA;" />
+                                                <Setter Property="Foreground" Value="#FF5D6570" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding MasterTapPublished}" Value="True">
+                                                        <Setter Property="Text" Value="&#xE73E;" />
+                                                        <Setter Property="Foreground" Value="#FF6FCF97" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+
+                                    <TextBlock Grid.Column="1" Margin="4,0,0,0" FontSize="9"
+                                               Foreground="#FF6F7A88" TextWrapping="Wrap"
+                                               AutomationProperties.AutomationId="WenMasterTap"
+                                               Text="{Binding MasterTapText}" />
+                                </Grid>
+
+                                <TextBlock FontSize="9" Foreground="#FF5F6A78" TextWrapping="Wrap" Margin="0,4,0,0"
+                                           Text="OBS 里用「应用程序音频捕获」选中 WEN 自己的进程，拿到的就是这段 Master，不需要虚拟线缆。要在进程内读样本，用上面这块共享内存（协议 v1）。" />
                             </StackPanel>
                         </Grid>
                     </Border>

@@ -1,3 +1,4 @@
+using WenAudioBus.Core.Dsp.Routing;
 using WenAudioBus.Core.Dsp.Stages;
 
 namespace WenAudioBus.Core.Dsp;
@@ -92,6 +93,24 @@ internal sealed class DspTrack : IDisposable
 
     /// <summary>Whether the track is one of the soloed ones.</summary>
     public bool IsSoloed { get; set; }
+
+    /// <summary>
+    /// The bus this track feeds. Bus 0 — the master — unless the host routed it elsewhere.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// This is an <i>output</i>, not a send: setting it moves the track's signal, while
+    /// <see cref="Routing.SendSpec"/> adds a copy without moving the original. The difference is
+    /// audible, which is why they are two operations and not one.
+    /// </para>
+    /// <para>
+    /// The host routes through <see cref="MixGraph.SetTrackBus"/>, which allocates the bus's buffer
+    /// at the same time. Writing this property directly is possible and is deliberately not checked:
+    /// the audio path must not be able to fail an assignment, and a bus with no buffer is reported
+    /// by <see cref="BusSpace.RoutingProblems"/> rather than throwing mid-block.
+    /// </para>
+    /// </remarks>
+    public BusId OutputBus { get; set; } = BusId.Master;
 
     /// <summary>
     /// Stereo balance in [-1, 1]: negative leans left, positive leans right, 0 is untouched.
@@ -202,8 +221,27 @@ internal sealed class DspTrack : IDisposable
     /// </remarks>
     public void ProcessInto(float[] buffer, int frames)
     {
-        _engine.ProcessInto(buffer, frames);
+        ProcessChainInto(buffer, frames);
+        ApplyTrim(buffer, frames);
+    }
 
+    /// <summary>
+    /// Runs the plugin chain only, leaving the fader and the balance for
+    /// <see cref="ApplyTrim"/>.
+    /// </summary>
+    /// <remarks>
+    /// The two halves are separate so a pre-fader send can tap the signal between them. Tapping
+    /// anywhere else would mean either running the chain twice — paying for the plugins a second
+    /// time — or taking the send after the fader and calling it pre-fader.
+    /// </remarks>
+    public void ProcessChainInto(float[] buffer, int frames) => _engine.ProcessInto(buffer, frames);
+
+    /// <summary>
+    /// Applies the track's fader and then its balance. The complement of
+    /// <see cref="ProcessChainInto"/>.
+    /// </summary>
+    public void ApplyTrim(float[] buffer, int frames)
+    {
         if (frames <= 0)
         {
             return;

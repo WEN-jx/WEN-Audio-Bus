@@ -44,9 +44,11 @@ internal static class StaticChecks
             CaseKind.Static,
             "src/ readable.",
             "Search src for NamedPipe / PipeStream / MemoryMapped / Socket / JSON-RPC / WEN.Audio.Platform and locate each hit.",
-            "Every match sits under Integration/ (the Platform boundary) or under "
-            + "Core/Plugins/Bridge/ (the V2 plugin host's private parent/child channel); nothing "
-            + "else in the product is a transport client.",
+            "Every match sits under Integration/ (the Platform boundary), under "
+            + "Core/Plugins/Bridge/ (the V2 plugin host's private parent/child channel), or in "
+            + "Core/Audio/MasterTap.cs (V3-9's published internal master, one mapped file and "
+            + "nothing else, inventoried by V3-R-STA-002); nothing else in the product is a "
+            + "transport client.",
             ctx => IpcScan(ctx));
 
         yield return new TestCase(
@@ -195,6 +197,17 @@ internal static class StaticChecks
                 + Path.DirectorySeparatorChar + "Bridge" + Path.DirectorySeparatorChar;
             var inBridge = relative.StartsWith(bridgeDirectory, StringComparison.OrdinalIgnoreCase);
 
+            // V3-9 adds a third, and it is the narrowest of the three: one file, whose only
+            // transport is a single mapped file carrying the internal master to a consumer the user
+            // chose. It is not a client of anything — nothing calls into it and nothing calls back —
+            // it is the product publishing its own output, which is a different thing in kind from
+            // either directory above. The exception is one named file rather than a directory, and
+            // V3-R-STA-002 inventories everything it opens, so it cannot quietly grow into a second
+            // transport.
+            var masterTap = "Core" + Path.DirectorySeparatorChar + "Audio"
+                + Path.DirectorySeparatorChar + "MasterTap.cs";
+            var isTap = string.Equals(relative, masterTap, StringComparison.OrdinalIgnoreCase);
+
             var text = File.ReadAllText(file);
             foreach (var needle in needles)
             {
@@ -204,7 +217,7 @@ internal static class StaticChecks
                 }
 
                 hits.Add($"{relative}:{needle}");
-                if (!confined && !inBridge)
+                if (!confined && !inBridge && !isTap)
                 {
                     escapes.Add($"{relative}:{needle}");
                 }
@@ -219,7 +232,8 @@ internal static class StaticChecks
         // V2-3 keeps that rule and names the one additional directory the plugin
         // host is allowed to occupy.
         return escapes.Count == 0
-            ? CaseVerdict.Pass($"all {hits.Count} IPC indicator(s) confined to Integration/ or Core/Plugins/Bridge/")
+            ? CaseVerdict.Pass($"all {hits.Count} IPC indicator(s) confined to Integration/, "
+                + "Core/Plugins/Bridge/ or Core/Audio/MasterTap.cs")
             : CaseVerdict.Fail($"{escapes.Count} IPC indicator(s) escaped both boundaries: {string.Join(" | ", escapes)}");
     }
 
@@ -398,6 +412,13 @@ internal static class StaticChecks
             "Core" + Path.DirectorySeparatorChar + "Audio" + Path.DirectorySeparatorChar + "Wasapi"
                 + Path.DirectorySeparatorChar,
             "Core" + Path.DirectorySeparatorChar + "Audio" + Path.DirectorySeparatorChar + "AudioEngine.cs",
+
+            // V3-9 names the kinds of signal the graph can carry, and one of them is a loopback.
+            // That is a name in a closed enum, not a stream: this file declares no interface and
+            // opens nothing, and putting it here keeps the rule intact for every other file — a
+            // new file that mentions a loopback still fails.
+            "Core" + Path.DirectorySeparatorChar + "Dsp" + Path.DirectorySeparatorChar + "Routing"
+                + Path.DirectorySeparatorChar + "SignalKind.cs",
         };
 
         var hits = new List<string>();

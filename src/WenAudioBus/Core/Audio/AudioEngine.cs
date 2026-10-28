@@ -85,6 +85,29 @@ internal sealed class AudioEngine : IDisposable
     public const int RenderBufferMs = 40;
 
     /// <summary>
+    /// Whether the master is published to shared memory for something outside this process to read.
+    /// </summary>
+    /// <remarks>
+    /// On by default, because the alternative to offering the master is making the user go and
+    /// capture a device — which brings in everything else playing on it. Publishing costs two memory
+    /// copies per block and nothing else.
+    /// </remarks>
+    public bool MasterTapEnabled
+    {
+        get => Volatile.Read(ref _tapWanted) != 0;
+        set
+        {
+            if (MasterTapEnabled == value)
+            {
+                return;
+            }
+
+            Volatile.Write(ref _tapWanted, value ? 1 : 0);
+            _wake.Set();
+        }
+    }
+
+    /// <summary>
     /// How long the render stream stays open with nothing to carry before it is closed.
     /// </summary>
     /// <remarks>
@@ -122,6 +145,22 @@ internal sealed class AudioEngine : IDisposable
     private int _appliedDeviceGeneration = -1;
 
     private RenderStream? _render;
+
+    /// <summary>
+    /// The internal master tap, when it is published. Opened with the device and closed with it.
+    /// </summary>
+    private MasterTapWriter? _tap;
+
+    /// <summary>Why the tap is not published, or null when it is.</summary>
+    private string? _tapFailure;
+
+    /// <summary>
+    /// What the control plane asked for, and what the audio thread has applied. The tap is opened
+    /// and closed on the audio thread only, so the control plane writes a wish and wakes it.
+    /// </summary>
+    private int _tapWanted = 1;
+    private int _tapApplied = -1;
+
     private long _blocks;
     private long _capturedFrames;
     private int _tracksWithSignal;
@@ -174,6 +213,23 @@ internal sealed class AudioEngine : IDisposable
 
     /// <summary>A one-line description for diagnostics.</summary>
     public string Status => _status;
+
+    /// <summary>Why the master tap is not published, or null when it is.</summary>
+    public string? MasterTapFailure => _tapFailure;
+
+    /// <summary>Whether the master is being published right now.</summary>
+    public bool MasterTapPublished => _tap is not null;
+
+    /// <summary>The shared-memory region a consumer attaches to, whether or not it is open yet.</summary>
+    public string MasterTapRegion => MasterTapProtocol.Name();
+
+    /// <summary>Frames published to the tap since it opened.</summary>
+    public long MasterTapFrames => _tap?.WrittenFrames ?? 0;
+
+    /// <summary>
+    /// Blocks too long for the tap's ring, which had their oldest frames cut.
+    /// </summary>
+    public int MasterTapTruncated => _tap?.TruncatedBlocks ?? 0;
 
     /// <summary>Blocks written to the device since the process started.</summary>
     public long Blocks => Interlocked.Read(ref _blocks);
@@ -299,7 +355,8 @@ internal sealed class AudioEngine : IDisposable
             try
             {
                 if (Volatile.Read(ref _revision) != _appliedRevision
-                    || Volatile.Read(ref _deviceGeneration) != _appliedDeviceGeneration)
+                    || Volatile.Read(ref _deviceGeneration) != _appliedDeviceGeneration
+                    || Volatile.Read(ref _tapWanted) != _tapApplied)
                 {
                     Reconcile();
                 }
@@ -439,6 +496,12 @@ internal sealed class AudioEngine : IDisposable
 
             _mix.EndBlock(frames);
             Array.Copy(_mix.Bus, _output, samples);
+
+            // Publish the master. This is the buffer the device is about to be handed, byte for
+            // byte, so what a consumer reads is not a copy of the mix at some other point in the
+            // chain — it is the mix. Two memory copies and two integer stores: no allocation, no
+            // lock, no I/O, all of which are forbidden here.
+            _tap?.Write(_output, frames);
 
             // Live evidence for the diagnostics line: how much the captures have delivered, how
             // many of them ever carried a non-zero sample, and what left the master bus. A silent
@@ -604,6 +667,22 @@ internal sealed class AudioEngine : IDisposable
         _appliedRevision = Volatile.Read(ref _revision);
         _appliedDeviceGeneration = Volatile.Read(ref _deviceGeneration);
 
+        // The tap before anything else, so a toggle is applied on this pass rather than waiting for
+        // a change to the carried set that may never come.
+        int tapWanted = Volatile.Read(ref _tapWanted);
+        if (tapWanted != _tapApplied)
+        {
+            _tapApplied = tapWanted;
+            if (_render is not null)
+            {
+                OpenMasterTap();
+            }
+            else
+            {
+                _tapFailure = tapWanted == 0 ? "已关闭" : null;
+            }
+        }
+
         var desired = _desired;
 
         if (_render is null)
@@ -639,6 +718,10 @@ internal sealed class AudioEngine : IDisposable
 
             _periodMs = _render.BufferFrames * 1000.0 / Math.Max(1, format.SampleRate);
             _lastWriteTicks = 0;
+
+            // The tap is opened with the device because it can only describe a format the device
+            // has just given us, and it is closed with the device for the same reason.
+            OpenMasterTap();
         }
 
         // Drop streams for applications that are no longer asked for.
@@ -699,6 +782,31 @@ internal sealed class AudioEngine : IDisposable
         }
 
         NoteStatus();
+    }
+
+    /// <summary>
+    /// Opens the master tap at the format the device just gave us.
+    /// </summary>
+    private void OpenMasterTap()
+    {
+        CloseMasterTap();
+
+        if (Volatile.Read(ref _tapWanted) == 0)
+        {
+            _tapFailure = "已关闭";
+            return;
+        }
+
+        var format = _mix.Format;
+        var tap = MasterTapWriter.TryOpen(out var reason, format.SampleRate, format.Channels, BlockFrames);
+        _tap = tap;
+        _tapFailure = tap is null ? reason : null;
+    }
+
+    private void CloseMasterTap()
+    {
+        _tap?.Dispose();
+        _tap = null;
     }
 
     /// <summary>
@@ -866,6 +974,14 @@ internal sealed class AudioEngine : IDisposable
     {
         _render?.Dispose();
         _render = null;
+
+        // A tap whose device has gone away must say so, not hold the last block and call it live.
+        CloseMasterTap();
+        if (Volatile.Read(ref _tapWanted) != 0)
+        {
+            _tapFailure = "输出设备没有打开";
+        }
+
         _idle = false;
         _lastWriteTicks = 0;
     }

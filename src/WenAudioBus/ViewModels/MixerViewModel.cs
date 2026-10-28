@@ -267,6 +267,48 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     }
 
     /// <summary>
+    /// Whether the internal master is being published to shared memory right now.
+    /// </summary>
+    public bool MasterTapPublished => _audio?.MasterTapPublished ?? false;
+
+    /// <summary>
+    /// One line saying whether the internal master is published, where, and how much has gone out.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The master is the one signal that is ours rather than captured, so it is the one thing worth
+    /// offering to another program. Saying "not published, and here is why" is the honest half: a
+    /// line that claimed to be live when the writer had gone away would be worse than no line.
+    /// </para>
+    /// <para>
+    /// The region's name is in the text because it is the only thing a consumer needs in order to
+    /// find the buffer, and a user should be able to read it off the screen rather than out of a
+    /// source file.
+    /// </para>
+    /// </remarks>
+    public string MasterTapText
+    {
+        get
+        {
+            var engine = _audio;
+            if (engine is null)
+            {
+                return $"内部 Master 未发布：音频通路还没启动（{MasterTapProtocol.Name()}）";
+            }
+
+            if (engine.MasterTapPublished)
+            {
+                string published = $"内部 Master 已发布 · {engine.MasterTapRegion} · {engine.MasterTapFrames} 帧";
+                return engine.MasterTapTruncated == 0
+                    ? published
+                    : published + $" · 有 {engine.MasterTapTruncated} 个块被截断";
+            }
+
+            return $"内部 Master 未发布 · {engine.MasterTapRegion} · {engine.MasterTapFailure ?? "未知原因"}";
+        }
+    }
+
+    /// <summary>
     /// The running audio engine, or null before anything needed carrying.
     /// </summary>
     /// <remarks>
@@ -309,6 +351,8 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
 
             _startupStatus = value;
             Raise(nameof(DiagnosticsText));
+        Raise(nameof(MasterTapText));
+            Raise(nameof(MasterTapText));
         }
     }
 
@@ -356,6 +400,7 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         _audio?.InvalidateDevice();
         RefreshOutputDevices();
         Raise(nameof(DiagnosticsText));
+        Raise(nameof(MasterTapText));
     }
 
     // -----------------------------------------------------------------
@@ -748,6 +793,7 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         // before it. Raised before, the diagnostics lagged every change by a full pass — which reads
         // as an engine that never started while it was already running.
         Raise(nameof(DiagnosticsText));
+        Raise(nameof(MasterTapText));
     }
 
     /// <summary>
@@ -1052,6 +1098,8 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
             }
 
             Raise(nameof(DiagnosticsText));
+        Raise(nameof(MasterTapText));
+            Raise(nameof(MasterTapText));
         }
         finally
         {

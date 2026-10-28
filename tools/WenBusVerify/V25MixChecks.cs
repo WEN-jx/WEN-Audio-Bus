@@ -77,9 +77,12 @@ internal static class V25MixChecks
 
                 var problems = new List<string>();
 
-                if (!track.Contains("bus[i] += _scratch[i]", StringComparison.Ordinal))
+                // V3-9: the track is accumulated into the bus it is routed to, which is the master
+                // unless somebody routed it elsewhere. The invariant is unchanged — the master
+                // engine is still nowhere near this method — only the name of the destination.
+                if (!track.Contains("_buses.MixInto(track.OutputBus, _scratch, samples)", StringComparison.Ordinal))
                 {
-                    problems.Add("ProcessTrack does not accumulate the track into the bus");
+                    problems.Add("ProcessTrack does not accumulate the track into its output bus");
                 }
 
                 if (track.Contains("_masterEngine", StringComparison.Ordinal))
@@ -92,7 +95,14 @@ internal static class V25MixChecks
                     problems.Add("BeginBlock references the master engine");
                 }
 
-                if (!end.Contains("_masterEngine.ProcessInto(_bus, frames)", StringComparison.Ordinal))
+                // The fold has to come first: a bus is a way station, and the master chain has to
+                // see everything that was sent to one.
+                if (!end.Contains("_buses.FoldIntoMaster(samples)", StringComparison.Ordinal))
+                {
+                    problems.Add("EndBlock does not fold the other buses into the master");
+                }
+
+                if (!end.Contains("_masterEngine.ProcessInto(bus, frames)", StringComparison.Ordinal))
                 {
                     problems.Add("EndBlock does not run the master chain over the summed bus");
                 }
