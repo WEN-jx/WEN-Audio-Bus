@@ -276,14 +276,14 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     /// Whether chains and their presets are recorded and read back.
     /// </summary>
     /// <remarks>
-    /// <b>Off by decision.</b> The saved chain a run leaves behind is also the chain the next run
-    /// starts from, and while the plugin path is still being brought up, a chain that half-loads
-    /// turns into a channel that is quietly wrong — a fader at 103%, a plugin whose entry no longer
-    /// matches, a track nobody asked for. Nothing is deleted while this is off: the settings keep
-    /// the chains they already hold, and turning the constant back to true after the plugin path is
-    /// confirmed restores them.
+    /// <b>On again, in V3-4.</b> It was switched off in 39cd344 because a chain that half-loads
+    /// used to become a channel that was quietly wrong. That failure mode is what V3-4 fixes —
+    /// every part of a restore that cannot be honoured is now named in
+    /// <see cref="SnapshotProblems"/> and shown on the rack — so the switch can go back on without
+    /// the silence that made it dangerous. The plugin path it was waiting on is the one 39cd344
+    /// itself put in place: inserts run in this process.
     /// </remarks>
-    private static readonly bool SnapshotsEnabled = false;
+    private static readonly bool SnapshotsEnabled = true;
 
     private IsolatedPluginHost? _host;
     private Vst3PluginManager? _plugins;
@@ -374,6 +374,23 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
+
+    /// <summary>
+    /// The parts of the last restore that could not be honoured, each with its reason.
+    /// </summary>
+    /// <remarks>
+    /// A snapshot that half-loads is the failure mode that made snapshots dangerous enough to
+    /// switch off: the rack looked fine while a channel was quietly wrong. Every refusal is
+    /// therefore named here and drawn on the rack, so a chain that comes back incomplete says
+    /// which plugin and why instead of pretending.
+    /// </remarks>
+    public ObservableCollection<string> SnapshotProblems { get; } = [];
+
+    /// <summary>True when the last restore left something unloaded.</summary>
+    public bool HasSnapshotProblems => SnapshotProblems.Count > 0;
+
+    /// <summary>The problems as one line, for a status strip.</summary>
+    public string SnapshotProblemsText => string.Join("；", SnapshotProblems);
 
     /// <summary>Every editable chain: the application tracks, then the master bus.</summary>
     public ObservableCollection<RackTrackViewModel> Chains { get; }
@@ -1237,20 +1254,31 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
         var saved = _settings.Settings.Chains;
         if (saved.Count == 0)
         {
+            SnapshotProblems.Clear();
+            Raise(nameof(HasSnapshotProblems));
+            Raise(nameof(SnapshotProblemsText));
             return true;
         }
+
+        SnapshotProblems.Clear();
 
         int loaded = 0;
         int missing = 0;
 
         foreach (var chain in saved)
         {
+            var name = chain.Name ?? chain.TrackKey;
+
             if (string.Equals(chain.TrackKey, MasterKey, StringComparison.Ordinal))
             {
                 _master.MarkLive("Master bus", true);
             }
-            else if (!EnsureTrack(chain.TrackKey, chain.Name ?? chain.TrackKey))
+            else if (!EnsureTrack(chain.TrackKey, name))
             {
+                // The track is gone — the application has not been heard since, or the graph
+                // refused another one. Naming it is the difference between "a plugin is missing"
+                // and "this channel is not the one you saved".
+                SnapshotProblems.Add($"{name}：无法为该应用建立音轨");
                 missing += chain.Plugins.Count;
                 continue;
             }
@@ -1258,6 +1286,7 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
             var row = FindRow(chain.TrackKey);
             if (row is null)
             {
+                SnapshotProblems.Add($"{name}：音轨不在机架中");
                 missing += chain.Plugins.Count;
                 continue;
             }
@@ -1266,6 +1295,7 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
             {
                 if (string.IsNullOrWhiteSpace(slot.BinaryPath))
                 {
+                    SnapshotProblems.Add($"{name}：插件 {DescribeSlot(slot)} 没有文件路径，可能已被卸载");
                     missing++;
                     continue;
                 }
@@ -1273,6 +1303,7 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
                 var stage = _createStage(slot.BinaryPath, ClassIndexOf(slot.BinaryPath, slot.ClassId));
                 if (stage is null)
                 {
+                    SnapshotProblems.Add($"{name}：插件 {DescribeSlot(slot)} 无法加载（文件缺失或版本不匹配）");
                     missing++;
                     continue;
                 }
@@ -1292,12 +1323,20 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
 
         RefreshChains();
 
+        Raise(nameof(HasSnapshotProblems));
+        Raise(nameof(SnapshotProblemsText));
+
         StatusText = missing == 0
             ? $"restored {loaded} plugin(s) in {_snapshots.RestoredChains} chain(s)"
-            : $"restored {loaded} plugin(s); {missing} could not be loaded";
+            : $"restored {loaded} plugin(s); {missing} could not be loaded"
+              + (SnapshotProblems.Count > 0 ? "：" + SnapshotProblemsText : string.Empty);
 
         return missing == 0;
     }
+
+    /// <summary>Names a saved slot the way the user would recognise it.</summary>
+    private static string DescribeSlot(PluginSlotSnapshot slot)
+        => string.IsNullOrWhiteSpace(slot.DisplayName) ? "(未命名插件)" : slot.DisplayName!;
 
     /// <summary>Records the chains and their presets in the settings.</summary>
     public void CaptureChains()

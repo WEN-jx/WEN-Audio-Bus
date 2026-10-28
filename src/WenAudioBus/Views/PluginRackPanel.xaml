@@ -164,6 +164,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <!-- Header: title, scan, and what the scan found. -->
@@ -500,8 +501,18 @@
                 </Grid>
             </Grid>
 
+            <!--
+                V3-4: what the last restore could not bring back. A snapshot that half-loads used
+                to look exactly like one that loaded, which is why snapshots were switched off.
+                The refusals are named here so an incomplete chain is visible, not silent.
+            -->
+            <TextBlock Grid.Row="1" Text="{Binding SnapshotProblemsText}" FontSize="9.5"
+                       Foreground="#FFD9A441" Margin="0,6,0,0" TextWrapping="Wrap"
+                       ToolTip="{Binding SnapshotProblemsText}"
+                       Visibility="{Binding HasSnapshotProblems, Converter={StaticResource BoolToVis}}" />
+
             <!-- Status: load failures, refusals, restore results. -->
-            <TextBlock Grid.Row="2" Text="{Binding StatusText}" FontSize="9.5"
+            <TextBlock Grid.Row="3" Text="{Binding StatusText}" FontSize="9.5"
                        Foreground="#FFD08A5A" Margin="0,8,0,0" TextWrapping="Wrap">
                 <TextBlock.Style>
                     <Style TargetType="TextBlock">

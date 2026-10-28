@@ -98,18 +98,7 @@ internal sealed class PluginSnapshotService
 
         var settings = store.Settings;
 
-        var chains = new List<PluginChainSnapshot>(mix.TrackCount + 1);
-
-        foreach (var track in mix.Tracks)
-        {
-            var snapshot = CaptureChain(track.Name, track.Name, track.Chain);
-            snapshot.Gain = PluginSnapshotSanitizer.SanitizeGain(track.Gain);
-            chains.Add(snapshot);
-        }
-
-        var master = CaptureChain(MasterTrackKey, "Master", mix.MasterChain);
-        master.Gain = PluginSnapshotSanitizer.SanitizeGain(mix.MasterGain);
-        chains.Add(master);
+        var chains = CaptureChains(mix);
 
         settings.Chains = chains;
         CapturedChains = chains.Count;
@@ -131,6 +120,48 @@ internal sealed class PluginSnapshotService
         }
 
         store.NoteChanged();
+    }
+
+    /// <summary>
+    /// Reads the chains as they stand right now, with every plugin's parameters still inline.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Separate from <see cref="Capture"/> because a named snapshot needs the same reading without
+    /// the second half: <see cref="Capture"/> decides afterwards whether the payloads belong in the
+    /// settings file or in its sidecar, and a snapshot library lives in a file of its own, which
+    /// cannot reference the sidecar's entries. Reading the chains before that decision is what lets
+    /// both callers share one definition of "what the mixer is".
+    /// </para>
+    /// <para>
+    /// Nothing is written here. The caller decides where the result goes.
+    /// </para>
+    /// </remarks>
+    public List<PluginChainSnapshot> CaptureChains(MixGraph mix)
+    {
+        ArgumentNullException.ThrowIfNull(mix);
+
+        var chains = new List<PluginChainSnapshot>(mix.TrackCount + 1);
+
+        foreach (var track in mix.Tracks)
+        {
+            var snapshot = CaptureChain(track.Name, track.Name, track.Chain);
+            snapshot.Gain = PluginSnapshotSanitizer.SanitizeGain(track.Gain);
+            chains.Add(snapshot);
+        }
+
+        var master = CaptureChain(MasterTrackKey, "Master", mix.MasterChain);
+        master.Gain = PluginSnapshotSanitizer.SanitizeGain(mix.MasterGain);
+        chains.Add(master);
+
+        return chains;
+    }
+
+    /// <summary>Reads the output compressor as it stands right now.</summary>
+    public OutputSnapshot CaptureOutputSnapshot(MixGraph mix)
+    {
+        ArgumentNullException.ThrowIfNull(mix);
+        return CaptureOutput(mix);
     }
 
     /// <summary>
