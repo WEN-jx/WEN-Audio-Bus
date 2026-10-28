@@ -320,6 +320,7 @@
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
     
                             <StackPanel Grid.Row="0" DataContext="{Binding MasterRow}">
@@ -489,6 +490,92 @@
                                         </Style>
                                     </TextBlock.Style>
                                 </TextBlock>
+                            </StackPanel>
+
+                            <!--
+                                V3-3 · the playback devices, and where the switch actually lives.
+
+                                WEN plays on the default endpoint and never moves an application to
+                                another device: doing that needs a private Windows interface, which
+                                this project does not use. So this is not a switch. It is the list of
+                                what is there, which one Windows chose, and — when the machine came
+                                back on a different output than the one remembered — a line saying so
+                                and a button onto the Windows page where the choice is made. Saying
+                                where the decision lives is the honest version of making it.
+                            -->
+                            <StackPanel Grid.Row="5" Margin="0,10,0,0">
+                                <Border Height="1" Background="#FF323A46" Margin="0,0,0,8" />
+
+                                <TextBlock Text="播放设备" FontSize="10" Foreground="#FF7A8490" />
+
+                                <TextBlock Text="{Binding OutputDeviceText}" FontSize="9.5"
+                                           Foreground="#FF6F7A88" Margin="0,3,0,0" TextWrapping="Wrap" />
+
+                                <ItemsControl Margin="0,6,0,0" MaxHeight="120"
+                                              AutomationProperties.AutomationId="WenOutputDevices"
+                                              ItemsSource="{Binding OutputDevices}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="0,1">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+
+                                                <TextBlock Grid.Column="0" Width="14" FontSize="9"
+                                                           Foreground="#FF6FCF97" TextAlignment="Center">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Text" Value="" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsDefault}" Value="True">
+                                                                    <Setter Property="Text" Value="&#xE73E;" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+
+                                                <TextBlock Grid.Column="1" FontSize="9.5"
+                                                           Text="{Binding Name}" TextTrimming="CharacterEllipsis"
+                                                           ToolTip="{Binding Name}">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground" Value="#FF8E97A6" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsPresent}" Value="False">
+                                                                    <Setter Property="Foreground" Value="#FF5D6570" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+
+                                                <TextBlock Grid.Column="2" Margin="4,0,0,0" FontSize="8.5"
+                                                           Foreground="#FF7A6A4A" Text="{Binding Note}" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <Border Margin="0,6,0,0" Padding="6,5" CornerRadius="4"
+                                        Background="#FF2C2620" BorderBrush="#FF4A3F2A" BorderThickness="1"
+                                        Visibility="{Binding PreferredIsElsewhere, Converter={StaticResource BoolToVis}}">
+                                    <StackPanel>
+                                        <TextBlock FontSize="9" Foreground="#FFD8C8A8" TextWrapping="Wrap">
+                                            <Run Text="上次用的是 " />
+                                            <Run Text="{Binding PreferredDeviceText, Mode=OneWay}" />
+                                            <Run Text="，Windows 现在在别的设备上。" />
+                                        </TextBlock>
+
+                                        <Button Content="在 Windows 里切换" HorizontalAlignment="Left" Margin="0,5,0,0"
+                                                AutomationProperties.AutomationId="WenOpenSoundSettings"
+                                                Style="{StaticResource RackMiniButton}"
+                                                Click="OnOpenSoundSettings"
+                                                ToolTip="打开 Windows 的声音设置。切换默认设备是 Windows 的决定，WEN 不使用非公开接口改它" />
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
                         </Grid>
                     </Border>

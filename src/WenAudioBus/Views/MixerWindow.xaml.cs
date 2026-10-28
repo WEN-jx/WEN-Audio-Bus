@@ -29,6 +29,12 @@ public partial class MixerWindow : Window
     private void OnSnapshots(object sender, RoutedEventArgs e) => App.RequestSnapshots();
 
     /// <summary>
+    /// Windows' own sound settings, where the default output device is actually chosen.
+    /// </summary>
+    private void OnOpenSoundSettings(object sender, RoutedEventArgs e) =>
+        MixerViewModel.OpenWindowsSoundSettings();
+
+    /// <summary>
     /// Quick add for the master chain, from the output column.
     /// </summary>
     /// <remarks>

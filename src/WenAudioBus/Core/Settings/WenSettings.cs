@@ -124,6 +124,17 @@ internal sealed class WenSettings
     /// </remarks>
     public List<PinnedSession> PinnedSessions { get; set; } = [];
 
+    /// <summary>
+    /// The playback device the user was last on, or null to follow whatever Windows says.
+    /// </summary>
+    /// <remarks>
+    /// A memory and not a command. WEN plays on the default endpoint and never moves an application
+    /// to another device — that needs a private Windows interface, which this project does not use —
+    /// so what is recorded here is what the user chose, and it is shown so that a machine which came
+    /// back from a dock on the wrong output says so instead of silently playing somewhere else.
+    /// </remarks>
+    public string? PreferredOutputDeviceId { get; set; }
+
     // ---- Runtime-only, never serialised ----
 
     /// <summary>How this instance was obtained. Diagnostics only.</summary>
@@ -156,6 +167,21 @@ internal sealed class WenSettings
     [JsonIgnore]
     public bool HasChains => Chains.Count > 0;
 
+    /// <summary>
+    /// A device id is Windows' and can be long; it is trimmed and a blank one becomes "no
+    /// preference" rather than a preference for a device with no name.
+    /// </summary>
+    public static string? SanitizeDeviceId(string? id)
+    {
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            return null;
+        }
+
+        var trimmed = id.Trim();
+        return trimmed.Length > 256 ? trimmed[..256] : trimmed;
+    }
+
     public AppSetting? Find(string key)
     {
         foreach (var entry in Apps)
@@ -175,6 +201,8 @@ internal sealed class WenSettings
     /// </summary>
     public void Sanitize()
     {
+        PreferredOutputDeviceId = SanitizeDeviceId(PreferredOutputDeviceId);
+
         if (!Enum.IsDefined(LastUiMode))
         {
             LastUiMode = UiMode.Compact;

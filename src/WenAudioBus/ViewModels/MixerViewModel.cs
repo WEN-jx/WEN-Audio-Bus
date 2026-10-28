@@ -198,6 +198,11 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     public PluginRackViewModel Plugins { get; }
 
     /// <summary>
+    /// The playback devices Windows knows about, the default one first.
+    /// </summary>
+    public ObservableCollection<OutputDevice> OutputDevices { get; } = [];
+
+    /// <summary>
     /// The named mixer snapshots.
     /// </summary>
     /// <remarks>
@@ -323,6 +328,16 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         _master.Changed += OnMasterChanged;
         _master.Start();
         _masterRow = new MasterVolumeViewModel(_master);
+        RefreshOutputDevices();
+
+        // The first device this machine was ever seen on becomes the remembered one. Not a setting
+        // the user made, so it is not presented as a preference they chose — but it is what makes
+        // "you were on headphones, Windows moved you to speakers" sayable later, which is the whole
+        // value of remembering.
+        if (_settings.Settings.PreferredOutputDeviceId is null && _master.DeviceId is { } first)
+        {
+            SetPreferredOutputDevice(first);
+        }
 
         Refresh();
 
@@ -339,7 +354,143 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     {
         _masterRow?.Apply();
         _audio?.InvalidateDevice();
+        RefreshOutputDevices();
         Raise(nameof(DiagnosticsText));
+    }
+
+    // -----------------------------------------------------------------
+    // V3-3 · output devices (route A: follow Windows, remember the choice)
+    // -----------------------------------------------------------------
+
+    /// <summary>
+    /// Re-reads the playback devices Windows knows about.
+    /// </summary>
+    /// <remarks>
+    /// Called when the device the master volume belongs to changes, which is also when a device is
+    /// added, removed or unplugged — Core Audio reports all of them through the same notification.
+    /// It owns no clock: nothing polls the device list.
+    /// </remarks>
+    public void RefreshOutputDevices()
+    {
+        var devices = OutputDeviceList.Enumerate(_discovery.Enumerator, _master?.DeviceId);
+
+        OutputDevices.Clear();
+        foreach (var device in devices)
+        {
+            OutputDevices.Add(device);
+        }
+
+        Raise(nameof(OutputDeviceText));
+        Raise(nameof(PreferredDeviceText));
+        Raise(nameof(HasPreferredDevice));
+        Raise(nameof(PreferredIsElsewhere));
+    }
+
+    /// <summary>
+    /// Remembers a device as the one the user wants, or forgets it with null.
+    /// </summary>
+    /// <remarks>
+    /// Nothing is switched here, and that is the point. WEN cannot move playback to another device
+    /// without a private Windows interface, so what this does is record the choice and make it
+    /// visible: the panel then says "you wanted X, Windows is on Y" and opens the page where the
+    /// choice is actually made. A product that pretended to switch and did not would be worse than
+    /// one that says where the switch lives.
+    /// </remarks>
+    public void SetPreferredOutputDevice(string? id)
+    {
+        var sanitized = WenSettings.SanitizeDeviceId(id);
+        if (string.Equals(_settings.Settings.PreferredOutputDeviceId, sanitized, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _settings.Settings.PreferredOutputDeviceId = sanitized;
+        _settings.NoteChanged();
+
+        Raise(nameof(PreferredDeviceText));
+        Raise(nameof(HasPreferredDevice));
+        Raise(nameof(PreferredIsElsewhere));
+        Raise(nameof(OutputDeviceText));
+    }
+
+    /// <summary>
+    /// Opens the Windows page where the default output device is chosen.
+    /// </summary>
+    /// <remarks>
+    /// The honest end of route A: the switch is Windows', so the most useful thing WEN can do is
+    /// put the user on the exact page, rather than offer a control that cannot work.
+    /// </remarks>
+    public static void OpenWindowsSoundSettings()
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = "ms-settings:sound",
+                UseShellExecute = true,
+            });
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            // No Settings app to open. Nothing is shown either: a button that silently does nothing
+            // is bad, but a dialog telling the user Windows would not start is worse.
+        }
+    }
+
+    /// <summary>One line naming the device in use and how many others there are.</summary>
+    public string OutputDeviceText
+    {
+        get
+        {
+            var current = OutputDevices.FirstOrDefault(device => device.IsDefault);
+            int others = OutputDevices.Count - 1;
+
+            string head = current is null
+                ? OutputDevices.Count == 0 ? "没有检测到播放设备" : "Windows 当前没有默认播放设备"
+                : current.Name;
+
+            return others > 0 ? $"{head}（另有 {others} 个）" : head;
+        }
+    }
+
+    /// <summary>The device the user asked for, by name, or null when there is no preference.</summary>
+    public string? PreferredDeviceText
+    {
+        get
+        {
+            var id = _settings.Settings.PreferredOutputDeviceId;
+            if (id is null)
+            {
+                return null;
+            }
+
+            foreach (var device in OutputDevices)
+            {
+                if (string.Equals(device.Id, id, StringComparison.OrdinalIgnoreCase))
+                {
+                    return device.Name;
+                }
+            }
+
+            return "(已拔下或不再存在)";
+        }
+    }
+
+    public bool HasPreferredDevice => _settings.Settings.PreferredOutputDeviceId is not null;
+
+    /// <summary>True when the preferred device is known and Windows is on a different one.</summary>
+    public bool PreferredIsElsewhere
+    {
+        get
+        {
+            var id = _settings.Settings.PreferredOutputDeviceId;
+            if (id is null)
+            {
+                return false;
+            }
+
+            return !string.Equals(_master?.DeviceId, id, StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     /// <summary>
