@@ -74,6 +74,32 @@ ipch/
 *.inf
 *.drv
 
+# ---------- Repo hygiene ----------
+*.bak
+*.orig
+*.rej
+*~
+.idea/
+*.DotSettings.user
+
+# ---------- Secrets / local overrides (defense in depth) ----------
+*.pfx
+*.snk
+*.key
+.env
+.env.*
+!.env.example
+appsettings.Local.json
+
+# ---------- Release payloads (published as GitHub Release assets) ----------
+releases/
+*.zip
+*.7z
+
+# ---------- Crash / profile dumps ----------
+*.mdmp
+*.cpuprofile
+
 # ---------- Test / temp ----------
 TestResults/
 *.trx
