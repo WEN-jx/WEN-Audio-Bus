@@ -192,7 +192,7 @@ internal static class V3PluginChecks
     // helpers
     // ----------------------------------------------------------------------
 
-    private static string Source(VerifyContext ctx, params string[] parts) =>
+    internal static string Source(VerifyContext ctx, params string[] parts) =>
         File.ReadAllText(Path.Combine(ctx.ProductProjectDirectory, Path.Combine(parts)));
 
     /// <summary>The text between two markers, so a call can be checked inside one method only.</summary>

@@ -204,18 +204,26 @@ internal sealed class DspTrack : IDisposable
     {
         _engine.ProcessInto(buffer, frames);
 
-        float gain = _gain;
-        if (gain == 1f || frames <= 0)
+        if (frames <= 0)
         {
             return;
         }
 
         int samples = frames * _format.Channels;
-        for (int i = 0; i < samples; i++)
+
+        float gain = _gain;
+        if (gain != 1f)
         {
-            buffer[i] *= gain;
+            for (int i = 0; i < samples; i++)
+            {
+                buffer[i] *= gain;
+            }
         }
 
+        // After the fader, and outside the unity-gain shortcut above: a balance is a channel-weight
+        // and not a level, so it applies whether or not the fader happens to be at 100%. Putting it
+        // inside that shortcut would have made "push the fader to unity and the stereo image comes
+        // back" — a bug that only shows up at the one position everyone leaves the control in.
         _balance.Process(buffer, 0, frames);
     }
 

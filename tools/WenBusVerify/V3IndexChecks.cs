@@ -114,13 +114,21 @@ internal static class V3IndexChecks
                 var scratch = Fresh(ctx, "fingerprint");
                 var file = Path.Combine(scratch, "module.vst3");
 
+                // Writing the same bytes again moves the timestamp, so "untouched" has to be
+                // written back by hand: what is being tested is that nothing but the length and the
+                // timestamp go into the answer.
+                var stamp = new DateTime(2020, 5, 4, 3, 2, 1, DateTimeKind.Utc);
+
                 File.WriteAllText(file, new string('a', 100));
+                File.SetLastWriteTimeUtc(file, stamp);
                 var first = PluginIndexStore.FingerprintOf(file);
 
                 File.WriteAllText(file, new string('a', 100));
+                File.SetLastWriteTimeUtc(file, stamp);
                 var again = PluginIndexStore.FingerprintOf(file);
 
                 File.WriteAllText(file, new string('a', 200));
+                File.SetLastWriteTimeUtc(file, stamp);
                 var longer = PluginIndexStore.FingerprintOf(file);
 
                 File.SetLastWriteTimeUtc(file, new DateTime(2001, 1, 1, 0, 0, 0, DateTimeKind.Utc));
@@ -283,6 +291,15 @@ internal static class V3IndexChecks
     private static string Fresh(VerifyContext ctx, string name)
     {
         var path = Path.Combine(ctx.OutputDirectory, "v3-index", name);
+
+        // Deleted first: a case that ends by writing a broken file would otherwise see that same
+        // file at the start of the next run, and "a missing index" would be tested against one that
+        // is there.
+        if (Directory.Exists(path))
+        {
+            Directory.Delete(path, recursive: true);
+        }
+
         Directory.CreateDirectory(path);
         return path;
     }

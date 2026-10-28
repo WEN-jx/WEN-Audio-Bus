@@ -41,8 +41,10 @@ internal static class Stage5Checks
             "The snapshot carries application-level data only",
             CaseKind.Static,
             "Core/Settings/WenSettings.cs present.",
-            "Look for any master-volume or output-device field in the persisted model.",
-            "No master volume, endpoint or device field is persisted (ruling C-3).",
+            "Look for any master-volume field in the persisted model, and check how an output "
+            + "device is remembered if one is.",
+            "No level is persisted (ruling C-3). V3-3's remembered output device is allowed as an "
+            + "id, and nothing else about a device is.",
             ctx => SnapshotScope(ctx));
 
         yield return new TestCase(
@@ -836,11 +838,36 @@ internal static class Stage5Checks
             return CaseVerdict.Fail("WenSettings.cs not found");
         }
 
-        string[] forbidden = ["MasterVolume", "EndpointVolume", "DeviceId", "DefaultDevice", "IAudioEndpointVolume"];
-        var hits = forbidden.Where(n => text.Contains(n, StringComparison.Ordinal)).ToList();
+        // Ruling C-3 is about volumes, not about devices: what must never be persisted is a level
+        // WEN took from Windows or wrote to it. V3-3 (route A, decided under D-1) adds a remembered
+        // output device, which is an id and nothing else — no level, no endpoint volume, and no
+        // claim that WEN chose the device. That one member is therefore read separately, and what
+        // is left is scanned for anything that would mean a persisted volume.
+        // The two members the preference needs, and nothing else: the property itself and the
+        // clamp that keeps it a bare id.
+        string[] allowedDeviceMembers = ["PreferredOutputDeviceId", "SanitizeDeviceId"];
+
+        var lines = text.Split('\n')
+            .Where(line => !allowedDeviceMembers.Any(m => line.Contains(m, StringComparison.Ordinal)))
+            .ToArray();
+        var body = string.Join('\n', lines);
+
+        string[] forbidden =
+        [
+            "MasterVolume", "EndpointVolume", "IAudioEndpointVolume", "DefaultDevice", "DeviceVolume",
+        ];
+        var hits = forbidden.Where(n => body.Contains(n, StringComparison.Ordinal)).ToList();
+
+        // A remembered device is only allowed as an id. Anything that looks like a saved level
+        // alongside it is the thing C-3 forbids, however it is spelled.
+        if (body.Contains("DeviceId", StringComparison.Ordinal))
+        {
+            hits.Add("DeviceId outside the remembered preference");
+        }
 
         return hits.Count == 0
-            ? CaseVerdict.Pass("no master-volume, endpoint or device field is persisted (ruling C-3)")
+            ? CaseVerdict.Pass("no volume is persisted; the output device is remembered as an id only "
+                + "(ruling C-3, with V3-3's route-A preference)")
             : CaseVerdict.Fail($"forbidden persisted member(s): {string.Join(" | ", hits)}");
     }
 

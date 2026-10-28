@@ -230,7 +230,14 @@ internal sealed class PluginIndexStore
 
             return new PluginIndexLoadResult(PluginIndexState.Loaded, index, null);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        catch (JsonException ex)
+        {
+            // The file was there and could be read; it simply was not an index. Calling that
+            // "unreadable" would be a lie about the disk, and the two are told apart so a user whose
+            // file is genuinely locked is not sent looking for corruption.
+            return new PluginIndexLoadResult(PluginIndexState.Corrupt, Empty(), ex.Message);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return new PluginIndexLoadResult(PluginIndexState.Unreadable, Empty(), $"{ex.GetType().Name}: {ex.Message}");
         }
