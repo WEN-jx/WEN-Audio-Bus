@@ -55,9 +55,10 @@ internal static class StaticChecks
             CaseKind.Static,
             "src/ readable.",
             "Count DispatcherTimer constructions and 'new Thread' occurrences.",
-            "Exactly 3 DispatcherTimers, and exactly 3 'new Thread': the resident single-instance "
-            + "listener, the V2 bridge child's single service loop, the latter confined to "
-            + "Core/Plugins/Bridge/, and the audio engine's one render thread.",
+            "Exactly 3 DispatcherTimers, and exactly 4 'new Thread': the resident single-instance "
+            + "listener, the V2 bridge child's single service loop (confined to "
+            + "Core/Plugins/Bridge/), and the audio engine's two — the render loop and the capture "
+            + "opener, both in Core/Audio/ and both named.",
             ctx => TimerThreadInventory(ctx));
 
         yield return new TestCase(
@@ -264,10 +265,18 @@ internal static class StaticChecks
         // V2-3 added a second thread, and it belongs to the bridge child, not to the resident
         // product: one thread serves both the command channel and the audio channel there, because
         // two would need a gate between them and the audio thread must never wait on a gate. The
-        // audio path adds the third, and it is the resident product's only real-time loop: it waits
+        // audio path added the third, and it is the resident product's only real-time loop: it waits
         // on the render stream's event and owns every stream, so it cannot share a thread with the
-        // dispatcher. The check is therefore still an exact count, extended by one, with the bridge
-        // thread required to live in the bridge directory and the audio thread in Core/Audio/.
+        // dispatcher.
+        //
+        // V3-0 added the fourth: the capture opener. Opening a process-loopback stream is an
+        // asynchronous call with a five-second ceiling, and Initialize can wait on the device, so
+        // doing either on the render loop stops it and the device hears a gap — at the moment the
+        // user changed something, which is the worst possible moment. The opener is a second
+        // *wait* in the audio path, not a second audio path: it hands finished streams to the
+        // render loop and never touches the graph. It therefore lives in Core/Audio/ with the
+        // render thread, and both are required to be named so a third audio thread cannot appear
+        // under the cover of "the count is right".
         var bridgeDirectory = "Core" + Path.DirectorySeparatorChar + "Plugins"
             + Path.DirectorySeparatorChar + "Bridge" + Path.DirectorySeparatorChar;
         var audioDirectory = "Core" + Path.DirectorySeparatorChar + "Audio" + Path.DirectorySeparatorChar;
@@ -279,13 +288,21 @@ internal static class StaticChecks
             .Count(location => location.StartsWith(audioDirectory, StringComparison.OrdinalIgnoreCase));
 
         var residentThreads = threadLocations.Count - bridgeThreads - audioThreads;
-        var ok = timers.Count == 3 && threads.Count == 3
-            && bridgeThreads == 1 && audioThreads == 1 && residentThreads == 1;
+
+        var enginePath = Path.Combine(ctx.ProductProjectDirectory, "Core", "Audio", "AudioEngine.cs");
+        var engineText = File.Exists(enginePath) ? File.ReadAllText(enginePath) : string.Empty;
+        var namedThreads = engineText.Contains("WEN capture opener", StringComparison.Ordinal)
+                           && engineText.Contains("\"WEN audio\"", StringComparison.Ordinal);
+
+        var ok = timers.Count == 3 && threads.Count == 4
+            && bridgeThreads == 1 && audioThreads == 2 && residentThreads == 1
+            && namedThreads;
 
         var actual =
             $"DispatcherTimer={timers.Count} [{string.Join(", ", timers)}]; "
             + $"new Thread={threads.Count} [{string.Join(", ", threads)}]; "
-            + $"resident={residentThreads}, bridge={bridgeThreads}, audio={audioThreads}";
+            + $"resident={residentThreads}, bridge={bridgeThreads}, audio={audioThreads}; "
+            + $"engine threads named={(namedThreads ? "yes" : "no")}";
 
         return ok ? CaseVerdict.Pass(actual) : CaseVerdict.Fail(actual);
     }

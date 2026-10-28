@@ -361,12 +361,16 @@ internal static class V27UiChecks
             CaseKind.Static,
             "src/ readable.",
             "Count DispatcherTimer constructions and 'new Thread' occurrences across the product.",
-            "Still exactly 3 and 3: the rack refreshes from the mixer's existing discovery tick, and "
-            + "the third thread is the audio engine's, which the rack does not touch.",
+            "The rack itself adds none: its own files construct no timer and no thread, and it "
+            + "refreshes from the mixer's existing discovery tick. The product total is 3 and 4 — "
+            + "the extra thread over V2 is the audio path's capture opener, which the rack does "
+            + "not touch.",
             ctx =>
             {
                 int timers = 0;
                 int threads = 0;
+                int rackTimers = 0;
+                int rackThreads = 0;
                 var where = new List<string>();
 
                 foreach (var file in ctx.SourceFiles())
@@ -387,12 +391,25 @@ internal static class V27UiChecks
 
                     timers += t;
                     threads += n;
+
+                    // The property this case is about is "the rack spends none of the budget", so
+                    // the rack's own contribution is asserted directly. The product total is only a
+                    // tripwire against a timer or thread appearing somewhere else; it moves when
+                    // the audio path legitimately gains one (V3-0 added the capture opener), and
+                    // that movement must never be able to hide a rack addition.
+                    if (Path.GetFileName(file).StartsWith("PluginRack", StringComparison.Ordinal))
+                    {
+                        rackTimers += t;
+                        rackThreads += n;
+                    }
                 }
 
-                return timers == 3 && threads == 3
-                    ? CaseVerdict.Pass($"{timers} DispatcherTimer(s), {threads} new Thread(s): " + string.Join(", ", where))
-                    : CaseVerdict.Fail($"{timers} DispatcherTimer(s) and {threads} new Thread(s), expected 3 and 3: "
-                        + string.Join(", ", where));
+                return timers == 3 && threads == 4 && rackTimers == 0 && rackThreads == 0
+                    ? CaseVerdict.Pass($"{timers} DispatcherTimer(s), {threads} new Thread(s), "
+                        + $"rack {rackTimers}/{rackThreads}: " + string.Join(", ", where))
+                    : CaseVerdict.Fail($"{timers} DispatcherTimer(s) and {threads} new Thread(s), "
+                        + $"rack {rackTimers} timer(s) / {rackThreads} thread(s) "
+                        + "(expected product 3 and 4, rack 0 and 0): " + string.Join(", ", where));
             });
 
         yield return new TestCase(
