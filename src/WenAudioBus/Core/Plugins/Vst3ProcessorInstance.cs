@@ -173,6 +173,17 @@ internal sealed class Vst3ProcessorInstance
     public bool IsReady => _configured && !_disposed;
 
     /// <summary>
+    /// Why the last <see cref="Configure"/> attempt failed, or null when it succeeded.
+    /// </summary>
+    /// <remarks>
+    /// Configuration is the step that decides whether a plugin processes audio at all, and every
+    /// way it can fail used to be silent: the stage simply declined to run the plugin and the rack
+    /// still showed it as loaded. Naming the refused call is what turns "the sound does not reach
+    /// the plugin" into a diagnosis.
+    /// </remarks>
+    public string? ConfigureFailure { get; private set; }
+
+    /// <summary>
     /// Creates the instance. Returns <c>null</c> and a reason rather than throwing, because this
     /// is the call that is most likely to fail and the caller has to keep going regardless.
     /// </summary>
@@ -589,11 +600,15 @@ internal sealed class Vst3ProcessorInstance
         {
             if (_disposed || _processor == IntPtr.Zero || _component == IntPtr.Zero)
             {
+                ConfigureFailure = _disposed
+                    ? "the instance has been released"
+                    : "the instance has no processor or component interface";
                 return false;
             }
 
             if (_configured && _channels == format.Channels && _maxBlockFrames == format.MaxBlockFrames)
             {
+                ConfigureFailure = null;
                 return true;
             }
 
@@ -608,6 +623,8 @@ internal sealed class Vst3ProcessorInstance
 
             if (!AllocateProcessBuffers(_channels, _maxBlockFrames))
             {
+                ConfigureFailure = $"process buffers could not be allocated for "
+                    + $"{_maxBlockFrames} frames x {_channels} channel(s)";
                 return false;
             }
 
@@ -622,8 +639,11 @@ internal sealed class Vst3ProcessorInstance
             Marshal.StructureToPtr(setup, _setupBuffer, false);
 
             var setupProcessing = Vst3Vtable.Function<SetupProcessingFn>(_processor, 7);
-            if (setupProcessing(_processor, _setupBuffer) != Vst3Vtable.SOk)
+            int setupResult = setupProcessing(_processor, _setupBuffer);
+            if (setupResult != Vst3Vtable.SOk)
             {
+                ConfigureFailure = $"IAudioProcessor::setupProcessing refused the format "
+                    + $"({Vst3Vtable.Describe(setupResult)})";
                 return false;
             }
 
@@ -648,8 +668,11 @@ internal sealed class Vst3ProcessorInstance
             activateBus(_component, MediaTypeAudio, DirectionOutput, 0, 1);
 
             var setActive = Vst3Vtable.Function<SetActiveFn>(_component, 11);
-            if (setActive(_component, 1) != Vst3Vtable.SOk)
+            int activeResult = setActive(_component, 1);
+            if (activeResult != Vst3Vtable.SOk)
             {
+                ConfigureFailure = $"IComponent::setActive(true) was refused "
+                    + $"({Vst3Vtable.Describe(activeResult)})";
                 return false;
             }
 
@@ -671,6 +694,7 @@ internal sealed class Vst3ProcessorInstance
             SyncControllerToProcessorCore();
 
             _configured = true;
+            ConfigureFailure = null;
             return true;
         }
     }

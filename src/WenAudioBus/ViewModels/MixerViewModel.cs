@@ -107,6 +107,18 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     /// <summary>Applications whose capture was refused, with the process id that was refused.</summary>
     private readonly Dictionary<string, uint> _refused = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// The session volume each carried application was actually sitting at, 0..1.
+    /// </summary>
+    /// <remarks>
+    /// This is the divisor the engine needs, and it is recorded here rather than read from the
+    /// snapshot inside the engine because only this pass knows the order of events: the snapshot is
+    /// taken before the pin writes, so a session the application just moved reads as the
+    /// application's number and a pinned one reads as the pin. Recording it at the moment the write
+    /// happens keeps that distinction instead of collapsing it into "whatever the snapshot said".
+    /// </remarks>
+    private readonly Dictionary<string, float> _divisor = new(StringComparer.Ordinal);
+
     private string _audioNote = string.Empty;
 
     /// <summary>Guards <see cref="SyncAudio"/> against re-entry from a row it is updating.</summary>
@@ -217,6 +229,8 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
                  + $"audio path  {(_audio is null ? "未启动" : _audio.Status)}   ·   carried {_carried.Count}"
                  + (_carried.Count > 0 ? $" [{string.Join(", ", _carried.Select(key => _rows.TryGetValue(key, out var carriedRow) ? carriedRow.DisplayName : key))}]" : string.Empty)
                  + $"   ·   refused {_refused.Count}   ·   blocks {_audio?.Blocks ?? 0}"
+                 + $"   ·   stalls {_audio?.Stalls ?? 0} (max {_audio?.MaxStallMs ?? 0:0} ms)"
+                 + $"   ·   opening {_audio?.PendingOpens ?? 0}"
                  + (_audio is null
                      ? string.Empty
                      : $"   ·   captured {_audio.CapturedFrames} frames   ·   signal {_audio.TracksWithSignal}/{_carried.Count}   ·   peak {_audio.BusPeak:0.0000}")
@@ -651,7 +665,11 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         {
             var sessions = _discovery.Snapshot();
 
-            var desired = new List<AudioTrackRequest>();
+            // A candidate is "this application needs carrying", before the pin decides whether it
+            // can be. The divisor the engine needs is only known after the pin pass — it is the
+            // volume the session actually held, which this pass is about to overwrite — so the
+            // request objects are built at the end rather than here.
+            var candidates = new List<(string Key, uint ProcessId, bool Mute, float Volume)>();
             foreach (var row in _rows.Values)
             {
                 if (row.ProcessId == 0)
@@ -698,10 +716,10 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
                     continue;
                 }
 
-                desired.Add(new AudioTrackRequest(row.Key, row.ProcessId, row.Mute, 0, row.Volume));
+                candidates.Add((row.Key, row.ProcessId, row.Mute, row.Volume));
             }
 
-            var wanted = new HashSet<string>(desired.Select(request => request.Key), StringComparer.Ordinal);
+            var wanted = new HashSet<string>(candidates.Select(c => c.Key), StringComparer.Ordinal);
 
             foreach (var key in _carried.ToList())
             {
@@ -711,29 +729,42 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
                 }
             }
 
-            foreach (var request in desired)
+            foreach (var candidate in candidates)
             {
-                if (_carried.Contains(request.Key))
+                if (_carried.Contains(candidate.Key))
                 {
                     // The pin is re-asserted on every pass: the snapshot restore and the Windows
                     // mixer can both write a session volume, and a pin that silently stopped
                     // holding would bring the original back alongside the processed copy.
-                    Repin(request.Key, request.ProcessId, sessions);
+                    Repin(candidate.Key, candidate.ProcessId, sessions);
                     continue;
                 }
 
-                if (_refused.TryGetValue(request.Key, out uint refused) && refused == request.ProcessId)
+                if (_refused.TryGetValue(candidate.Key, out uint refused) && refused == candidate.ProcessId)
                 {
                     continue;
                 }
 
-                if (Pin(request.Key, request.ProcessId, sessions))
+                if (Pin(candidate.Key, candidate.ProcessId, sessions))
                 {
-                    _carried.Add(request.Key);
+                    _carried.Add(candidate.Key);
                 }
             }
 
-            var active = desired.Where(request => _carried.Contains(request.Key)).ToList();
+            // The engine is told the divisor as well as the level. It divides the captured block by
+            // the volume the session actually held, so the restore is exact on the one block an
+            // application's own volume slider produces — the block a constant 1e4 multiplier used
+            // to turn into a burst.
+            var active = candidates
+                .Where(candidate => _carried.Contains(candidate.Key))
+                .Select(candidate => new AudioTrackRequest(
+                    candidate.Key,
+                    candidate.ProcessId,
+                    candidate.Mute,
+                    0,
+                    candidate.Volume,
+                    DivisorFor(candidate.Key)))
+                .ToList();
 
             foreach (var row in _rows.Values)
             {
@@ -756,6 +787,17 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
             _syncing = false;
         }
     }
+
+    /// <summary>
+    /// The volume the session holds, as far as the audio path is concerned, for one application.
+    /// </summary>
+    /// <remarks>
+    /// The pin when the pin is holding, and the application's own number on the pass where the
+    /// application won the write. Either way it is the factor the capture already carries, so the
+    /// engine can divide it back out exactly.
+    /// </remarks>
+    private float DivisorFor(string key) =>
+        _divisor.TryGetValue(key, out float divisor) ? divisor : AudioEngine.SessionCeiling;
 
     /// <summary>Lowers every live session of an application and remembers what to put back.</summary>
     private bool Pin(string key, uint processId, IReadOnlyList<AudioSessionSnapshot> sessions)
@@ -800,6 +842,9 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
             _discovery.TrySetSessionMute(session.InstanceId, false);
             _discovery.TrySetSessionVolume(session.InstanceId, AudioEngine.SessionCeiling);
         }
+
+        // The pin is what the capture will see from the next block on.
+        _divisor[key] = AudioEngine.SessionCeiling;
 
         // The fader becomes WEN's gain, so it starts at the level the application had a moment ago:
         // adding a plugin must not change how loud the application is. A multi-session application
@@ -866,6 +911,21 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
             return;
         }
 
+        // What the session held when this pass looked, before anything is written back. A value
+        // above the pin means the application (or the Windows mixer) won the write since the last
+        // pass, and the block arriving now still carries that factor — so it is the divisor the
+        // engine has to divide by, not the pin it is about to re-assert.
+        float observed = AudioEngine.SessionCeiling;
+        foreach (var session in live)
+        {
+            if (session.Volume > observed)
+            {
+                observed = session.Volume;
+            }
+        }
+
+        _divisor[key] = observed;
+
         foreach (var session in live)
         {
             if (session.Mute)
@@ -891,6 +951,8 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     /// <summary>Puts an application's sessions back and stops remembering them.</summary>
     private void Unpin(string key)
     {
+        _divisor.Remove(key);
+
         if (!_pinned.Remove(key, out var record))
         {
             // The two sets can only disagree if a previous pass was interrupted between them.

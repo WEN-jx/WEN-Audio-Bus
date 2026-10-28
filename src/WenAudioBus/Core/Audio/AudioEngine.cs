@@ -1,4 +1,6 @@
-﻿using WenAudioBus.Core.Audio.Wasapi;
+﻿using System.Collections.Concurrent;
+using System.Diagnostics;
+using WenAudioBus.Core.Audio.Wasapi;
 using WenAudioBus.Core.Dsp;
 
 namespace WenAudioBus.Core.Audio;
@@ -16,7 +18,8 @@ internal readonly record struct AudioTrackRequest(
     uint ProcessId,
     bool Muted,
     int Generation,
-    float Volume);
+    float Volume,
+    float SessionVolume);
 
 /// <summary>
 /// Carries the applications that have a chain (or a fader above unity) through the mix graph and
@@ -30,11 +33,28 @@ internal readonly record struct AudioTrackRequest(
 /// stream.
 /// </para>
 /// <para>
+/// <b>Capture opening is not on that thread.</b> <c>ActivateAudioInterfaceAsync</c> is an
+/// asynchronous call with a five-second ceiling, and the capture stream's <c>Initialize</c> can
+/// wait on the device. Doing either inside the render loop stops the loop, which the device hears
+/// as a gap — and it used to happen at exactly the moment a user changed something (a fader
+/// crossing unity, a chain being switched on), which is the worst possible moment. A worker opens
+/// the capture and hands the finished stream over; the render loop keeps writing silence until it
+/// arrives, so the device never runs dry.
+/// </para>
+/// <para>
+/// <b>The render stream outlives a momentary empty set.</b> Closing and reopening it costs the
+/// device its buffer and the user a hole of a few hundred milliseconds. The set of carried
+/// applications goes empty for a block or two for ordinary reasons, so the stream is kept running
+/// on silence and only closed after <see cref="IdleCloseMs"/> with nothing to carry.
+/// </para>
+/// <para>
 /// <b>Why the applications' own volume is pushed to almost zero.</b> Capture is taken after the
-/// session's volume, mute and per-channel volume — measured on this machine — so the only way to
-/// stop the untouched original from arriving twice is to leave the session at a level no one can
-/// hear (1e-4, -80 dB) and restore the level exactly inside the graph
-/// (<see cref="MakeupGain"/>). The control plane does that write; this class only relies on it.
+/// session's volume, mute and per-channel volume — measured on this machine, and the volume is an
+/// exact linear scale factor down to 1e-5 — so the only way to stop the untouched original from
+/// arriving twice is to leave the session at a level no one can hear (1e-4, -80 dB) and restore
+/// the level exactly inside the graph. The control plane does that write and tells this class what
+/// the session actually held, which is what makes the restore exact even on the block where an
+/// application moved its own slider.
 /// </para>
 /// <para>
 /// <b>What it deliberately does not do.</b> It does not choose a device, does not change the
@@ -51,11 +71,11 @@ internal sealed class AudioEngine : IDisposable
     /// <remarks>
     /// Not zero: zero silences the capture as well. Not 1e-3: -60 dB of the original is audible on
     /// quiet material. 1e-4 is inaudible in a normal room and still exact in float, which is what
-    /// makes <see cref="MakeupGain"/> a clean inverse.
+    /// makes the restore a clean inverse.
     /// </remarks>
     public const float SessionCeiling = 0.0001f;
 
-    /// <summary>The gain that restores the captured signal to its original level: 1 / 1e-4.</summary>
+    /// <summary>The gain that restores a captured signal pinned at <see cref="SessionCeiling"/>: 1e4.</summary>
     public const float MakeupGain = 1f / SessionCeiling;
 
     /// <summary>Frames per graph block. The graph's own ceiling is 1024.</summary>
@@ -64,9 +84,28 @@ internal sealed class AudioEngine : IDisposable
     /// <summary>How much room the output stream asks the device for.</summary>
     public const int RenderBufferMs = 40;
 
+    /// <summary>
+    /// How long the render stream stays open with nothing to carry before it is closed.
+    /// </summary>
+    /// <remarks>
+    /// Long enough to cover every ordinary reason the set goes empty for a moment — a fader
+    /// crossing unity, a capture being reopened, a chain being switched on — and short enough that
+    /// an idle product does not hold the device open indefinitely.
+    /// </remarks>
+    public const int IdleCloseMs = 3000;
+
     private readonly MixGraph _mix;
     private readonly Thread _thread;
+    private readonly Thread _opener;
     private readonly ManualResetEventSlim _wake = new(false);
+    private readonly AutoResetEvent _openSignal = new(false);
+
+    /// <summary>Captures waiting to be opened, and the results coming back.</summary>
+    private readonly ConcurrentQueue<PendingOpen> _openQueue = new();
+    private readonly ConcurrentQueue<OpenedCapture> _opened = new();
+
+    /// <summary>Keys whose capture is being opened right now. Guarded by itself.</summary>
+    private readonly HashSet<string> _opening = new(StringComparer.Ordinal);
 
     /// <summary>The graph is the one object shared with the control plane, so edits and blocks meet here.</summary>
     private static object ProcessGate => DspProcessGate.Gate;
@@ -91,6 +130,13 @@ internal sealed class AudioEngine : IDisposable
     private volatile bool _stop;
     private bool _disposed;
 
+    private long _idleSince;
+    private bool _idle;
+    private long _lastWriteTicks;
+    private double _periodMs;
+    private long _stalls;
+    private double _maxStallMs;
+
     private string _status = "音频通路未启动";
 
     public AudioEngine(MixGraph mix)
@@ -101,6 +147,12 @@ internal sealed class AudioEngine : IDisposable
         {
             IsBackground = true,
             Name = "WEN audio",
+        };
+
+        _opener = new Thread(OpenLoop)
+        {
+            IsBackground = true,
+            Name = "WEN capture opener",
         };
     }
 
@@ -133,6 +185,33 @@ internal sealed class AudioEngine : IDisposable
     /// <summary>Peak of the most recent block on the mix bus, in linear amplitude.</summary>
     public float BusPeak => _busPeak;
 
+    /// <summary>
+    /// How many times a block arrived later than the device could wait for it.
+    /// </summary>
+    /// <remarks>
+    /// This is the number that answers "did the user hear a gap". A stall is counted when the
+    /// interval between two writes exceeds two and a half device periods, which cannot happen
+    /// while the loop is keeping up; the audio thread's own scheduling jitter is far below that.
+    /// It is a measurement, not a claim: zero stalls over a session is evidence that the path did
+    /// not drop out, and a non-zero count says exactly how bad the worst one was.
+    /// </remarks>
+    public long Stalls => Interlocked.Read(ref _stalls);
+
+    /// <summary>The longest stall seen, in milliseconds. Zero when none was counted.</summary>
+    public double MaxStallMs => Volatile.Read(ref _maxStallMs);
+
+    /// <summary>Captures waiting to be opened or being opened right now.</summary>
+    public int PendingOpens
+    {
+        get
+        {
+            lock (_opening)
+            {
+                return _opening.Count;
+            }
+        }
+    }
+
     /// <summary>Applications currently captured, for the UI to mark a strip as carried.</summary>
     public bool IsCarrying(string key)
     {
@@ -142,15 +221,23 @@ internal sealed class AudioEngine : IDisposable
         }
     }
 
-    /// <summary>Starts the thread. Idempotent.</summary>
+    /// <summary>Starts the threads. Idempotent.</summary>
     public void Start()
     {
-        if (_thread.IsAlive || _disposed)
+        if (_disposed)
         {
             return;
         }
 
-        _thread.Start();
+        if (!_opener.IsAlive)
+        {
+            _opener.Start();
+        }
+
+        if (!_thread.IsAlive)
+        {
+            _thread.Start();
+        }
     }
 
     /// <summary>
@@ -193,11 +280,31 @@ internal sealed class AudioEngine : IDisposable
                     Reconcile();
                 }
 
-                if (_render is null || _active.Count == 0)
+                DrainOpened();
+
+                if (_render is null)
                 {
                     _wake.Wait(200);
                     _wake.Reset();
                     continue;
+                }
+
+                if (ActiveCount() == 0 && PendingOpens == 0)
+                {
+                    // Nothing to carry — but the stream stays open for a moment. A capture being
+                    // opened, a fader crossing unity and a chain being switched on all make the
+                    // set empty for a block or two, and tearing the device down for that is what
+                    // a user hears as a gap.
+                    if (IdleExpired())
+                    {
+                        CloseRender();
+                        _status = "音频通路待机（没有需要处理的轨道）";
+                        continue;
+                    }
+                }
+                else
+                {
+                    _idle = false;
                 }
 
                 // The device signals when its buffer has room. A timeout keeps the loop responsive
@@ -211,7 +318,29 @@ internal sealed class AudioEngine : IDisposable
             }
         }
 
+        DrainQueueDiscarding();
         CloseStreams();
+    }
+
+    private int ActiveCount()
+    {
+        lock (_active)
+        {
+            return _active.Count;
+        }
+    }
+
+    private bool IdleExpired()
+    {
+        if (!_idle)
+        {
+            _idle = true;
+            _idleSince = Stopwatch.GetTimestamp();
+            return false;
+        }
+
+        double ms = (Stopwatch.GetTimestamp() - _idleSince) * 1000.0 / Stopwatch.Frequency;
+        return ms >= IdleCloseMs;
     }
 
     private void Pump()
@@ -276,12 +405,15 @@ internal sealed class AudioEngine : IDisposable
             // numbers say that without guessing.
             long captured = 0;
             int heard = 0;
-            foreach (var track in _active.Values)
+            lock (_active)
             {
-                captured += track.Capture.FramesCaptured;
-                if (track.Capture.HeardAudio)
+                foreach (var track in _active.Values)
                 {
-                    heard++;
+                    captured += track.Capture.FramesCaptured;
+                    if (track.Capture.HeardAudio)
+                    {
+                        heard++;
+                    }
                 }
             }
 
@@ -312,7 +444,33 @@ internal sealed class AudioEngine : IDisposable
 
         _writeFailures = 0;
         Interlocked.Increment(ref _blocks);
+        NoteWrite();
         return true;
+    }
+
+    /// <summary>Counts a write that came too late for the device to have had audio to play.</summary>
+    private void NoteWrite()
+    {
+        long now = Stopwatch.GetTimestamp();
+        long previous = _lastWriteTicks;
+        _lastWriteTicks = now;
+
+        if (previous == 0 || _periodMs <= 0)
+        {
+            return;
+        }
+
+        double gap = (now - previous) * 1000.0 / Stopwatch.Frequency;
+        if (gap <= _periodMs * 2.5)
+        {
+            return;
+        }
+
+        Interlocked.Increment(ref _stalls);
+        if (gap > _maxStallMs)
+        {
+            Volatile.Write(ref _maxStallMs, gap);
+        }
     }
 
     /// <summary>
@@ -321,55 +479,55 @@ internal sealed class AudioEngine : IDisposable
     /// <remarks>
     /// <para>
     /// Capture is taken after the session's own volume, so what arrives is the application's audio
-    /// multiplied by whatever the session holds at that instant. The steady state is WEN's pin
-    /// (1e-4), which is why the multiplier is about 10000. The pin is not the only value the
-    /// session ever holds, though: an application that moves its own volume slider writes its own
-    /// number, and for the block that arrives during that moment the capture already carries the
-    /// move. The guard below catches exactly that block instead of amplifying it by another 80 dB.
+    /// multiplied by whatever the session held at that instant — and the measured volume is an
+    /// exact linear factor. Dividing by that factor therefore restores the level exactly, whether
+    /// the session is sitting on WEN's pin (1e-4) or the application just wrote its own number.
     /// </para>
     /// <para>
-    /// The multiplier is smoothed per block, and the first block after a capture starts at its
-    /// target, so the level is right immediately rather than fading in.
+    /// <b>Why the divisor is reported rather than assumed.</b> The previous version assumed the pin
+    /// always held and multiplied by a constant 1e4. That is right for every block except the ones
+    /// that matter: the block an application's own volume slider produces, where the captured level
+    /// jumps by up to 80 dB and a constant multiplier turns the gesture into a clipped burst or,
+    /// with the old binary guard, into a one-block hole. Using the volume the control plane actually
+    /// observed makes both cases the same case.
+    /// </para>
+    /// <para>
+    /// <b>The peak cap.</b> The reported volume is as fresh as the last observation, so a block can
+    /// arrive whose level and divisor disagree. The cap bounds the damage of that disagreement to
+    /// one block at +6 dBFS instead of an 80 dB burst; it never engages on a consistent block.
     /// </para>
     /// </remarks>
     private static void Makeup(float[] buffer, int samples, ActiveTrack track)
     {
         float wanted = Math.Clamp(track.Volume, 0f, 1f);
-        float target = wanted * MakeupGain;
-
-        track.Makeup = track.Makeup < 0f
-            ? target
-            : track.Makeup + (target - track.Makeup) * 0.35f;
-
-        float gain = track.Makeup;
-
-        // The multiplier assumes the application's own session volume is sitting on WEN's pin.
-        // When the application moves its own volume slider, the block that arrives during that
-        // moment is already at the new level, and multiplying it again would turn a gesture into a
-        // clipped burst — the crackle. The block itself carries the evidence: a pinned block peaks
-        // around 1e-4, a released one is thousands of times larger. A block that would come out far
-        // past full scale is passed through untouched, which is exactly the level the application
-        // asked for; the next block is back on the pin and the multiplier applies again. This is a
-        // guard on one block, not a limiter on the signal, and it needs no reading from Windows on
-        // the audio thread.
-        float peak = 0f;
-        for (int i = 0; i < samples; i++)
-        {
-            float value = Math.Abs(buffer[i]);
-            if (value > peak)
-            {
-                peak = value;
-            }
-        }
-
-        if (peak * gain > 4f)
-        {
-            return;
-        }
+        float divisor = Math.Clamp(track.SessionVolume, SessionCeiling, 1f);
+        float gain = Math.Clamp(wanted / divisor, 0f, MakeupGain);
 
         if (Math.Abs(gain - 1f) < 1e-4f)
         {
             return;
+        }
+
+        if (gain > 1f)
+        {
+            float peak = 0f;
+            for (int i = 0; i < samples; i++)
+            {
+                float value = Math.Abs(buffer[i]);
+                if (value > peak)
+                {
+                    peak = value;
+                }
+            }
+
+            if (peak > 0f)
+            {
+                float cap = MaxBlockPeak / peak;
+                if (gain > cap)
+                {
+                    gain = cap;
+                }
+            }
         }
 
         for (int i = 0; i < samples; i++)
@@ -377,6 +535,9 @@ internal sealed class AudioEngine : IDisposable
             buffer[i] *= gain;
         }
     }
+
+    /// <summary>The loudest a restored block is allowed to leave, so one stale divisor cannot clip.</summary>
+    private const float MaxBlockPeak = 2f;
 
     private static float Peak(float[] buffer, int samples)
     {
@@ -400,15 +561,14 @@ internal sealed class AudioEngine : IDisposable
 
         var desired = _desired;
 
-        if (desired.Length == 0)
-        {
-            CloseStreams();
-            _status = "音频通路待机（没有需要处理的轨道）";
-            return;
-        }
-
         if (_render is null)
         {
+            if (desired.Length == 0)
+            {
+                _status = "音频通路待机（没有需要处理的轨道）";
+                return;
+            }
+
             _render = RenderStream.Open(RenderBufferMs, out string? failure);
             if (_render is null)
             {
@@ -431,6 +591,9 @@ internal sealed class AudioEngine : IDisposable
                 _scratch = new float[samples];
                 _output = new float[samples];
             }
+
+            _periodMs = _render.BufferFrames * 1000.0 / Math.Max(1, format.SampleRate);
+            _lastWriteTicks = 0;
         }
 
         // Drop streams for applications that are no longer asked for.
@@ -444,7 +607,14 @@ internal sealed class AudioEngine : IDisposable
             }
         }
 
-        int opened = 0;
+        // An open that is no longer wanted will come back and be discarded on arrival; forgetting it
+        // here only means the status line stops counting it.
+        lock (_opening)
+        {
+            _opening.RemoveWhere(key => !desired.Any(d => d.Key == key));
+        }
+
+        int opening = 0;
         foreach (var request in desired)
         {
             var track = _mix.FindTrack(request.Key);
@@ -459,6 +629,7 @@ internal sealed class AudioEngine : IDisposable
                 {
                     existing.Muted = request.Muted;
                     existing.Volume = request.Volume;
+                    existing.SessionVolume = request.SessionVolume;
                     continue;
                 }
             }
@@ -468,34 +639,148 @@ internal sealed class AudioEngine : IDisposable
                 continue;
             }
 
-            var capture = ProcessCaptureStream.Open(request.ProcessId, _render.Format, out string? failure);
-            if (capture is null)
+            lock (_opening)
             {
-                _refused[request.Key] = request.ProcessId;
-                _status = $"采集打不开（{request.Key}）：{failure}";
-
-                // The control plane lowered this application's volume before asking; it has to be
-                // told, or the application would stay inaudible with nothing carrying it.
-                TrackRefused?.Invoke(request.Key, failure ?? "unknown");
-                continue;
-            }
-
-            _refused.Remove(request.Key);
-
-            lock (_active)
-            {
-                _active[request.Key] = new ActiveTrack(capture, track, request.Muted)
+                if (!_opening.Add(request.Key))
                 {
-                    Volume = request.Volume,
-                };
+                    // Already being opened; a second request would open a second stream.
+                    continue;
+                }
             }
 
-            opened++;
+            _openQueue.Enqueue(new PendingOpen(
+                request.Key, request.ProcessId, request.Muted, request.Volume, request.SessionVolume,
+                _render.Format.Copy()));
+            _openSignal.Set();
+            opening++;
         }
 
         _status = $"音频通路运行中 · {_mix.Format.SampleRate} Hz / {_mix.Format.Channels} ch · "
-            + $"承载 {_active.Count} 条轨道 · 缓冲 {_render.BufferFrames} 帧"
-            + (opened > 0 ? $" · 新开 {opened}" : string.Empty);
+            + $"承载 {ActiveCount()} 条轨道 · 缓冲 {_render.BufferFrames} 帧"
+            + (opening > 0 ? $" · 新开 {opening}" : string.Empty)
+            + (PendingOpens > 0 ? $" · 打开中 {PendingOpens}" : string.Empty);
+    }
+
+    // ------------------------------------------------------------------
+    // Capture opening, off the audio thread
+    // ------------------------------------------------------------------
+
+    private void OpenLoop()
+    {
+        while (!_stop)
+        {
+            if (!_openQueue.TryDequeue(out var request))
+            {
+                _openSignal.WaitOne(100);
+                continue;
+            }
+
+            ProcessCaptureStream? capture = null;
+            string? failure = null;
+
+            try
+            {
+                capture = ProcessCaptureStream.Open(request.ProcessId, request.Format, out failure);
+            }
+            catch (Exception ex)
+            {
+                failure = ex.GetType().Name + ": " + ex.Message;
+            }
+            finally
+            {
+                request.Format.Free();
+            }
+
+            _opened.Enqueue(new OpenedCapture(
+                request.Key, request.ProcessId, request.Muted, request.Volume, request.SessionVolume,
+                capture, failure));
+            _wake.Set();
+        }
+
+        DrainQueueDiscarding();
+    }
+
+    private void DrainOpened()
+    {
+        while (_opened.TryDequeue(out var result))
+        {
+            lock (_opening)
+            {
+                _opening.Remove(result.Key);
+            }
+
+            if (result.Capture is null)
+            {
+                _refused[result.Key] = result.ProcessId;
+                _status = $"采集打不开（{result.Key}）：{result.Failure}";
+
+                // The control plane lowered this application's volume before asking; it has to be
+                // told, or the application would stay inaudible with nothing carrying it.
+                TrackRefused?.Invoke(result.Key, result.Failure ?? "unknown");
+                continue;
+            }
+
+            var track = _mix.FindTrack(result.Key);
+            if (track is null || !Wanted(result.Key))
+            {
+                result.Capture.Dispose();
+                continue;
+            }
+
+            _refused.Remove(result.Key);
+
+            lock (_active)
+            {
+                if (_active.TryGetValue(result.Key, out var raced))
+                {
+                    // A stream arrived for a key that is already carried. Keep the one in use and
+                    // drop the newcomer: two captures of the same process would double the audio.
+                    raced.SessionVolume = result.SessionVolume;
+                    result.Capture.Dispose();
+                    continue;
+                }
+
+                _active[result.Key] = new ActiveTrack(result.Capture, track, result.Muted)
+                {
+                    Volume = result.Volume,
+                    SessionVolume = result.SessionVolume,
+                };
+            }
+
+            _idle = false;
+        }
+    }
+
+    private bool Wanted(string key)
+    {
+        var desired = _desired;
+        for (int i = 0; i < desired.Length; i++)
+        {
+            if (string.Equals(desired[i].Key, key, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void DrainQueueDiscarding()
+    {
+        while (_openQueue.TryDequeue(out var pending))
+        {
+            pending.Format.Free();
+        }
+
+        while (_opened.TryDequeue(out var opened))
+        {
+            opened.Capture?.Dispose();
+        }
+
+        lock (_opening)
+        {
+            _opening.Clear();
+        }
     }
 
     private void Fail(Exception ex)
@@ -514,6 +799,8 @@ internal sealed class AudioEngine : IDisposable
     {
         _render?.Dispose();
         _render = null;
+        _idle = false;
+        _lastWriteTicks = 0;
     }
 
     private void CloseStreams()
@@ -528,6 +815,7 @@ internal sealed class AudioEngine : IDisposable
             _active.Clear();
         }
 
+        DrainQueueDiscarding();
         CloseRender();
     }
 
@@ -541,15 +829,39 @@ internal sealed class AudioEngine : IDisposable
         _disposed = true;
         _stop = true;
         _wake.Set();
+        _openSignal.Set();
 
         if (_thread.IsAlive)
         {
             _thread.Join(2000);
         }
 
+        if (_opener.IsAlive)
+        {
+            _opener.Join(2000);
+        }
+
         CloseStreams();
         _wake.Dispose();
+        _openSignal.Dispose();
     }
+
+    private readonly record struct PendingOpen(
+        string Key,
+        uint ProcessId,
+        bool Muted,
+        float Volume,
+        float SessionVolume,
+        WasapiFormat Format);
+
+    private readonly record struct OpenedCapture(
+        string Key,
+        uint ProcessId,
+        bool Muted,
+        float Volume,
+        float SessionVolume,
+        ProcessCaptureStream? Capture,
+        string? Failure);
 
     private sealed class ActiveTrack(ProcessCaptureStream capture, DspTrack track, bool muted)
     {
@@ -562,7 +874,14 @@ internal sealed class AudioEngine : IDisposable
         /// <summary>The level the user asked for this application, 0..1.</summary>
         public float Volume { get; set; } = 1f;
 
-        /// <summary>The multiplier currently applied; negative until the first block.</summary>
-        public float Makeup { get; set; } = -1f;
+        /// <summary>
+        /// The volume the application's own session held when the control plane last looked, 0..1.
+        /// </summary>
+        /// <remarks>
+        /// This is the divisor that makes the restore exact. It is normally WEN's own pin
+        /// (1e-4); it differs only when the application wrote its own level, which is exactly the
+        /// case a constant multiplier got wrong.
+        /// </remarks>
+        public float SessionVolume { get; set; } = SessionCeiling;
     }
 }

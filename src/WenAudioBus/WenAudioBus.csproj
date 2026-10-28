@@ -39,6 +39,9 @@
     <!-- Build-metadata only: lets tools/WenBusVerify exercise the internal
          Core types directly. No behaviour change, no extra dependency. -->
     <InternalsVisibleTo Include="WenBusVerify" />
+    <!-- Temporary diagnostic harness (not shipped): loads one real plugin and reports
+         whether it configures and processes. Removed before the release is cut. -->
+    <InternalsVisibleTo Include="WenPluginDiag" />
   </ItemGroup>
 
   <!--

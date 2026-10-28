@@ -292,6 +292,41 @@ internal sealed class WasapiFormat
         return format;
     }
 
+    /// <summary>
+    /// An independent copy, with its own unmanaged block.
+    /// </summary>
+    /// <remarks>
+    /// A capture is opened on a worker thread, and the format it needs belongs to the render
+    /// stream that may be closed before the worker is done. Handing the worker the render stream's
+    /// own block would leave it reading freed memory; handing it a copy makes the worker's
+    /// lifetime independent of the stream's, which is the whole point of moving the open off the
+    /// audio thread.
+    /// </remarks>
+    public WasapiFormat Copy()
+    {
+        var copy = new WasapiFormat
+        {
+            Tag = Tag,
+            Channels = Channels,
+            SampleRate = SampleRate,
+            ContainerBits = ContainerBits,
+            BlockAlign = BlockAlign,
+            IsFloat = IsFloat,
+            RawSize = RawSize,
+        };
+
+        if (Raw != IntPtr.Zero && RawSize > 0)
+        {
+            copy.Raw = Marshal.AllocHGlobal(RawSize);
+            for (int i = 0; i < RawSize; i++)
+            {
+                Marshal.WriteByte(copy.Raw, i, Marshal.ReadByte(Raw, i));
+            }
+        }
+
+        return copy;
+    }
+
     public void Free()
     {
         if (Raw != IntPtr.Zero)
