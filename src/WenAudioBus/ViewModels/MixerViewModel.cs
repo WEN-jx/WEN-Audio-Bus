@@ -340,6 +340,21 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     }
 
     /// <summary>
+    /// Writes one volume to every session of an application. This is what the
+    /// application track's fader means when the application has more than one.
+    /// </summary>
+    public void SetAppVolume(string appKey, float level)
+    {
+        _registry.SetAppVolume(appKey, level);
+    }
+
+    /// <summary>Writes one mute state to every session of an application.</summary>
+    public void SetAppMute(string appKey, bool mute)
+    {
+        _registry.SetAppMute(appKey, mute);
+    }
+
+    /// <summary>
     /// Records the latest slider value for a session and posts one write per
     /// frame. Called by a row on every slider change, so a fast drag stays a
     /// single burst of input instead of a burst of Core Audio writes and echo
@@ -478,7 +493,9 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
                     (id, mute) => TrySetMute(id, mute),
                     OnRowDragStateChanged,
                     SetChannelGain,
-                    OnRowAudioChanged);
+                    OnRowAudioChanged,
+                    SetAppVolume,
+                    SetAppMute);
                 _rows[app.Key] = row;
             }
 

@@ -43,6 +43,12 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
     private readonly Action<string, float>? _setGain;
     private readonly Action? _audioChanged;
 
+    /// <summary>Writes the whole application — every one of its sessions. V3-1.</summary>
+    private readonly Action<string, float>? _setVolumeAll;
+    private readonly Action<string, bool>? _setMuteAll;
+
+    private readonly ObservableCollection<AudioSessionRowViewModel> _sessionRows = [];
+
     /// <summary>True while the model is being pushed into this row (prevents write-back).</summary>
     private bool _applyingModel;
 
@@ -95,7 +101,9 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
         Action<string?, bool> setMute,
         Action<bool>? dragStateChanged = null,
         Action<string, float>? setGain = null,
-        Action? audioChanged = null)
+        Action? audioChanged = null,
+        Action<string, float>? setVolumeAll = null,
+        Action<string, bool>? setMuteAll = null)
     {
         Key = snapshot.Key;
         _setVolume = setVolume;
@@ -103,6 +111,8 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
         _dragStateChanged = dragStateChanged;
         _setGain = setGain;
         _audioChanged = audioChanged;
+        _setVolumeAll = setVolumeAll;
+        _setMuteAll = setMuteAll;
 
         Apply(snapshot);
     }
@@ -111,8 +121,17 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
 
     public string Key { get; }
 
-    /// <summary>Instance id of the single controllable session, or null.</summary>
+    /// <summary>Instance id of the session this row writes when it has only one, or null.</summary>
     public string? SessionInstanceId { get; private set; }
+
+    /// <summary>
+    /// The sessions under this track, one row each. Empty for an application whose
+    /// sessions have all gone; more than one is the case M3 refused to control.
+    /// </summary>
+    public ObservableCollection<AudioSessionRowViewModel> SessionRows => _sessionRows;
+
+    /// <summary>True when the track has several sessions, so the UI draws the sub-rows.</summary>
+    public bool HasSessionRows => _sessionRows.Count > 1;
 
     /// <summary>The process this identity is currently producing sound from, or zero.</summary>
     /// <remarks>
@@ -371,7 +390,17 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
             {
                 _localVolume = clamped;
                 _localVolumeTick = Environment.TickCount64;
-                _setVolume(SessionInstanceId, clamped);
+
+                // One session: write it. Several: the track is the whole set, so
+                // every session moves together. The sub-rows keep their own writes.
+                if (HasSessionRows && _setVolumeAll is not null)
+                {
+                    _setVolumeAll(Key, clamped);
+                }
+                else
+                {
+                    _setVolume(SessionInstanceId, clamped);
+                }
             }
         }
     }
@@ -406,6 +435,10 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
                     // The session stays unmuted while it is carried; the mute belongs to WEN's own
                     // block, so the engine is told instead of Windows.
                     _audioChanged?.Invoke();
+                }
+                else if (HasSessionRows && _setMuteAll is not null)
+                {
+                    _setMuteAll(Key, value);
                 }
                 else
                 {
@@ -691,6 +724,8 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
             ControlNote = DescribeUnavailability(snapshot);
             ControlBadge = DescribeBadge(snapshot);
 
+            ApplySessionRows(snapshot);
+
             // User interaction wins: while a drag is in flight the pointer owns
             // the value, not the model. Just after a drag the row's own value is
             // kept until the model's echo catches up, so the thumb does not snap
@@ -834,11 +869,49 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
 
     public bool HasControlBadge => _controlBadge.Length > 0;
 
+    /// <summary>
+    /// Keeps the sub-rows in step with the model: same instances, updated in place, so a
+    /// slider the user is holding is never replaced mid-gesture.
+    /// </summary>
+    private void ApplySessionRows(AudioAppSnapshot snapshot)
+    {
+        var rows = snapshot.SessionRows;
+
+        // Rows that no longer exist are dropped from the end, so the surviving ones
+        // keep their identity and their in-flight gestures.
+        for (var i = _sessionRows.Count - 1; i >= 0; i--)
+        {
+            if (!rows.Any(row => string.Equals(row.InstanceId, _sessionRows[i].InstanceId, StringComparison.Ordinal)))
+            {
+                _sessionRows.RemoveAt(i);
+            }
+        }
+
+        foreach (var row in rows)
+        {
+            var existing = _sessionRows.FirstOrDefault(r =>
+                string.Equals(r.InstanceId, row.InstanceId, StringComparison.Ordinal));
+
+            if (existing is null)
+            {
+                _sessionRows.Add(new AudioSessionRowViewModel(row, _setVolume, _setMute));
+            }
+            else
+            {
+                existing.Apply(row);
+            }
+        }
+
+        Raise(nameof(HasSessionRows));
+    }
+
     private static string DescribeUnavailability(AudioAppSnapshot snapshot) => snapshot.VolumeAvailability switch
     {
         VolumeControlAvailability.Available => string.Empty,
         VolumeControlAvailability.MultipleSessions =>
-            $"多 Session（{snapshot.SessionCount}）· 本阶段不支持控制（待产品确认聚合规则）",
+            snapshot.SessionsDisagree
+                ? $"多 Session（{snapshot.SessionCount}）· 各会话当前值不同，拖动轨道会统一写入全部"
+                : $"多 Session（{snapshot.SessionCount}）· 拖动轨道统一写入全部，单条可单独调",
         VolumeControlAvailability.SessionHasNoVolume => "该 Session 未提供音量控制",
         _ => "无活动 Session",
     };
@@ -846,7 +919,8 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
     private static string DescribeBadge(AudioAppSnapshot snapshot) => snapshot.VolumeAvailability switch
     {
         VolumeControlAvailability.Available => string.Empty,
-        VolumeControlAvailability.MultipleSessions => $"多 Session（{snapshot.SessionCount}）· 不可控",
+        VolumeControlAvailability.MultipleSessions =>
+            snapshot.SessionsDisagree ? $"多会话 {snapshot.SessionCount} · 值不同" : $"多会话 {snapshot.SessionCount}",
         VolumeControlAvailability.SessionHasNoVolume => "无音量控制",
         _ => "无活动 Session",
     };

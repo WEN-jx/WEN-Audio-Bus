@@ -109,7 +109,7 @@ internal static class Stage5Checks
             {
                 var text = Source(ctx, "Core", "Settings", "SnapshotRestore.cs");
                 var required = RequireContains("SnapshotRestore.cs", text,
-                    "_restoredSessions.Contains(instanceId)", "_restoredSessions.Add(instanceId)");
+                    "_restoredSessions.Contains(row.InstanceId)", "_restoredSessions.Add(row.InstanceId);");
                 if (required.Outcome != Outcome.Pass)
                 {
                     return required;
@@ -122,13 +122,15 @@ internal static class Stage5Checks
 
         yield return new TestCase(
             "S5-STA-008",
-            "A multi-session application is skipped rather than guessed at",
+            "A multi-session application is restored on every session, and only an unwritable one is skipped",
             CaseKind.Static,
             "Core/Settings/SnapshotRestore.cs present.",
             "Read the multi-session branch.",
-            "Multi-session applications are counted and skipped before any write.",
+            "V3-1: the saved value is applied to each writable session row in turn, and an "
+            + "application with no writable session is counted and skipped before any write.",
             ctx => RequireContains("SnapshotRestore.cs", Source(ctx, "Core", "Settings", "SnapshotRestore.cs"),
-                "VolumeControlAvailability.MultipleSessions", "MultiSessionSkipCount = multiSession;"));
+                "app.SessionRows.Where(row => row.IsControllable)",
+                "MultiSessionSkipCount = multiSession;"));
 
         yield return new TestCase(
             "S5-STA-009",
@@ -138,7 +140,7 @@ internal static class Stage5Checks
             "Read the success and failure branches of the restore write.",
             "Success adds the instance to the restored set; failure increments the failure counter and writes nothing.",
             ctx => RequireContains("SnapshotRestore.cs", Source(ctx, "Core", "Settings", "SnapshotRestore.cs"),
-                "_restoredSessions.Add(instanceId);", "RestoreFailureCount++;", "Deliberately not recorded on this pass"));
+                "_restoredSessions.Add(row.InstanceId);", "RestoreFailureCount++;", "Deliberately not recorded on this pass"));
 
         yield return new TestCase(
             "S5-STA-010",
@@ -716,11 +718,12 @@ internal static class Stage5Checks
 
         yield return new TestCase(
             "S5-RUN-010",
-            "An application with several sessions is skipped, not guessed at",
+            "An application with several sessions is restored on each of them, not guessed at",
             CaseKind.Runtime,
             "A scratch directory is writable.",
             "Give one application two live sessions and run the restore pass.",
-            "Nothing is written, the skip is counted and the saved value is untouched.",
+            "V3-1: the saved value is written to both sessions, nothing is skipped, and the "
+            + "saved value is not overwritten by the values it just replaced.",
             ctx => ScratchCase(ctx, "multi", dir =>
             {
                 File.WriteAllText(Path.Combine(dir, SettingsStore.FileName), SnapshotJson((Key(ExeA), 0.25f)), Utf8NoBom);
@@ -731,25 +734,35 @@ internal static class Stage5Checks
 
                 var writes = new List<string>();
                 var restore = new SnapshotRestore(registry, store,
-                    (id, level) => { writes.Add($"vol {id}"); return true; },
+                    (id, level) => { writes.Add($"vol {id} {level:0.##}"); return true; },
                     (id, mute) => { writes.Add($"mute {id}"); return true; });
 
                 registry.Sync([Session("I-A", 100, ExeA, volume: 0.90f), Session("I-B", 100, ExeA, volume: 0.80f)]);
                 restore.OnModelChanged();
 
-                if (writes.Count != 0)
+                // One write per session, both carrying the saved 0.25 — the whole point of
+                // the change: the setting belongs to the application, not to one session.
+                var volumes = writes.Where(w => w.StartsWith("vol ", StringComparison.Ordinal)).ToList();
+                if (volumes.Count != 2
+                    || !volumes.Any(w => w == "vol I-A 0.25")
+                    || !volumes.Any(w => w == "vol I-B 0.25"))
                 {
-                    return CaseVerdict.Fail($"writes happened for a multi-session application: [{string.Join(", ", writes)}]");
+                    return CaseVerdict.Fail($"writes = [{string.Join(", ", writes)}], expected one 0.25 per session");
                 }
 
-                if (restore.MultiSessionSkipCount != 1)
+                if (restore.MultiSessionSkipCount != 0)
                 {
-                    return CaseVerdict.Fail($"MultiSessionSkipCount = {restore.MultiSessionSkipCount}, expected 1");
+                    return CaseVerdict.Fail($"MultiSessionSkipCount = {restore.MultiSessionSkipCount}, expected 0");
+                }
+
+                if (restore.RestoredSessionCount != 2)
+                {
+                    return CaseVerdict.Fail($"RestoredSessionCount = {restore.RestoredSessionCount}, expected 2");
                 }
 
                 var saved = store.Settings.Find(Key(ExeA));
                 return saved is not null && Math.Abs(saved.Volume - 0.25f) < 1e-6f
-                    ? CaseVerdict.Pass($"skipped 1 multi-session application, 0 writes, saved value still 0.25")
+                    ? CaseVerdict.Pass("restored 0.25 onto both sessions, no skip, saved value intact")
                     : CaseVerdict.Fail($"the saved value changed: {saved?.Volume}");
             }));
     }

@@ -72,6 +72,8 @@ internal static class Program
                 return Control(discovery, dispatcher, filter, outDir);
             case "--restore":
                 return Restore(discovery, filter, outDir);
+            case "--appwrite":
+                return AppWrite(registry, dispatcher, filter, outDir);
             case "--datadir":
                 Console.WriteLine("override variable = " + WenAudioBus.Core.Settings.SettingsStore.DirectoryOverrideVariable);
                 Console.WriteLine("fixed dir         = " + WenAudioBus.Core.Settings.SettingsStore.DirectoryPath);
@@ -327,6 +329,86 @@ internal static class Program
             aMuteUnmoved,
             aRestored,
             bRestored,
+        });
+
+        return ok ? 0 : 4;
+    }
+
+    // ------------------------------------------------------------------
+    // --appwrite : the application track's fader must move every session
+    // ------------------------------------------------------------------
+    private static int AppWrite(AudioAppRegistry registry, Dispatcher dispatcher, string filter, string outDir)
+    {
+        var apps = registry.Snapshot()
+            .Where(a => a.ProcessName.Contains(filter, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        if (apps.Count == 0)
+        {
+            Console.WriteLine($"no application matching '{filter}'");
+            return 3;
+        }
+
+        var app = apps[0];
+        Console.WriteLine($"app {app.DisplayName} rows={app.SessionRows.Count} "
+            + $"controllable={app.ControllableSessionCount} available={app.VolumeAvailable} "
+            + $"disagree={app.SessionsDisagree}");
+
+        foreach (var row in app.SessionRows)
+        {
+            Console.WriteLine($"   row {Short(row.InstanceId)} pid={row.ProcessId} vol={row.Volume:0.00} "
+                + $"mute={row.Mute} writable={row.IsControllable} {row.UnavailableReason ?? string.Empty}");
+        }
+
+        if (app.ControllableSessionCount < 2)
+        {
+            Console.WriteLine("NEED TWO WRITABLE SESSIONS to prove the track writes the whole set.");
+            return 4;
+        }
+
+        var original = app.SessionRows.Where(r => r.IsControllable)
+            .Select(r => (r.InstanceId, r.Volume)).ToList();
+        var before = original.Select(o => o.Volume).ToList();
+        const float target = 0.45f;
+
+        int written = registry.SetAppVolume(app.Key, target);
+        Pump(dispatcher, TimeSpan.FromSeconds(1.5));
+
+        var after = registry.Snapshot().First(a => a.Key == app.Key);
+        var afterRows = after.SessionRows.Where(r => r.IsControllable).ToList();
+
+        bool allMoved = afterRows.Count >= 2 && afterRows.All(r => Math.Abs(r.Volume - target) < 0.02f);
+        Console.WriteLine($"SetAppVolume -> {written} write(s); rows now: "
+            + string.Join(", ", afterRows.Select(r => $"{Short(r.InstanceId)}={r.Volume:0.00}")));
+
+        // Put each session back where it was, then confirm the set is really back.
+        foreach (var (id, level) in original)
+        {
+            registry.TrySetSessionVolume(id, level);
+        }
+
+        Pump(dispatcher, TimeSpan.FromSeconds(1.2));
+        var final = registry.Snapshot().First(a => a.Key == app.Key);
+        bool restored = final.SessionRows.Where(r => r.IsControllable)
+            .All(r => original.Any(o => o.InstanceId == r.InstanceId && Math.Abs(o.Volume - r.Volume) < 0.02f));
+
+        Console.WriteLine($"after restore: " + string.Join(", ",
+            final.SessionRows.Select(r => $"{Short(r.InstanceId)}={r.Volume:0.00}")) + $" -> restored={restored}");
+
+        bool ok = allMoved && written >= 2 && restored;
+        Console.WriteLine(ok ? "RESULT PASS" : "RESULT FAIL");
+        Write(outDir, "appwrite", new
+        {
+            mode = "appwrite",
+            filter,
+            app = app.Key,
+            rows = app.SessionRows.Count,
+            controllable = app.ControllableSessionCount,
+            target,
+            written,
+            before,
+            after = afterRows.Select(r => r.Volume),
+            ok,
         });
 
         return ok ? 0 : 4;

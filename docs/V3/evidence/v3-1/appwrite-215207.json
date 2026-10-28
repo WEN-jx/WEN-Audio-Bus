@@ -1,0 +1,18 @@
+{
+  "mode": "appwrite",
+  "filter": "WenAudioProbe",
+  "app": "exe:e:\\wen\\wenaudiobus-v3\\tools\\wenaudioprobe\\bin\\release\\net10.0-windows\\wenaudioprobe.exe",
+  "rows": 2,
+  "controllable": 2,
+  "target": 0.45,
+  "written": 2,
+  "before": [
+    1,
+    1
+  ],
+  "after": [
+    0.45,
+    0.45
+  ],
+  "ok": true
+}

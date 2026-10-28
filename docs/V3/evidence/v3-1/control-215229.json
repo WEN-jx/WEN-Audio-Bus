@@ -1,0 +1,61 @@
+{
+  "mode": "control",
+  "filter": "WenAudioProbe",
+  "ok": true,
+  "a": {
+    "instance": "\u202600}|1%b30296",
+    "ProcessId": 30296,
+    "state": "Active",
+    "Volume": 1,
+    "Mute": false,
+    "VolumeAvailable": true
+  },
+  "b": {
+    "instance": "\u202600}|1%b36164",
+    "ProcessId": 36164,
+    "state": "Active",
+    "Volume": 1,
+    "Mute": false,
+    "VolumeAvailable": true
+  },
+  "afterA": {
+    "instance": "\u202600}|1%b30296",
+    "ProcessId": 30296,
+    "state": "Active",
+    "Volume": 0.35,
+    "Mute": false,
+    "VolumeAvailable": true
+  },
+  "afterB": {
+    "instance": "\u202600}|1%b36164",
+    "ProcessId": 36164,
+    "state": "Active",
+    "Volume": 1,
+    "Mute": true,
+    "VolumeAvailable": true
+  },
+  "finalA": {
+    "instance": "\u202600}|1%b30296",
+    "ProcessId": 30296,
+    "state": "Active",
+    "Volume": 1,
+    "Mute": false,
+    "VolumeAvailable": true
+  },
+  "finalB": {
+    "instance": "\u202600}|1%b36164",
+    "ProcessId": 36164,
+    "state": "Active",
+    "Volume": 1,
+    "Mute": false,
+    "VolumeAvailable": true
+  },
+  "wroteVolume": true,
+  "wroteMute": true,
+  "volumeHeld": true,
+  "muteHeld": true,
+  "bVolumeUnmoved": true,
+  "aMuteUnmoved": true,
+  "aRestored": true,
+  "bRestored": true
+}

@@ -444,6 +444,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="92" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <!-- Icon, with a glyph stand-in when the shell could not supply one. -->
@@ -507,7 +508,75 @@
                           Content="{Binding MuteGlyph}"
                           Foreground="{Binding VolumeBrush}"
                           ToolTip="静音 / 取消静音" />
+
+            <!--
+                V3-1: the sessions under this application. An application with several of them
+                used to be marked uncontrollable outright, which left System Sounds — one
+                session per output device — permanently unwritable. Each session is now its own
+                row, and the track's own fader above writes the whole set.
+            -->
+            <ItemsControl Grid.Row="6" Margin="0,4,0,0"
+                          ItemsSource="{Binding SessionRows}"
+                          ItemTemplate="{StaticResource SessionRowTemplate}"
+                          Visibility="{Binding HasSessionRows, Converter={StaticResource BoolToVis}}" />
         </Grid>
+    </DataTemplate>
+
+    <!--
+        One session under an application track. Deliberately small: it appears only when there
+        is more than one, and the track's own fader stays the one that moves the whole
+        application. A row that cannot be written is still drawn, with the reason under it,
+        so one silent session cannot make the rest of the application look broken.
+    -->
+    <Style x:Key="MiniSessionSlider" TargetType="Slider">
+        <Setter Property="Minimum" Value="0" />
+        <Setter Property="Maximum" Value="1" />
+        <Setter Property="SmallChange" Value="0.01" />
+        <Setter Property="LargeChange" Value="0.05" />
+        <Setter Property="Height" Value="14" />
+        <Setter Property="Margin" Value="0,1,0,0" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+    </Style>
+
+    <DataTemplate x:Key="SessionRowTemplate">
+        <Border Margin="0,2,0,2" Padding="3,2" CornerRadius="3"
+                Background="#FF1B2029" BorderBrush="#FF333B46" BorderThickness="1">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <TextBlock Grid.Row="0" Grid.Column="0"
+                           Text="{Binding Label}"
+                           FontSize="8" Foreground="#FF8E97A6" />
+
+                <TextBlock Grid.Row="0" Grid.Column="1" Margin="4,0,0,0"
+                           Text="{Binding VolumeText}"
+                           FontSize="8" Foreground="{Binding VolumeBrush}" />
+
+                <Slider Grid.Row="1" Grid.ColumnSpan="2"
+                        Style="{StaticResource MiniSessionSlider}"
+                        AutomationProperties.AutomationId="WenSessionFader"
+                        Value="{Binding Volume, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                        IsEnabled="{Binding VolumeAvailable}"
+                        ToolTip="只调这一条 Session" />
+
+                <TextBlock Grid.Row="2" Grid.ColumnSpan="2"
+                           Text="{Binding Note}"
+                           FontSize="7.5" Foreground="#FFD9A441"
+                           TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding Note}"
+                           Visibility="{Binding HasNote, Converter={StaticResource BoolToVis}}" />
+            </Grid>
+        </Border>
     </DataTemplate>
 
 </ResourceDictionary>

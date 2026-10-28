@@ -1648,9 +1648,18 @@ internal static class Stage6Checks
             return CaseVerdict.Fail($"two sessions should be reported as multi-session, saw count={alpha.SessionCount} multi={alpha.IsMultiSession}");
         }
 
-        if (alpha.VolumeAvailable)
+        // V3-1: multi-session is controllable again — as a set, with one row per
+        // session. Refusing it was the M3 rule, not a limit of the platform.
+        if (!alpha.VolumeAvailable || alpha.ControllableSessionCount != 2)
         {
-            return CaseVerdict.Fail("a multi-session app reported itself as volume-controllable");
+            return CaseVerdict.Fail($"a multi-session app must be controllable as a set: "
+                + $"available={alpha.VolumeAvailable}, controllable={alpha.ControllableSessionCount}");
+        }
+
+        var ids = alpha.SessionRows.Select(row => row.InstanceId).OrderBy(id => id, StringComparer.Ordinal).ToList();
+        if (ids.Count != 2 || ids[0] != "inst-a" || ids[1] != "inst-b")
+        {
+            return CaseVerdict.Fail($"rows = [{string.Join(", ", ids)}], expected inst-a and inst-b");
         }
 
         // The same two sessions on one instance must be controllable again.

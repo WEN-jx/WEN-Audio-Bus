@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using WenAudioBus.Core.Apps;
+using WenAudioBus.Core.Audio;
 using WenAudioBus.Core.Dsp;
 using WenAudioBus.Core.Dsp.Stages;
 using WenAudioBus.Core.Plugins;
@@ -1227,7 +1228,8 @@ internal static class V27UiChecks
                         "session-cells",
                         0.35f,
                         false,
-                        true),
+                        true,
+                        [new AudioSessionRow("session-cells", 4242, AudioSessionStateKind.Active, 0.35f, false, true, null, null)]),
                     (_, volume) => writes.Add($"volume {volume:0.###}"),
                     (_, mute) => writes.Add($"mute {mute}"),
                     null,

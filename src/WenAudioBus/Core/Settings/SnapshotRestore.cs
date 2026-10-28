@@ -85,13 +85,7 @@ internal sealed class SnapshotRestore
 
         foreach (var app in _registry.Snapshot())
         {
-            if (app.VolumeAvailability == VolumeControlAvailability.MultipleSessions)
-            {
-                multiSession++;
-                continue;
-            }
-
-            // No single controllable session: nothing to restore, and nothing
+            // No controllable session at all: nothing to restore, and nothing
             // trustworthy to record either — the row's volume is a placeholder,
             // not a reading. Writing it to the settings file would invent data.
             if (!app.VolumeAvailable)
@@ -104,9 +98,14 @@ internal sealed class SnapshotRestore
                 continue;
             }
 
-            var instanceId = app.PrimarySessionInstanceId;
-            if (string.IsNullOrEmpty(instanceId))
+            // V3-1: an application can have several sessions, and the saved setting
+            // belongs to the application, so every writable session is restored —
+            // not one session standing in for the rest. Only an application whose
+            // sessions are all unwritable is still counted as skipped.
+            var rows = app.SessionRows.Where(row => row.IsControllable).ToList();
+            if (rows.Count == 0)
             {
+                multiSession++;
                 continue;
             }
 
@@ -118,22 +117,37 @@ internal sealed class SnapshotRestore
 
             var saved = _store.Settings.Find(app.Key);
 
-            if (carried is null && saved is not null && !_restoredSessions.Contains(instanceId))
+            if (carried is null && saved is not null)
             {
-                if (Apply(instanceId, app.Volume, app.Mute, saved, RestoreTarget(app.Key, saved)))
+                var pending = false;
+
+                foreach (var row in rows)
                 {
-                    _restoredSessions.Add(instanceId);
-                    RestoredSessionCount++;
-                }
-                else
-                {
-                    RestoreFailureCount++;
+                    if (_restoredSessions.Contains(row.InstanceId))
+                    {
+                        continue;
+                    }
+
+                    pending = true;
+
+                    if (Apply(row.InstanceId, row.Volume, row.Mute, saved, RestoreTarget(app.Key, saved)))
+                    {
+                        _restoredSessions.Add(row.InstanceId);
+                        RestoredSessionCount++;
+                    }
+                    else
+                    {
+                        RestoreFailureCount++;
+                    }
                 }
 
-                // Deliberately not recorded on this pass: the value the model is
-                // showing is the one we are replacing, and persisting it would
-                // overwrite the very setting being restored.
-                continue;
+                if (pending)
+                {
+                    // Deliberately not recorded on this pass: the value the model is
+                    // showing is the one we are replacing, and persisting it would
+                    // overwrite the very setting being restored.
+                    continue;
+                }
             }
 
             // From here on the model's value is the truth: it is either what the

@@ -310,19 +310,28 @@ internal static class Stage3Checks
 
         yield return new TestCase(
             "S3-MOD-006",
-            "A multi-session application is shown as unavailable, never as one value",
+            "A multi-session application is shown as several sessions, never as one made-up value",
             CaseKind.Model,
             "None.",
             "Build a row for an application with two live sessions.",
-            "Not controllable, no percentage, and a note that names the multi-session condition.",
+            "Controllable, one sub-row per session, a note naming the multi-session condition, "
+            + "and no single percentage invented for two sessions that differ.",
             ctx => Registry(ctx, registry =>
             {
                 registry.Sync([Session("I-1", 100, ExeA), Session("I-2", 100, ExeA)]);
-                var row = new RowSink().Create(registry.Snapshot().Single());
+                var snapshot = registry.Snapshot().Single();
+                var row = new RowSink().Create(snapshot);
 
-                if (row.VolumeAvailable)
+                if (!row.VolumeAvailable)
                 {
-                    return CaseVerdict.Fail("a multi-session application was presented as controllable");
+                    return CaseVerdict.Fail("a multi-session application was presented as uncontrollable");
+                }
+
+                // "Never aggregated" is still the rule: two sessions means two rows, each
+                // keeping its own value, and the UI is told when they disagree.
+                if (row.SessionRows.Count != 2)
+                {
+                    return CaseVerdict.Fail($"{row.SessionRows.Count} sub-row(s), expected 2");
                 }
 
                 if (!row.ControlNote.Contains("多 Session", StringComparison.Ordinal))
@@ -330,9 +339,9 @@ internal static class Stage3Checks
                     return CaseVerdict.Fail($"note did not name the multi-session condition: \"{row.ControlNote}\"");
                 }
 
-                return row.VolumeText == "--"
-                    ? CaseVerdict.Pass($"note=\"{row.ControlNote}\", VolumeText={row.VolumeText}")
-                    : CaseVerdict.Fail($"VolumeText = {row.VolumeText}");
+                return snapshot.SessionsDisagree == false
+                    ? CaseVerdict.Pass($"note=\"{row.ControlNote}\", {row.SessionRows.Count} sub-rows, VolumeText={row.VolumeText}")
+                    : CaseVerdict.Fail("two identical sessions were reported as disagreeing");
             }));
 
         // ================= Runtime: non-disturbing properties =================

@@ -67,6 +67,7 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
                     <!-- Icon, with a glyph stand-in when the shell could not supply one. -->
@@ -179,6 +180,16 @@
                                   Content="{Binding MuteGlyph}"
                                   Foreground="{Binding VolumeBrush}"
                                   ToolTip="静音 / 取消静音" />
+
+                    <!--
+                        V3-1: the sessions under this track, one row each. Several sessions used
+                        to mean "not controllable"; the track's fader now writes all of them and
+                        each row can still be set on its own.
+                    -->
+                    <ItemsControl Grid.Row="7" Margin="0,5,0,0"
+                                  ItemsSource="{Binding SessionRows}"
+                                  ItemTemplate="{StaticResource SessionRowTemplate}"
+                                  Visibility="{Binding HasSessionRows, Converter={StaticResource BoolToVis}}" />
                 </Grid>
             </Border>
         </DataTemplate>

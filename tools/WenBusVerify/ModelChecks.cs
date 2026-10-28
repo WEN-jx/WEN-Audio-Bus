@@ -159,24 +159,35 @@ internal static class ModelChecks
             "App snapshot exposes the documented derived flags",
             CaseKind.Model,
             "None.",
-            "Build snapshots for Available and MultipleSessions and read the derived flags.",
-            "VolumeAvailable is true only for Available; IsMultiSession only for MultipleSessions.",
+            "Build snapshots for Available, MultipleSessions and NoLiveSession and read the derived flags.",
+            "V3-1: Available and MultipleSessions are both writable (the track writes the whole set); "
+            + "IsMultiSession marks the several-sessions case; NoLiveSession is still not writable.",
             _ =>
             {
                 var available = AppSnapshot(VolumeControlAvailability.Available);
                 var multi = AppSnapshot(VolumeControlAvailability.MultipleSessions);
+                var none = AppSnapshot(VolumeControlAvailability.NoLiveSession);
 
                 if (!available.VolumeAvailable || available.IsMultiSession)
                 {
                     return CaseVerdict.Fail($"Available: VolumeAvailable={available.VolumeAvailable}, IsMultiSession={available.IsMultiSession}");
                 }
 
-                if (multi.VolumeAvailable || !multi.IsMultiSession)
+                // Multi-session used to mean "not controllable". It now means "several
+                // sessions behind one track", which is controllable — one row each, and
+                // the track writes all of them.
+                if (!multi.VolumeAvailable || !multi.IsMultiSession || multi.ControllableSessionCount != 2)
                 {
-                    return CaseVerdict.Fail($"MultipleSessions: VolumeAvailable={multi.VolumeAvailable}, IsMultiSession={multi.IsMultiSession}");
+                    return CaseVerdict.Fail($"MultipleSessions: VolumeAvailable={multi.VolumeAvailable}, "
+                        + $"IsMultiSession={multi.IsMultiSession}, controllable={multi.ControllableSessionCount}");
                 }
 
-                return CaseVerdict.Pass("both derived flags behave as documented");
+                if (none.VolumeAvailable || none.IsMultiSession)
+                {
+                    return CaseVerdict.Fail($"NoLiveSession: VolumeAvailable={none.VolumeAvailable}, IsMultiSession={none.IsMultiSession}");
+                }
+
+                return CaseVerdict.Pass("writable for Available and MultipleSessions, not for NoLiveSession");
             });
     }
 
@@ -213,6 +224,10 @@ internal static class ModelChecks
         string instanceId = "I-1")
         => AudioAppRegistry.BuildKey(Snapshot(IsSystemSounds, exe, processName, sessionId, instanceId));
 
+    /// <summary>
+    /// A snapshot with the given availability. Multi-session carries two rows, because
+    /// that is what several sessions means now: rows the user can set, not a refusal.
+    /// </summary>
     private static AudioAppSnapshot AppSnapshot(VolumeControlAvailability availability)
         => new(
             "exe:c:\\apps\\foo.exe",
@@ -220,7 +235,7 @@ internal static class ModelChecks
             @"C:\Apps\Foo.exe",
             "Foo",
             AppState.Playing,
-            1,
+            availability == VolumeControlAvailability.MultipleSessions ? 2 : 1,
             4242,
             DateTime.Now,
             DateTime.Now,
@@ -228,5 +243,11 @@ internal static class ModelChecks
             "I-1",
             1f,
             false,
-            true);
+            true,
+            availability == VolumeControlAvailability.MultipleSessions
+                ? [Row("I-1"), Row("I-2")]
+                : [Row("I-1")]);
+
+    private static AudioSessionRow Row(string instanceId, bool volumeAvailable = true)
+        => new(instanceId, 4242, AudioSessionStateKind.Active, 1f, false, volumeAvailable, null, null);
 }

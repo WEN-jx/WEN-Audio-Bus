@@ -24,7 +24,8 @@ internal static class Stage2Checks
             CaseKind.Model,
             "None.",
             "Sync the registry with two sessions that share an executable path.",
-            "One identity, SessionCount 2, MultipleSessions, and not controllable.",
+            "One identity, SessionCount 2, and the two sessions kept apart as two rows "
+            + "rather than averaged into one value (V3-1: multi-session is controllable, as a set).",
             ctx => Registry(ctx, registry =>
             {
                 registry.Sync([Session("I-1", 100, ExeA), Session("I-2", 100, ExeA)]);
@@ -34,12 +35,26 @@ internal static class Stage2Checks
                     return CaseVerdict.Fail($"SessionCount = {app.SessionCount}");
                 }
 
-                if (app.VolumeAvailability != VolumeControlAvailability.MultipleSessions || app.VolumeAvailable)
+                if (app.VolumeAvailability != VolumeControlAvailability.MultipleSessions)
                 {
-                    return CaseVerdict.Fail($"availability = {app.VolumeAvailability}, VolumeAvailable = {app.VolumeAvailable}");
+                    return CaseVerdict.Fail($"availability = {app.VolumeAvailability}, expected MultipleSessions");
                 }
 
-                return CaseVerdict.Pass($"1 identity, SessionCount=2, {app.VolumeAvailability}");
+                // Not aggregated means exactly this: one row per session, each keeping
+                // its own instance id. Collapsing them into one volume is what M3 did by
+                // refusing control, and what V3-1 must not do either.
+                var ids = app.SessionRows.Select(row => row.InstanceId).OrderBy(id => id, StringComparer.Ordinal).ToList();
+                if (ids.Count != 2 || ids[0] != "I-1" || ids[1] != "I-2")
+                {
+                    return CaseVerdict.Fail($"rows = [{string.Join(", ", ids)}], expected I-1 and I-2");
+                }
+
+                if (!app.VolumeAvailable || app.ControllableSessionCount != 2)
+                {
+                    return CaseVerdict.Fail($"available = {app.VolumeAvailable}, controllable = {app.ControllableSessionCount}");
+                }
+
+                return CaseVerdict.Pass($"1 identity, SessionCount=2, rows [{string.Join(", ", ids)}], both writable");
             }));
 
         yield return new TestCase(
@@ -398,7 +413,10 @@ internal static class Stage2Checks
         uint processId,
         string? exe,
         string? processName = null,
-        AudioSessionStateKind state = AudioSessionStateKind.Active)
+        AudioSessionStateKind state = AudioSessionStateKind.Active,
+        float volume = 1f,
+        bool mute = false,
+        bool volumeAvailable = true)
         => new()
         {
             InstanceId = instanceId,
@@ -408,6 +426,9 @@ internal static class Stage2Checks
             DeviceId = "{0.0.0.00000000}.{verify}",
             ExecutablePath = exe,
             ProcessName = processName,
+            Volume = volume,
+            Mute = mute,
+            VolumeAvailable = volumeAvailable,
         };
 }
 

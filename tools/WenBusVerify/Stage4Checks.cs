@@ -248,11 +248,12 @@ internal static class Stage4Checks
 
         yield return new TestCase(
             "S4-MOD-003",
-            "Every unavailable condition is distinguished, and none claims to be controllable",
+            "Every unavailable condition is distinguished, and only the truly unwritable ones say so",
             CaseKind.Model,
             "None.",
             "Produce the session-has-no-volume, multi-session and no-live-session conditions in turn.",
-            "Each reports its own availability and none reports VolumeAvailable.",
+            "Each reports its own availability; the two that cannot be written report "
+            + "VolumeAvailable false, and multi-session (V3-1) does not — it is written as a set.",
             ctx => Registry(ctx, registry =>
             {
                 registry.Sync([Session("I-1", 100, ExeA, volumeAvailable: false)]);
@@ -265,11 +266,14 @@ internal static class Stage4Checks
                 var none = registry.Snapshot().Single();
 
                 var ok = noVolume.VolumeAvailability == VolumeControlAvailability.SessionHasNoVolume && !noVolume.VolumeAvailable
-                      && multi.VolumeAvailability == VolumeControlAvailability.MultipleSessions && !multi.VolumeAvailable && multi.IsMultiSession
+                      && multi.VolumeAvailability == VolumeControlAvailability.MultipleSessions && multi.VolumeAvailable && multi.IsMultiSession
+                      && multi.ControllableSessionCount == 2
                       && none.VolumeAvailability == VolumeControlAvailability.NoLiveSession && !none.VolumeAvailable;
 
                 return ok
-                    ? CaseVerdict.Pass($"{noVolume.VolumeAvailability} | {multi.VolumeAvailability} | {none.VolumeAvailability}, all not controllable")
+                    ? CaseVerdict.Pass($"{noVolume.VolumeAvailability}({noVolume.VolumeAvailable}) | "
+                        + $"{multi.VolumeAvailability}({multi.VolumeAvailable}, {multi.ControllableSessionCount} rows) | "
+                        + $"{none.VolumeAvailability}({none.VolumeAvailable})")
                     : CaseVerdict.Fail($"{noVolume.VolumeAvailability}({noVolume.VolumeAvailable}) | {multi.VolumeAvailability}({multi.VolumeAvailable}) | {none.VolumeAvailability}({none.VolumeAvailable})");
             }));
 
