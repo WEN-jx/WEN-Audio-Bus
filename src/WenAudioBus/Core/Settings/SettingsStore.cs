@@ -35,6 +35,14 @@ internal sealed class SettingsStore : IDisposable
     /// <summary>Fixed location for the settings snapshot.</summary>
     public const string DirectoryPath = @"E:\WEN Audio Bus Data";
 
+    /// <summary>
+    /// Names an environment variable that repoints the data directory. Set only by a V3
+    /// development run, so that developing V3 cannot read or write the settings of the
+    /// installed V1/V2 product; when it is absent, which is every real launch, the fixed
+    /// <see cref="DirectoryPath"/> is used and this type behaves exactly as it did before.
+    /// </summary>
+    public const string DirectoryOverrideVariable = "WEN_AUDIO_BUS_DATA";
+
     public const string FileName = "settings.json";
 
     public const string BackupFileName = "settings.backup.json";
@@ -101,10 +109,21 @@ internal sealed class SettingsStore : IDisposable
     public bool IsDirty => _dirty;
 
     /// <summary>
+    /// The directory this launch reads and writes: <see cref="DirectoryPath"/>, unless a V3
+    /// development run has set <see cref="DirectoryOverrideVariable"/> to keep its own state
+    /// apart from the installed product's.
+    /// </summary>
+    public static string ResolveDirectory()
+    {
+        var overridden = Environment.GetEnvironmentVariable(DirectoryOverrideVariable);
+        return string.IsNullOrWhiteSpace(overridden) ? DirectoryPath : overridden.Trim();
+    }
+
+    /// <summary>
     /// Loads the settings, falling back to defaults for anything unusable.
     /// This method does not throw.
     /// </summary>
-    public static SettingsStore Load(Dispatcher dispatcher) => Load(dispatcher, DirectoryPath);
+    public static SettingsStore Load(Dispatcher dispatcher) => Load(dispatcher, ResolveDirectory());
 
     /// <summary>
     /// Loads the settings from a specific directory.

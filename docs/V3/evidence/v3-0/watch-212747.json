@@ -1,0 +1,28 @@
+{
+  "mode": "watch",
+  "seconds": 16,
+  "filter": "cloudmusic",
+  "reconcilePasses": 2,
+  "byEvent": 0,
+  "byReconcile": 9,
+  "lastError": null,
+  "timeline": [
+    {
+      "t": 0.00148,
+      "ev": "added",
+      "pid": 8016,
+      "instance": "\u2026000}|1%b8016",
+      "state": "Inactive",
+      "volume": 0.15,
+      "mute": false
+    }
+  ],
+  "apps": [
+    {
+      "DisplayName": "cloudmusic",
+      "SessionCount": 1,
+      "control": "Available",
+      "IsMixerEligible": true
+    }
+  ]
+}

@@ -42,6 +42,9 @@
     <!-- Temporary diagnostic harness (not shipped): loads one real plugin and reports
          whether it configures and processes. Removed before the release is cut. -->
     <InternalsVisibleTo Include="WenPluginDiag" />
+    <!-- V3-0 instrument (not shipped): drives discovery and session control against real
+         applications to measure multi-session behaviour on this machine. -->
+    <InternalsVisibleTo Include="WenSessionLab" />
   </ItemGroup>
 
   <!--

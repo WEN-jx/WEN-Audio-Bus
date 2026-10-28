@@ -1,0 +1,206 @@
+{
+  "Version": 2,
+  "StartupEnabled": true,
+  "LastUiMode": "Compact",
+  "FullWindow": {
+    "X": -1024,
+    "Y": -138,
+    "Width": 864,
+    "Height": 722
+  },
+  "SavedUtc": "2026-10-28T13:28:21.349821Z",
+  "Apps": [
+    {
+      "Key": "proc:cloudmusic",
+      "Name": "cloudmusic",
+      "Volume": 1,
+      "Mute": false
+    },
+    {
+      "Key": "proc:browser",
+      "Name": "browser",
+      "Volume": 1,
+      "Mute": false
+    },
+    {
+      "Key": "proc:deltaforceclient-win64-shipping",
+      "Name": "DeltaForceClient-Win64-Shipping",
+      "Volume": 1,
+      "Mute": false
+    },
+    {
+      "Key": "proc:riotclientservices",
+      "Name": "RiotClientServices",
+      "Volume": 0.58813316,
+      "Mute": false
+    },
+    {
+      "Key": "proc:pallas",
+      "Name": "pallas",
+      "Volume": 1,
+      "Mute": false
+    },
+    {
+      "Key": "proc:leagueclientuxrender",
+      "Name": "LeagueClientUxRender",
+      "Volume": 0.7642657,
+      "Mute": false
+    },
+    {
+      "Key": "proc:tfttencentclient-win64-shipping",
+      "Name": "TFTTencentClient-Win64-Shipping",
+      "Volume": 0.98221445,
+      "Mute": false
+    },
+    {
+      "Key": "exe:f:\\youku\\9.5.3.1001\\youku.exe",
+      "Name": "YOUKU",
+      "Volume": 1,
+      "Mute": false
+    },
+    {
+      "Key": "exe:f:\\youku\\9.5.3.1001\\nplayer64\\youkunplayer.exe",
+      "Name": "YoukuNPlayer - The Video Player",
+      "Volume": 1,
+      "Mute": false
+    },
+    {
+      "Key": "exe:e:\\\u8FC5\u96F7\u4E0B\u8F7D\\telegram desktop\\telegram.exe",
+      "Name": "Telegram Desktop",
+      "Volume": 1,
+      "Mute": false
+    },
+    {
+      "Key": "exe:c:\\program files\\daum\\potplayer\\potplayermini64.exe",
+      "Name": "PotPlayer",
+      "Volume": 1,
+      "Mute": false
+    },
+    {
+      "Key": "exe:c:\\program files\\windowsapps\\21090paddyxu.quicklook_4.5.0.0_neutral__egxr34yet59cg\\package\\quicklook.exe",
+      "Name": "QuickLook",
+      "Volume": 0.26115772,
+      "Mute": false
+    },
+    {
+      "Key": "exe:c:\\users\\w e n\\appdata\\roaming\\tencent\\xwechat\\xplugin\\plugins\\radiumwmpf\\wechatappex.exe",
+      "Name": "WeChatAppEx",
+      "Volume": 1,
+      "Mute": false
+    },
+    {
+      "Key": "exe:f:\\program files (x86)\\weixin\\weixin.exe",
+      "Name": "Weixin",
+      "Volume": 1,
+      "Mute": false
+    },
+    {
+      "Key": "exe:c:\\users\\w e n\\appdata\\local\\programs\\@opencodedesktop\\opencode.exe",
+      "Name": "OpenCode",
+      "Volume": 1,
+      "Mute": false
+    }
+  ],
+  "Chains": [
+    {
+      "TrackKey": "proc:cloudmusic",
+      "Name": "proc:cloudmusic",
+      "Plugins": [],
+      "Gain": 1.0242594
+    },
+    {
+      "TrackKey": "proc:tfttencentclient-win64-shipping",
+      "Name": "proc:tfttencentclient-win64-shipping",
+      "Plugins": [],
+      "Gain": null
+    },
+    {
+      "TrackKey": "proc:leagueclientuxrender",
+      "Name": "proc:leagueclientuxrender",
+      "Plugins": [],
+      "Gain": null
+    },
+    {
+      "TrackKey": "proc:pallas",
+      "Name": "proc:pallas",
+      "Plugins": [],
+      "Gain": null
+    },
+    {
+      "TrackKey": "proc:riotclientservices",
+      "Name": "proc:riotclientservices",
+      "Plugins": [],
+      "Gain": null
+    },
+    {
+      "TrackKey": "sys:sounds",
+      "Name": "sys:sounds",
+      "Plugins": [],
+      "Gain": null
+    },
+    {
+      "TrackKey": "proc:browser",
+      "Name": "proc:browser",
+      "Plugins": [],
+      "Gain": null
+    },
+    {
+      "TrackKey": "proc:deltaforceclient-win64-shipping",
+      "Name": "proc:deltaforceclient-win64-shipping",
+      "Plugins": [],
+      "Gain": null
+    },
+    {
+      "TrackKey": "exe:f:\\youku\\9.5.3.1001\\youku.exe",
+      "Name": "exe:f:\\youku\\9.5.3.1001\\youku.exe",
+      "Plugins": [],
+      "Gain": null
+    },
+    {
+      "TrackKey": "exe:f:\\youku\\9.5.3.1001\\nplayer64\\youkunplayer.exe",
+      "Name": "exe:f:\\youku\\9.5.3.1001\\nplayer64\\youkunplayer.exe",
+      "Plugins": [],
+      "Gain": null
+    },
+    {
+      "TrackKey": "exe:c:\\users\\w e n\\appdata\\roaming\\tencent\\xwechat\\xplugin\\plugins\\radiumwmpf\\wechatappex.exe",
+      "Name": "exe:c:\\users\\w e n\\appdata\\roaming\\tencent\\xwechat\\xplugin\\plugins\\radiumwmpf\\wechatappex.exe",
+      "Plugins": [],
+      "Gain": null
+    },
+    {
+      "TrackKey": "exe:f:\\program files (x86)\\weixin\\weixin.exe",
+      "Name": "exe:f:\\program files (x86)\\weixin\\weixin.exe",
+      "Plugins": [],
+      "Gain": null
+    },
+    {
+      "TrackKey": "exe:c:\\users\\w e n\\appdata\\local\\programs\\@opencodedesktop\\opencode.exe",
+      "Name": "exe:c:\\users\\w e n\\appdata\\local\\programs\\@opencodedesktop\\opencode.exe",
+      "Plugins": [],
+      "Gain": null
+    },
+    {
+      "TrackKey": "master",
+      "Name": "Master",
+      "Plugins": [],
+      "Gain": null
+    }
+  ],
+  "StateBlob": null,
+  "Output": {
+    "Mode": "Off",
+    "ThresholdDb": -18,
+    "Ratio": 3,
+    "AttackMs": 10,
+    "ReleaseMs": 150,
+    "MakeupDb": 0
+  },
+  "PinnedSessions": [
+    {
+      "InstanceId": "{0.0.0.00000000}.{b341d327-5dc3-49b9-916b-4876fb099405}|\\Device\\HarddiskVolume12\\CloudMusic\\CloudMusic\\cloudmusic.exe%b{00000000-0000-0000-0000-000000000000}|1%b8016",
+      "Volume": 0.9966782,
+      "Mute": false
+    }
+  ]
+}

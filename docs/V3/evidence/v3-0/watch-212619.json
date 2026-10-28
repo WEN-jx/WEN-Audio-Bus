@@ -1,0 +1,51 @@
+{
+  "mode": "watch",
+  "seconds": 20,
+  "filter": "WenAudioProbe",
+  "reconcilePasses": 3,
+  "byEvent": 1,
+  "byReconcile": 9,
+  "lastError": null,
+  "timeline": [
+    {
+      "t": 0.0012737,
+      "ev": "added",
+      "pid": 31140,
+      "instance": "\u202600}|1%b31140",
+      "state": "Active",
+      "volume": 1,
+      "mute": false
+    },
+    {
+      "t": 0.0028292,
+      "ev": "added",
+      "pid": 36448,
+      "instance": "\u202600}|1%b36448",
+      "state": "Active",
+      "volume": 1,
+      "mute": false
+    },
+    {
+      "t": 8.0073397,
+      "ev": "removed",
+      "instance": "\u202600}|1%b31140"
+    },
+    {
+      "t": 14.0078525,
+      "ev": "added",
+      "pid": 32972,
+      "instance": "\u202600}|1%b32972",
+      "state": "Active",
+      "volume": 1,
+      "mute": false
+    }
+  ],
+  "apps": [
+    {
+      "DisplayName": "WenAudioProbe",
+      "SessionCount": 2,
+      "control": "MultipleSessions",
+      "IsMixerEligible": true
+    }
+  ]
+}
