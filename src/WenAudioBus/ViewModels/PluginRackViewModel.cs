@@ -65,9 +65,19 @@ internal sealed class RackTrackViewModel : INotifyPropertyChanged
 {
     private readonly Action<float> _writeGain;
 
+    /// <summary>Reads and writes the track's stereo balance, or null for the master bus.</summary>
+    private readonly Func<float>? _readBalance;
+    private readonly Action<float>? _writeBalance;
+
+    /// <summary>Reads and writes the track's solo, or null for the master bus.</summary>
+    private readonly Func<bool>? _readSolo;
+    private readonly Action<bool>? _writeSolo;
+
     private string _displayName;
     private bool _isLive;
     private float _gain = 1f;
+    private float _balance;
+    private bool _soloed;
 
     public RackTrackViewModel(
         string key,
@@ -80,7 +90,11 @@ internal sealed class RackTrackViewModel : INotifyPropertyChanged
         Action<string> openEditor,
         Action<string> closeEditor,
         Func<float> readGain,
-        Action<float> writeGain)
+        Action<float> writeGain,
+        Func<float>? readBalance = null,
+        Action<float>? writeBalance = null,
+        Func<bool>? readSolo = null,
+        Action<bool>? writeSolo = null)
     {
         Key = key ?? throw new ArgumentNullException(nameof(key));
         _displayName = ReadableName(Key, displayName);
@@ -88,6 +102,13 @@ internal sealed class RackTrackViewModel : INotifyPropertyChanged
 
         _gain = readGain();
         _writeGain = writeGain;
+
+        _readBalance = readBalance;
+        _writeBalance = writeBalance;
+        _readSolo = readSolo;
+        _writeSolo = writeSolo;
+        _balance = readBalance?.Invoke() ?? 0f;
+        _soloed = readSolo?.Invoke() ?? false;
 
         Chain = new PluginChainViewModel(
             _displayName,
@@ -151,6 +172,74 @@ internal sealed class RackTrackViewModel : INotifyPropertyChanged
 
     /// <summary>True when the fader boosts above 100%, so the UI can mark it as a boost.</summary>
     public bool GainIsBoost => _gain > 1.0005f;
+
+    /// <summary>
+    /// False on the master bus, which has no channels to lean between.
+    /// </summary>
+    public bool BalanceAvailable => _writeBalance is not null;
+
+    /// <summary>
+    /// Stereo balance, -1 (hard left) to 1 (hard right). Both channels untouched at 0.
+    /// </summary>
+    /// <remarks>
+    /// Balance and not pan: the audio here is an application's finished stereo output, so the
+    /// honest operation is attenuating one side. Panning would mean summing to mono first and
+    /// then placing it, which throws away an image the user did not ask to lose.
+    /// </remarks>
+    public float Balance
+    {
+        get => _balance;
+        set
+        {
+            if (!float.IsFinite(value))
+            {
+                return;
+            }
+
+            float clamped = value < -1f ? -1f : value > 1f ? 1f : value;
+            if (Math.Abs(_balance - clamped) < 0.0005f)
+            {
+                return;
+            }
+
+            _balance = clamped;
+            Raise(nameof(Balance));
+            Raise(nameof(BalanceText));
+            _writeBalance?.Invoke(clamped);
+        }
+    }
+
+    /// <summary>The balance as the UI reads it: <c>C</c>, <c>L37</c>, <c>R80</c>.</summary>
+    public string BalanceText => Math.Abs(_balance) < 0.005f
+        ? "C"
+        : (_balance < 0f ? "L" : "R") + Math.Round(Math.Abs(_balance) * 100);
+
+    /// <summary>False on the master bus: soloing the sum would mean nothing.</summary>
+    public bool SoloAvailable => _writeSolo is not null;
+
+    /// <summary>
+    /// Whether this track is one of the soloed ones.
+    /// </summary>
+    /// <remarks>
+    /// Solo is a property of the whole mix and not of a track — a track cannot know whether
+    /// anything else is soloed — so this only records the intention. The mix decides, once per
+    /// block, from every track's answer.
+    /// </remarks>
+    public bool IsSoloed
+    {
+        get => _soloed;
+        set
+        {
+            if (_soloed == value)
+            {
+                return;
+            }
+
+            _soloed = value;
+            Raise(nameof(IsSoloed));
+            _writeSolo?.Invoke(value);
+        }
+    }
 
     /// <summary>Whether the application behind this row is in the mixer right now.</summary>
     public bool IsLive => _isLive || IsMaster;
@@ -1447,6 +1536,28 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     /// writes only the graph's copy. Handing the figure back is what lets the row show what the
     /// audio is actually doing, instead of a remembered 100% that the next touch would write over it.
     /// </remarks>
+    /// <summary>A track's stereo balance, or null when the rack has no row for it.</summary>
+    internal float? TrackBalance(string trackKey)
+    {
+        if (string.Equals(trackKey, MasterKey, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return _tracks.TryGetValue(trackKey, out var row) ? row.Balance : null;
+    }
+
+    /// <summary>A track's solo, or null when the rack has no row for it.</summary>
+    internal bool? TrackSolo(string trackKey)
+    {
+        if (string.Equals(trackKey, MasterKey, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return _tracks.TryGetValue(trackKey, out var row) ? row.IsSoloed : null;
+    }
+
     internal float? TrackGain(string trackKey)
     {
         if (string.Equals(trackKey, MasterKey, StringComparison.Ordinal))
@@ -1510,7 +1621,11 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
             OpenEditorFor(key),
             CloseEditorFor(key),
             () => track.Gain,
-            gain => SetTrackGain(track, gain));
+            gain => SetTrackGain(track, gain),
+            () => track.Balance,
+            value => track.Balance = value,
+            () => track.IsSoloed,
+            value => track.IsSoloed = value);
 
         row.MarkLive(displayName, true);
         _tracks[key] = row;

@@ -125,6 +125,13 @@
                     The named snapshots, from the compact panel. Same library as the full mixer's:
                     the rows are the same objects, so a snapshot saved here is the one recalled there.
                 -->
+                <Button Content="输出"
+                        AutomationProperties.AutomationId="WenCompactOutputButton"
+                        Style="{StaticResource CompactLinkButton}"
+                        Margin="0,0,10,0"
+                        Click="OnOutput"
+                        ToolTip="输出（主链）：输出压缩器与加在主总线上的插件" />
+
                 <Button Content="快照"
                         AutomationProperties.AutomationId="WenCompactSnapshotsButton"
                         Style="{StaticResource CompactLinkButton}"

@@ -147,6 +147,7 @@ internal sealed class PluginSnapshotService
         {
             var snapshot = CaptureChain(track.Name, track.Name, track.Chain);
             snapshot.Gain = PluginSnapshotSanitizer.SanitizeGain(track.Gain);
+            snapshot.Balance = PluginSnapshotSanitizer.SanitizeBalance(track.Balance);
             chains.Add(snapshot);
         }
 
@@ -212,6 +213,7 @@ internal sealed class PluginSnapshotService
             RestoredChains++;
 
             ApplyGain(mix, saved);
+            ApplyBalance(mix, saved);
 
             foreach (var slot in saved.Plugins)
             {
@@ -404,6 +406,25 @@ internal sealed class PluginSnapshotService
         }
 
         return PluginSnapshotSanitizer.TryDecode(slot.StateBase64);
+    }
+
+    /// <summary>Puts a saved stereo balance back on its track.</summary>
+    private static void ApplyBalance(MixGraph mix, PluginChainSnapshot saved)
+    {
+        float balance = PluginSnapshotSanitizer.SanitizeBalance(saved.Balance) ?? 0f;
+
+        // The master bus is the finished sum of both channels; leaning it would move the whole
+        // output rather than one voice inside it.
+        if (string.Equals(saved.TrackKey, MasterTrackKey, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var track = mix.FindTrack(saved.TrackKey);
+        if (track is not null)
+        {
+            track.Balance = balance;
+        }
     }
 
     private static PluginChain? ResolveChain(MixGraph mix, string trackKey)

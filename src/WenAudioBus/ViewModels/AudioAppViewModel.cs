@@ -47,6 +47,12 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
     private readonly Action<string, float>? _setVolumeAll;
     private readonly Action<string, bool>? _setMuteAll;
 
+    /// <summary>Writes this track's stereo balance through to the graph. V3-2.</summary>
+    private readonly Action<string, float>? _setBalance;
+
+    /// <summary>Writes this track's solo through to the graph. V3-2.</summary>
+    private readonly Action<string, bool>? _setSolo;
+
     private readonly ObservableCollection<AudioSessionRowViewModel> _sessionRows = [];
 
     /// <summary>True while the model is being pushed into this row (prevents write-back).</summary>
@@ -92,6 +98,8 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
     private bool _gainAvailable;
     private bool _hasInserts;
     private bool _captureActive;
+    private float _balance;
+    private bool _solo;
     private uint _processId;
     private string _insertText = "无插件";
 
@@ -103,7 +111,9 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
         Action<string, float>? setGain = null,
         Action? audioChanged = null,
         Action<string, float>? setVolumeAll = null,
-        Action<string, bool>? setMuteAll = null)
+        Action<string, bool>? setMuteAll = null,
+        Action<string, float>? setBalance = null,
+        Action<string, bool>? setSolo = null)
     {
         Key = snapshot.Key;
         _setVolume = setVolume;
@@ -113,6 +123,8 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
         _audioChanged = audioChanged;
         _setVolumeAll = setVolumeAll;
         _setMuteAll = setMuteAll;
+        _setBalance = setBalance;
+        _setSolo = setSolo;
 
         Apply(snapshot);
     }
@@ -141,7 +153,22 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
     public uint ProcessId
     {
         get => _processId;
-        private set => _processId = value;
+        private set
+        {
+            if (_processId == value)
+            {
+                return;
+            }
+
+            _processId = value;
+
+            // Whether WEN can carry this application is decided entirely by this number, and two
+            // controls are gated on it, so they are announced here rather than on every refresh.
+            Raise(nameof(CanBeCarried));
+            Raise(nameof(BalanceAvailable));
+            Raise(nameof(BalanceBrush));
+            Raise(nameof(SoloAvailable));
+        }
     }
 
     /// <summary>
@@ -502,6 +529,34 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
     /// <summary>Gain as a percentage, the way a fader is read.</summary>
     public string GainText => $"{Math.Round(_gain * 100)}%";
 
+    /// <summary>
+    /// False when this identity has no track in the graph, so neither its balance nor its solo
+    /// would do anything.
+    /// </summary>
+    /// <remarks>
+    /// Both live in WEN's mix and not in Windows, so a channel that is not carried has neither.
+    /// They become available the moment it is — which is what makes clicking them the act that
+    /// carries the application, rather than a control that silently does nothing.
+    /// </remarks>
+    /// <remarks>
+    /// Deliberately <b>not</b> gated on the track already existing. A balance and a solo are WEN's
+    /// own operations and not Windows', so asking for either is a reason to carry the application —
+    /// and a control that is disabled until something else happens first is a control the user has
+    /// to know the internals to use. What it is gated on is whether the application can be carried
+    /// at all: no process tree means there is nothing to capture, and that is System Sounds.
+    /// </remarks>
+    public bool BalanceAvailable => CanBeCarried;
+
+    public Brush BalanceBrush => BalanceAvailable ? EnabledBrush : DisabledBrush;
+
+    /// <summary>See <see cref="BalanceAvailable"/>.</summary>
+    public bool SoloAvailable => CanBeCarried;
+
+    /// <summary>
+    /// Whether WEN could take this application's audio through its own graph.
+    /// </summary>
+    public bool CanBeCarried => _processId != 0 && _processId != (uint)Environment.ProcessId;
+
     /// <summary>False when this identity has no chain row, so its gain cannot be changed.</summary>
     public bool GainAvailable
     {
@@ -517,6 +572,89 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
     }
 
     public Brush GainBrush => _gainAvailable ? EnabledBrush : DisabledBrush;
+
+    /// <summary>
+    /// Stereo balance, -1 (hard left) through 0 (untouched) to 1 (hard right).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Balance and not pan: what WEN has is an application's finished stereo output, so the honest
+    /// operation is attenuating one side. Panning would mean summing to mono and placing it, which
+    /// discards an image the user never asked to lose.
+    /// </para>
+    /// <para>
+    /// Like the gain, this only exists inside WEN's graph — there is no per-application stereo
+    /// control in Windows to forward it to — so a change here is also a reason for the application
+    /// to be carried. That is what <see cref="WantsWen"/> is for.
+    /// </para>
+    /// </remarks>
+    public float Balance
+    {
+        get => _balance;
+        set
+        {
+            if (!float.IsFinite(value))
+            {
+                return;
+            }
+
+            float clamped = value < -1f ? -1f : value > 1f ? 1f : value;
+            if (Math.Abs(_balance - clamped) < 0.0005f)
+            {
+                return;
+            }
+
+            _balance = clamped;
+            Raise(nameof(Balance));
+            Raise(nameof(BalanceText));
+            Raise(nameof(WantsWen));
+
+            _setBalance?.Invoke(Key, clamped);
+        }
+    }
+
+    /// <summary>The balance as it is read: <c>C</c>, <c>L37</c>, <c>R80</c>.</summary>
+    public string BalanceText => Math.Abs(_balance) < 0.005f
+        ? "C"
+        : (_balance < 0f ? "L" : "R") + Math.Round(Math.Abs(_balance) * 100);
+
+    /// <summary>
+    /// Whether this channel is one of the soloed ones.
+    /// </summary>
+    /// <remarks>
+    /// Solo lives in the sum, not in Windows, so it can only apply to the channels WEN carries —
+    /// asking for it is itself a reason to carry this application. It is a property of the whole
+    /// mix and not of one track: the mix decides, once per block, from every track's answer.
+    /// </remarks>
+    public bool Solo
+    {
+        get => _solo;
+        set
+        {
+            if (_solo == value)
+            {
+                return;
+            }
+
+            _solo = value;
+            Raise(nameof(Solo));
+            Raise(nameof(WantsWen));
+
+            _setSolo?.Invoke(Key, value);
+        }
+    }
+
+    /// <summary>
+    /// Whether this application needs to go through WEN's own graph.
+    /// </summary>
+    /// <remarks>
+    /// Three reasons, and they are the only three: it has a plugin, its fader is past what Windows
+    /// allows, or the user has asked for a balance or a solo that only exists inside the mix. The
+    /// audio path carries exactly these and leaves everything else untouched, which is the product's
+    /// whole boundary — so this one predicate is also the definition of that boundary.
+    /// </remarks>
+    public bool WantsWen =>
+        HasInserts || _gain > 1.0005f || _solo || Math.Abs(_balance) > 0.0005f;
 
     /// <summary>
     /// The channel's one fader, 0–200%. 100% is unity (0 dB).
@@ -780,6 +918,28 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
             Raise(nameof(Gain));
             Raise(nameof(GainText));
             RaiseFader();
+        }
+    }
+
+    /// <summary>
+    /// Takes the balance and the solo the graph already holds, without writing them back.
+    /// </summary>
+    internal void ApplyBalance(float balance, bool solo)
+    {
+        float clamped = float.IsFinite(balance) ? Math.Clamp(balance, -1f, 1f) : 0f;
+        if (Math.Abs(_balance - clamped) >= 0.0005f)
+        {
+            _balance = clamped;
+            Raise(nameof(Balance));
+            Raise(nameof(BalanceText));
+            Raise(nameof(WantsWen));
+        }
+
+        if (_solo != solo)
+        {
+            _solo = solo;
+            Raise(nameof(Solo));
+            Raise(nameof(WantsWen));
         }
     }
 

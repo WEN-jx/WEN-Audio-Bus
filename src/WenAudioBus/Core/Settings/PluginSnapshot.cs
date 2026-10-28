@@ -88,6 +88,15 @@ internal sealed class PluginChainSnapshot
     /// </remarks>
     public float? Gain { get; set; }
 
+    /// <summary>
+    /// The track's stereo balance, -1 (hard left) through 0 to 1 (hard right).
+    /// </summary>
+    /// <remarks>
+    /// Null at centre, so a rack nobody has leaned is written exactly as it was before balance
+    /// existed. Like the fader this is control-plane data about a choice, not a recording of audio.
+    /// </remarks>
+    public float? Balance { get; set; }
+
     public PluginSlotSnapshot? Find(string instanceKey)
     {
         foreach (var slot in Plugins)
@@ -247,6 +256,7 @@ internal static class PluginSnapshotSanitizer
             chain.TrackKey = trackKey;
             chain.Name = Trimmed(chain.Name);
             chain.Gain = SanitizeGain(chain.Gain);
+            chain.Balance = SanitizeBalance(chain.Balance);
 
             var plugins = new List<PluginSlotSnapshot>();
             var seenSlots = new HashSet<string>(StringComparer.Ordinal);
@@ -342,6 +352,17 @@ internal static class PluginSnapshotSanitizer
     /// written before faders existed — the difference between restoring a default and overwriting a
     /// choice with a default.
     /// </remarks>
+    /// <summary>Clamps a balance into [-1, 1], and drops a value that is not a number.</summary>
+    public static float? SanitizeBalance(float? balance)
+    {
+        if (balance is null || !float.IsFinite(balance.Value))
+        {
+            return null;
+        }
+
+        return balance.Value < -1f ? -1f : balance.Value > 1f ? 1f : balance.Value;
+    }
+
     public static float? SanitizeGain(float? gain)
     {
         if (gain is not { } value || !float.IsFinite(value))

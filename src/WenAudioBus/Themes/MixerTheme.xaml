@@ -445,6 +445,7 @@
                 <RowDefinition Height="92" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <!-- Icon, with a glyph stand-in when the shell could not supply one. -->
@@ -500,7 +501,54 @@
                                   IsEnabled="{Binding FaderAvailable}"
                                   ToolTip="一条通道只有一个推子：100% = 0 dB（中间刻线）。100% 以内是 Windows 音量，超过的是 WEN 自己的增益（最多 200% / +6 dB）" />
 
-            <ToggleButton Grid.Row="5" Margin="0,6,0,0"
+            <!--
+                V3-2: balance and solo, the two controls that have no equivalent in Windows.
+
+                Both live in WEN's sum, so both are also a reason for the application to be carried:
+                moving either one on a channel WEN is not processing yet brings it into the mix
+                instead of doing nothing. The tooltip says so, because "I moved it and nothing
+                happened" is the failure this product is not allowed to have.
+            -->
+            <Grid Grid.Row="5" Margin="0,5,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <Grid Grid.Column="0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <Slider Grid.Row="0" Height="12" Margin="0,0,2,0"
+                            AutomationProperties.AutomationId="WenChannelBalance"
+                            Minimum="-1" Maximum="1"
+                            SmallChange="0.02" LargeChange="0.1"
+                            TickFrequency="0.5" TickPlacement="BottomRight"
+                            IsSnapToTickEnabled="False"
+                            Value="{Binding Balance, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                            IsEnabled="{Binding BalanceAvailable}"
+                            Foreground="{Binding BalanceBrush}"
+                            ToolTip="立体声平衡。这是平衡不是声像：只压低一侧，另一侧不动，不会把立体声合成单声道。会为此把该应用接入 WEN 的处理" />
+
+                    <TextBlock Grid.Row="1" Margin="0,1,0,0"
+                               Text="{Binding BalanceText, Mode=OneWay}"
+                               FontSize="8.5" Foreground="{Binding BalanceBrush}"
+                               HorizontalAlignment="Center" />
+                </Grid>
+
+                <ToggleButton Grid.Column="1" Margin="3,0,0,0" Padding="4,2"
+                              AutomationProperties.AutomationId="WenChannelSolo"
+                              Content="S"
+                              FontSize="10" FontWeight="SemiBold"
+                              IsChecked="{Binding Solo, Mode=TwoWay}"
+                              IsEnabled="{Binding SoloAvailable}"
+                              Foreground="{Binding BalanceBrush}"
+                              ToolTip="独奏：只留下打了 S 的通道。只对接入 WEN 的通道有效，打上就会把它接进来" />
+            </Grid>
+
+            <ToggleButton Grid.Row="6" Margin="0,6,0,0"
                           Style="{StaticResource MixerMuteButton}"
                           HorizontalAlignment="Center"
                           IsChecked="{Binding Mute, Mode=TwoWay}"
@@ -515,7 +563,7 @@
                 session per output device — permanently unwritable. Each session is now its own
                 row, and the track's own fader above writes the whole set.
             -->
-            <ItemsControl Grid.Row="6" Margin="0,4,0,0"
+            <ItemsControl Grid.Row="7" Margin="0,4,0,0"
                           ItemsSource="{Binding SessionRows}"
                           ItemTemplate="{StaticResource SessionRowTemplate}"
                           Visibility="{Binding HasSessionRows, Converter={StaticResource BoolToVis}}" />

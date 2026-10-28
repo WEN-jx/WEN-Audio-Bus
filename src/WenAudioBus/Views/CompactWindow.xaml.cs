@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Windows;
+using WenAudioBus.ViewModels;
 
 namespace WenAudioBus.Views;
 
@@ -38,6 +39,17 @@ public partial class CompactWindow : Window
     /// Opens the full mixer. The panel does not do this itself — it asks the
     /// composition root, which owns the window.
     /// </summary>
+    /// <summary>
+    /// Opens the master chain — output compression and whatever is on the master bus.
+    /// </summary>
+    /// <remarks>
+    /// The compact panel is the surface people actually use, and reaching the output from it used to
+    /// mean opening the full mixer first. It is the same rack panel over the same view model, so a
+    /// plugin put on the master here is on the master in the mixer.
+    /// </remarks>
+    private void OnOutput(object sender, RoutedEventArgs e) =>
+        App.RequestChainPlugins(PluginRackViewModel.MasterKey);
+
     /// <summary>Opens the named snapshot library — the same one the full mixer opens.</summary>
     private void OnSnapshots(object sender, RoutedEventArgs e) => App.RequestSnapshots();
 

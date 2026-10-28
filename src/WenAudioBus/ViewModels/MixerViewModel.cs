@@ -528,7 +528,9 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
                     SetChannelGain,
                     OnRowAudioChanged,
                     SetAppVolume,
-                    SetAppMute);
+                    SetAppMute,
+                    SetChannelBalance,
+                    SetChannelSolo);
                 _rows[app.Key] = row;
             }
 
@@ -646,9 +648,73 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
 
         row.ApplyGain(track is not null, track?.Gain ?? 1f);
 
+        // Balance and solo are the graph's, not Windows', so they are read back from the track the
+        // same way the gain is: the row shows what the mix holds and never writes it again.
+        row.ApplyBalance(track?.Balance ?? 0f, track?.IsSoloed ?? false);
+
         // The strip's insert cells are the chain, so they are handed the chain's own rows rather
         // than a count: the cells need the plugin's identity to be able to open it.
         row.ApplyChain(track?.Chain.Slots);
+    }
+
+    /// <summary>Writes a channel strip's balance through to its track, carrying it if needed.</summary>
+    /// <remarks>
+    /// The balance only exists inside the mix, so the first nudge on an application that is not
+    /// being carried has to create the track and then reconcile — otherwise the control would move
+    /// and nothing would lean. Every later nudge is read by the graph block by block, so it does
+    /// not need a reconcile at all.
+    /// </remarks>
+    private void SetChannelBalance(string key, float balance)
+    {
+        bool created = false;
+
+        if (Plugins.FindRow(key) is null && Math.Abs(balance) > 0.0005f)
+        {
+            if (_rows.TryGetValue(key, out var row))
+            {
+                Plugins.EnsureTrackFor(key, row.DisplayName, row.Gain);
+                created = Plugins.FindRow(key) is not null;
+            }
+        }
+
+        if (Plugins.FindRow(key) is { } track)
+        {
+            track.Balance = balance;
+        }
+
+        if (created)
+        {
+            SyncAudio();
+        }
+    }
+
+    /// <summary>Writes a channel strip's solo through to its track, carrying it if needed.</summary>
+    /// <remarks>
+    /// Solo is an operation on the sum, so it can only mean anything for the applications WEN
+    /// carries; asking for it is therefore itself a reason to carry this one. Turning a solo back
+    /// off never carries anything, and it does not release the application either: it may still
+    /// have a plugin, and dropping it from the mix because a solo ended would take its chain with
+    /// it.
+    /// </remarks>
+    private void SetChannelSolo(string key, bool solo)
+    {
+        bool created = false;
+
+        if (solo && Plugins.FindRow(key) is null && _rows.TryGetValue(key, out var row))
+        {
+            Plugins.EnsureTrackFor(key, row.DisplayName, row.Gain);
+            created = Plugins.FindRow(key) is not null;
+        }
+
+        if (Plugins.FindRow(key) is { } track)
+        {
+            track.IsSoloed = solo;
+        }
+
+        if (created)
+        {
+            SyncAudio();
+        }
     }
 
     private void OnPluginsChanged(object? sender, PropertyChangedEventArgs e)
@@ -756,7 +822,11 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
                 // A chain is what makes an application worth carrying; a fader past unity is the
                 // other reason, because Windows cannot go past 100% and WEN's gain only exists in
                 // the graph.
-                if (!row.HasInserts && row.Gain <= 1.0005f)
+                // A chain is what makes an application worth carrying; a fader past unity is the
+                // other reason, because Windows cannot go past 100% and WEN's gain only exists in
+                // the graph. V3-2 adds the two that have no Windows equivalent at all: a stereo
+                // balance and a solo, both of which live in the sum.
+                if (!row.WantsWen)
                 {
                     continue;
                 }

@@ -128,6 +128,7 @@ internal sealed class MixerSnapshot
                 TrackKey = chain.TrackKey,
                 Name = chain.Name,
                 Gain = chain.Gain,
+                Balance = chain.Balance,
                 Plugins = chain.Plugins.Select(static slot => new PluginSlotSnapshot
                 {
                     InstanceKey = slot.InstanceKey,

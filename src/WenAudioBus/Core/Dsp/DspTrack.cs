@@ -35,6 +35,7 @@ internal sealed class DspTrack : IDisposable
     private readonly PluginChain _chain = new();
     private readonly LatencyCompensator _compensator = new();
     private readonly DspEngine _engine = new();
+    private readonly BalanceStage _balance = new();
 
     private DspFormat _format = DspFormat.Default;
     private bool _disposed;
@@ -52,6 +53,7 @@ internal sealed class DspTrack : IDisposable
         _chain.PostStage = _compensator;
         _chain.SetFormat(_format);
         _chain.ApplyTo(_engine);
+        _balance.Prepare(_format);
     }
 
     /// <summary>Position in the mix, counted from zero.</summary>
@@ -91,6 +93,29 @@ internal sealed class DspTrack : IDisposable
     /// <summary>Whether the track is one of the soloed ones.</summary>
     public bool IsSoloed { get; set; }
 
+    /// <summary>
+    /// Stereo balance in [-1, 1]: negative leans left, positive leans right, 0 is untouched.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// This is balance and not pan, and the distinction is audible: a pan control moves a mono
+    /// source across the field, while balance keeps the two channels apart and attenuates one of
+    /// them. WEN sees two channels that already carry a stereo image — it is capturing an
+    /// application, not placing a source — so leaning one side down is the honest operation and
+    /// panning would be inventing a mono sum.
+    /// </para>
+    /// <para>
+    /// It rides after the chain and after the fader, like the fader itself: no latency, no
+    /// replan, and no effect on how a dynamics plugin behaves. At 0 both channels pass through
+    /// bit-exact.
+    /// </para>
+    /// </remarks>
+    public float Balance
+    {
+        get => _balance.Balance;
+        set => _balance.Balance = value;
+    }
+
     /// <summary>The track's own latency, before compensation: its whole plugin chain's.</summary>
     public int ChainLatencyFrames => _chain.PluginLatencyFrames;
 
@@ -122,6 +147,7 @@ internal sealed class DspTrack : IDisposable
         _format = format;
         _chain.SetFormat(format);
         _chain.RefreshEngine(_engine);
+        _balance.Prepare(format);
     }
 
     /// <summary>
@@ -189,6 +215,8 @@ internal sealed class DspTrack : IDisposable
         {
             buffer[i] *= gain;
         }
+
+        _balance.Process(buffer, 0, frames);
     }
 
     /// <summary>Clears the chain's and the compensation's internal state without freeing anything.</summary>
@@ -196,14 +224,18 @@ internal sealed class DspTrack : IDisposable
     {
         _engine.ResetChain();
         _compensator.Reset();
+        _balance.Reset();
     }
 
     /// <summary>A compact rendering for the log and the UI.</summary>
     public string Describe()
     {
         string flags = IsMuted ? ", muted" : IsSoloed ? ", soloed" : string.Empty;
+        string lean = _balance.Balance == 0f
+            ? string.Empty
+            : $", balance {(_balance.Balance > 0f ? "R" : "L")}{Math.Abs(Math.Round(_balance.Balance * 100))}";
         return $"{Name}: own={ChainLatencyFrames}, compensation={CompensationFrames}, "
-            + $"effective={LatencyFrames}{flags}";
+            + $"effective={LatencyFrames}{flags}{lean}";
     }
 
     public void Dispose()
@@ -216,6 +248,7 @@ internal sealed class DspTrack : IDisposable
         _engine.Dispose();
         _chain.Dispose();
         _compensator.Dispose();
+        _balance.Dispose();
         _disposed = true;
     }
 }
