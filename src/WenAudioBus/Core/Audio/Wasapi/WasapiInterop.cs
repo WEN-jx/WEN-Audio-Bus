@@ -409,6 +409,89 @@ internal static class WasapiEndpoint
         }
     }
 
+    /// <summary>
+    /// Returns one capture device's mix format, or null with a reason.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The counterpart of <see cref="ReadDefaultFormat"/>, pointed the other way, and it exists for
+    /// the same reason: a hardware input has to be opened at the format the device actually speaks,
+    /// and the only way to learn that is to ask the device.
+    /// </para>
+    /// <para>
+    /// This is why it lives here and not next to the device list. Activating an
+    /// <c>IAudioClient</c> is opening the audio surface, and the product's own boundary says exactly
+    /// two places may name it. A format probe that sat beside a list of names would be a third.
+    /// </para>
+    /// </remarks>
+    public static WasapiFormat? ReadCaptureFormat(string deviceId, out string? failure)
+    {
+        failure = null;
+        IMMDevice? device = null;
+        IAudioClient? client = null;
+
+        try
+        {
+            var type = Type.GetTypeFromCLSID(CoreAudioGuids.MMDeviceEnumerator);
+            if (type is null)
+            {
+                failure = "the MMDeviceEnumerator class could not be resolved";
+                return null;
+            }
+
+            var enumerator = (IMMDeviceEnumerator)Activator.CreateInstance(type)!;
+            try
+            {
+                enumerator.GetDevice(deviceId, out device);
+
+                if (device is null)
+                {
+                    failure = "this capture device is no longer there";
+                    return null;
+                }
+
+                var iid = WasapiConstants.IidAudioClient;
+                device.Activate(ref iid, WasapiConstants.ClsCtxAll, IntPtr.Zero, out object raw);
+                client = (IAudioClient)raw;
+
+                int hr = client.GetMixFormat(out IntPtr pFormat);
+                if (hr < 0)
+                {
+                    failure = $"GetMixFormat failed: 0x{hr:X8}";
+                    return null;
+                }
+
+                try
+                {
+                    return WasapiFormat.FromPointer(pFormat);
+                }
+                finally
+                {
+                    Marshal.FreeCoTaskMem(pFormat);
+                }
+            }
+            finally
+            {
+                if (client is not null)
+                {
+                    Marshal.ReleaseComObject(client);
+                }
+
+                if (device is not null)
+                {
+                    Marshal.ReleaseComObject(device);
+                }
+
+                Marshal.ReleaseComObject(enumerator);
+            }
+        }
+        catch (Exception ex)
+        {
+            failure = ex.GetType().Name + ": " + ex.Message;
+            return null;
+        }
+    }
+
     /// <summary>Activates a process-tree loopback capture client for one process.</summary>
     public static IAudioClient? ActivateProcessCapture(uint processId, out string? failure)
     {

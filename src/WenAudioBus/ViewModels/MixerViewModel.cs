@@ -73,6 +73,15 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     private readonly Dictionary<string, AudioAppViewModel> _rows = new(StringComparer.Ordinal);
 
     /// <summary>
+    /// Hardware input channels, keyed by <c>input:</c> device id.
+    /// </summary>
+    /// <remarks>
+    /// Kept apart from <see cref="_rows"/> rather than added to it: an input is not an application,
+    /// has no session, and must never be reachable through an application's key.
+    /// </remarks>
+    private readonly Dictionary<string, InputChannelViewModel> _inputs = new(StringComparer.Ordinal);
+
+    /// <summary>
     /// Latest slider value per session, waiting to be written to Windows.
     /// </summary>
     /// <remarks>
@@ -351,7 +360,6 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
 
             _startupStatus = value;
             Raise(nameof(DiagnosticsText));
-        Raise(nameof(MasterTapText));
             Raise(nameof(MasterTapText));
         }
     }
@@ -373,6 +381,7 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         _master.Start();
         _masterRow = new MasterVolumeViewModel(_master);
         RefreshOutputDevices();
+        RefreshInputDevices();
 
         // The first device this machine was ever seen on becomes the remembered one. Not a setting
         // the user made, so it is not presented as a preference they chose — but it is what makes
@@ -399,6 +408,10 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         _masterRow?.Apply();
         _audio?.InvalidateDevice();
         RefreshOutputDevices();
+
+        // The same notification covers capture devices, so one unplugged microphone is seen here
+        // rather than by a second subscription.
+        RefreshInputDevices();
         Raise(nameof(DiagnosticsText));
         Raise(nameof(MasterTapText));
     }
@@ -536,6 +549,135 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
 
             return !string.Equals(_master?.DeviceId, id, StringComparison.OrdinalIgnoreCase);
         }
+    }
+
+    // -----------------------------------------------------------------
+    // V3-8 · hardware inputs
+    // -----------------------------------------------------------------
+
+    /// <summary>
+    /// The capture devices Windows knows about, as channels.
+    /// </summary>
+    public ObservableCollection<InputChannelViewModel> Inputs { get; } = [];
+
+    public bool HasInputs => Inputs.Count > 0;
+
+    /// <summary>One line naming the inputs, for the panel that lists them.</summary>
+    public string InputDevicesText
+    {
+        get
+        {
+            if (Inputs.Count == 0)
+            {
+                return "没有检测到输入设备";
+            }
+
+            int present = Inputs.Count(input => input.IsPresent);
+            return present == Inputs.Count
+                ? $"{Inputs.Count} 个输入设备"
+                : $"{Inputs.Count} 个输入设备，其中 {Inputs.Count - present} 个用不了";
+        }
+    }
+
+    /// <summary>
+    /// Re-reads the capture devices, keeping the channels that are still there.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A device that has gone away keeps its row. Deleting the channel would take the user's plugin
+    /// chain and their routing with it, and a microphone that is unplugged for a minute is not a
+    /// reason to lose either. The row says it is gone and the audio stops; everything else waits.
+    /// </para>
+    /// <para>
+    /// No clock of its own, like the output list: this runs when the device set changes, which is
+    /// also when a device is unplugged.
+    /// </para>
+    /// </remarks>
+    public void RefreshInputDevices()
+    {
+        var devices = InputDeviceList.Enumerate(_discovery.Enumerator, InputDeviceList.DefaultId(_discovery.Enumerator));
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var device in devices)
+        {
+            seen.Add(device.Id);
+
+            if (_inputs.TryGetValue(device.Key, out var existing))
+            {
+                existing.Refresh(device);
+                continue;
+            }
+
+            var channel = new InputChannelViewModel(device);
+            channel.PropertyChanged += OnInputChannelChanged;
+            _inputs[device.Key] = channel;
+            Inputs.Add(channel);
+        }
+
+        foreach (var channel in Inputs.ToList())
+        {
+            if (!seen.Contains(channel.DeviceId))
+            {
+                channel.MarkGone();
+            }
+        }
+
+        SyncInputInserts();
+
+        Raise(nameof(HasInputs));
+        Raise(nameof(InputDevicesText));
+        Raise(nameof(DiagnosticsText));
+        Raise(nameof(MasterTapText));
+    }
+
+    /// <summary>Marks whether each input channel carries a chain, which is what makes it worth carrying.</summary>
+    private void SyncInputInserts()
+    {
+        foreach (var channel in Inputs)
+        {
+            var row = Plugins.FindRow(channel.Key);
+            channel.HasInserts = row?.Chain.HasPlugins ?? false;
+        }
+    }
+
+    /// <summary>
+    /// An input channel's control moved, so WEN may now need to carry it.
+    /// </summary>
+    /// <remarks>
+    /// A hardware input is only carried when there is a reason — a chain, a solo, a balance or a
+    /// fader above unity — exactly as an application is. Everything else about it is handled by the
+    /// device itself, and capturing it for nothing would cost a stream and a thread's work per block.
+    /// </remarks>
+    private void OnInputChannelChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (sender is not InputChannelViewModel channel)
+        {
+            return;
+        }
+
+        var track = Plugins.FindRow(channel.Key);
+        if (track is null)
+        {
+            if (!channel.WantsWen)
+            {
+                return;
+            }
+
+            // The channel is asking for something only the audio path can do, so it gets a track.
+            Plugins.EnsureTrackFor(channel.Key, channel.Name, channel.Volume);
+            track = Plugins.FindRow(channel.Key);
+        }
+
+        if (track is not null)
+        {
+            track.Gain = channel.Volume;
+            track.Balance = channel.Balance;
+            track.IsSoloed = channel.Solo;
+        }
+
+        SyncInputInserts();
+        SyncAudio();
     }
 
     /// <summary>
@@ -1082,6 +1224,25 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
                     LevelFor(candidate.Key, candidate.Volume),
                     DivisorFor(candidate.Key)))
                 .ToList();
+
+            // Hardware inputs ride along in the same set. They are the only requests that carry a
+            // device id, which is what makes the engine open an endpoint capture instead of a
+            // process loopback.
+            foreach (var input in Inputs)
+            {
+                bool carry = input.IsPresent && input.WantsWen;
+                input.IsCarried = carry;
+
+                if (!carry)
+                {
+                    continue;
+                }
+
+                // No session is pinned for an input, so there is nothing to divide back out: the
+                // divisor is one and the level the fader shows is the level that is applied.
+                active.Add(new AudioTrackRequest(
+                    input.Key, 0, input.Mute, 0, input.Volume, 1f, input.DeviceId));
+            }
 
             foreach (var row in _rows.Values)
             {

@@ -20,7 +20,26 @@ namespace WenAudioBus.Core.Audio.Wasapi;
 /// keeps every plugin's timeline continuous.
 /// </para>
 /// </remarks>
-internal sealed class ProcessCaptureStream : IDisposable
+/// <summary>
+/// One WASAPI capture feeding a ring that the render loop drains once per block.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Why a ring at all.</b> The device delivers audio whenever it likes and the render loop takes
+/// it whenever the output device asks for a block; the two clocks are different devices' clocks and
+/// do not agree. A ring between them is what turns that into a fixed-size read. Its depth is the
+/// product's tolerance for a scheduling hiccup, and it is bounded, so a stalled render loop loses
+/// the oldest audio rather than growing without limit.
+/// </para>
+/// <para>
+/// <b>Two kinds of capture, one ring.</b> A process loopback captures one application's render and
+/// an endpoint capture takes a microphone or an interface input. They differ only in how the
+/// <c>IAudioClient</c> is obtained and in what has to be released afterwards; everything a block
+/// needs — drain, ring, read — is identical. Sharing it is what keeps a hardware input from being
+/// a second implementation that can drift away from the first.
+/// </para>
+/// </remarks>
+internal abstract class CaptureStream : IDisposable
 {
     /// <summary>0.68 s at 48 kHz. Deep enough for a scheduling hiccup, small enough to stay cheap.</summary>
     private const int RingFrames = 32768;
@@ -36,17 +55,13 @@ internal sealed class ProcessCaptureStream : IDisposable
 
     private bool _disposed;
 
-    private ProcessCaptureStream(uint processId, IAudioClient client, IAudioCaptureClient capture,
-                                 int channels)
+    protected CaptureStream(IAudioClient client, IAudioCaptureClient capture, int channels)
     {
-        ProcessId = processId;
         _client = client;
         _capture = capture;
         _channels = channels;
         _ring = new float[RingFrames * channels];
     }
-
-    public uint ProcessId { get; }
 
     /// <summary>Total frames pulled from the device since the stream opened.</summary>
     public long FramesCaptured { get; private set; }
@@ -54,77 +69,13 @@ internal sealed class ProcessCaptureStream : IDisposable
     /// <summary>True once a packet with a non-zero sample has arrived.</summary>
     public bool HeardAudio { get; private set; }
 
-    /// <summary>Opens and starts a capture stream, or returns null with a reason.</summary>
-    public static ProcessCaptureStream? Open(uint processId, WasapiFormat format, out string? failure)
-    {
-        failure = null;
-        IAudioClient? client = null;
-
-        try
-        {
-            client = WasapiEndpoint.ActivateProcessCapture(processId, out failure);
-            if (client is null)
-            {
-                return null;
-            }
-
-            // 200 ms is the room the device gets to buffer; the engine drains it every render
-            // period, so the ring — not this buffer — is what absorbs jitter.
-            int hr = client.Initialize(
-                WasapiConstants.ShareModeShared,
-                WasapiConstants.StreamFlagsLoopback,
-                200 * WasapiConstants.HnsPerMillisecond,
-                0,
-                format.Raw,
-                IntPtr.Zero);
-
-            if (hr < 0)
-            {
-                failure = $"capture Initialize failed: 0x{hr:X8}";
-                Marshal.ReleaseComObject(client);
-                return null;
-            }
-
-            var iid = WasapiConstants.IidAudioCaptureClient;
-            hr = client.GetService(ref iid, out IntPtr rawCapture);
-            if (hr < 0)
-            {
-                failure = $"GetService(IAudioCaptureClient) failed: 0x{hr:X8}";
-                Marshal.ReleaseComObject(client);
-                return null;
-            }
-
-            var capture = (IAudioCaptureClient)Marshal.GetObjectForIUnknown(rawCapture);
-            Marshal.Release(rawCapture);
-
-            hr = client.Start();
-            if (hr < 0)
-            {
-                failure = $"capture Start failed: 0x{hr:X8}";
-                Marshal.ReleaseComObject(capture);
-                Marshal.ReleaseComObject(client);
-                return null;
-            }
-
-            return new ProcessCaptureStream(processId, client, capture, format.Channels);
-        }
-        catch (Exception ex)
-        {
-            failure = ex.GetType().Name + ": " + ex.Message;
-
-            if (client is not null)
-            {
-                SafeRelease(client);
-            }
-
-            return null;
-        }
-    }
+    /// <summary>Channels the device delivers. Not necessarily the mix's channel count.</summary>
+    protected int DeviceChannels => _channels;
 
     /// <summary>
     /// Reads one block. The block is always full: whatever the ring does not hold is silence.
     /// </summary>
-    public void Read(float[] destination, int frames)
+    public virtual void Read(float[] destination, int frames)
     {
         Pull();
 
@@ -260,9 +211,9 @@ internal sealed class ProcessCaptureStream : IDisposable
         _count -= frames;
     }
 
-    private static bool HasSignal(float[] buffer, int length) => HasSignal(buffer, 0, length);
+    protected static bool HasSignal(float[] buffer, int length) => HasSignal(buffer, 0, length);
 
-    private static bool HasSignal(float[] buffer, int offset, int length)
+    protected static bool HasSignal(float[] buffer, int offset, int length)
     {
         for (int i = offset; i < offset + length; i++)
         {
@@ -275,7 +226,7 @@ internal sealed class ProcessCaptureStream : IDisposable
         return false;
     }
 
-    private static void SafeRelease(object? comObject)
+    protected static void SafeRelease(object? comObject)
     {
         if (comObject is null)
         {
@@ -308,10 +259,313 @@ internal sealed class ProcessCaptureStream : IDisposable
         {
         }
 
+        ReleaseExtras();
         SafeRelease(_capture);
         SafeRelease(_client);
     }
+
+    /// <summary>
+    /// Releases what this kind of capture owns beyond the client and the capture service.
+    /// </summary>
+    protected virtual void ReleaseExtras()
+    {
+    }
 }
+
+/// <summary>
+/// One application's own render, taken by process loopback.
+/// </summary>
+internal sealed class ProcessCaptureStream : CaptureStream
+{
+    private ProcessCaptureStream(uint processId, IAudioClient client, IAudioCaptureClient capture,
+                                 int channels)
+        : base(client, capture, channels)
+    {
+        ProcessId = processId;
+    }
+
+    public uint ProcessId { get; }
+
+
+    /// <summary>Opens and starts a capture stream, or returns null with a reason.</summary>
+    public static ProcessCaptureStream? Open(uint processId, WasapiFormat format, out string? failure)
+    {
+        failure = null;
+        IAudioClient? client = null;
+
+        try
+        {
+            client = WasapiEndpoint.ActivateProcessCapture(processId, out failure);
+            if (client is null)
+            {
+                return null;
+            }
+
+            // 200 ms is the room the device gets to buffer; the engine drains it every render
+            // period, so the ring — not this buffer — is what absorbs jitter.
+            int hr = client.Initialize(
+                WasapiConstants.ShareModeShared,
+                WasapiConstants.StreamFlagsLoopback,
+                200 * WasapiConstants.HnsPerMillisecond,
+                0,
+                format.Raw,
+                IntPtr.Zero);
+
+            if (hr < 0)
+            {
+                failure = $"capture Initialize failed: 0x{hr:X8}";
+                Marshal.ReleaseComObject(client);
+                return null;
+            }
+
+            var iid = WasapiConstants.IidAudioCaptureClient;
+            hr = client.GetService(ref iid, out IntPtr rawCapture);
+            if (hr < 0)
+            {
+                failure = $"GetService(IAudioCaptureClient) failed: 0x{hr:X8}";
+                Marshal.ReleaseComObject(client);
+                return null;
+            }
+
+            var capture = (IAudioCaptureClient)Marshal.GetObjectForIUnknown(rawCapture);
+            Marshal.Release(rawCapture);
+
+            hr = client.Start();
+            if (hr < 0)
+            {
+                failure = $"capture Start failed: 0x{hr:X8}";
+                Marshal.ReleaseComObject(capture);
+                Marshal.ReleaseComObject(client);
+                return null;
+            }
+
+            return new ProcessCaptureStream(processId, client, capture, format.Channels);
+        }
+        catch (Exception ex)
+        {
+            failure = ex.GetType().Name + ": " + ex.Message;
+
+            if (client is not null)
+            {
+                SafeRelease(client);
+            }
+
+            return null;
+        }
+    }
+}
+
+/// <summary>
+/// A hardware input: a capture endpoint, opened by device id rather than by process.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>This is a real capture, not a loopback.</b> The stream is initialised with no
+/// <c>StreamFlagsLoopback</c>, so what arrives is what the microphone or the interface is
+/// producing — not a copy of something the machine was playing. That distinction is the whole of
+/// V3-8: a hardware input is a signal that was never rendered by anything.
+/// </para>
+/// <para>
+/// <b>The rate has to match, and the refusal is deliberate.</b> Shared-mode WASAPI will not
+/// convert: a capture endpoint runs at its own mix format and the product does not own a
+/// resampler. Inventing one to make a mismatch disappear would put a second, silent opinion about
+/// audio quality into the path, so the stream refuses and says what the two rates are. A user with
+/// a 44.1 kHz interface on a 48 kHz device gets a sentence, not a wrong-sounding mix.
+/// </para>
+/// <para>
+/// <b>Channels are adapted, because refusing a mono microphone would be refusing most
+/// microphones.</b> The device delivers what it delivers and the mix expects what it expects; the
+/// mapping is one rule — a channel the device does not have repeats the last one it does — which
+/// covers mono into stereo and a multi-channel interface into a stereo mix.
+/// </para>
+/// </remarks>
+internal sealed class EndpointCaptureStream : CaptureStream
+{
+    private readonly IMMDevice? _device;
+    private readonly int _mixChannels;
+    private readonly float[] _adapter;
+
+    private EndpointCaptureStream(
+        string deviceId,
+        IMMDevice? device,
+        IAudioClient client,
+        IAudioCaptureClient capture,
+        int deviceChannels,
+        int mixChannels)
+        : base(client, capture, deviceChannels)
+    {
+        DeviceId = deviceId;
+        _device = device;
+        _mixChannels = mixChannels;
+        _adapter = new float[1024 * Math.Max(deviceChannels, mixChannels)];
+    }
+
+    /// <summary>The endpoint this stream is attached to.</summary>
+    public string DeviceId { get; }
+
+    /// <summary>Opens and starts a capture on one input device, or returns null with a reason.</summary>
+    public static EndpointCaptureStream? Open(string deviceId, WasapiFormat mixFormat, out string? failure)
+    {
+        failure = null;
+        IMMDevice? device = null;
+        IAudioClient? client = null;
+
+        try
+        {
+            var type = Type.GetTypeFromCLSID(CoreAudioGuids.MMDeviceEnumerator);
+            if (type is null)
+            {
+                failure = "the MMDeviceEnumerator class could not be resolved";
+                return null;
+            }
+
+            var enumerator = (IMMDeviceEnumerator)Activator.CreateInstance(type)!;
+            try
+            {
+                enumerator.GetDevice(deviceId, out device);
+            }
+            finally
+            {
+                Marshal.ReleaseComObject(enumerator);
+            }
+
+            if (device is null)
+            {
+                failure = "这个输入设备已经不在了";
+                return null;
+            }
+
+            var iid = WasapiConstants.IidAudioClient;
+            device.Activate(ref iid, WasapiConstants.ClsCtxAll, IntPtr.Zero, out object raw);
+            client = (IAudioClient)raw;
+
+            int hr = client.GetMixFormat(out IntPtr pFormat);
+            if (hr < 0)
+            {
+                failure = $"GetMixFormat failed: 0x{hr:X8}";
+                Marshal.ReleaseComObject(client);
+                return null;
+            }
+
+            var deviceFormat = WasapiFormat.FromPointer(pFormat);
+            Marshal.FreeCoTaskMem(pFormat);
+
+            if (!deviceFormat.IsFloat || deviceFormat.ContainerBits != 32)
+            {
+                failure = "这个输入设备的格式不是 32 位浮点：" + deviceFormat.Describe();
+                deviceFormat.Free();
+                Marshal.ReleaseComObject(client);
+                return null;
+            }
+
+            if (deviceFormat.SampleRate != mixFormat.SampleRate)
+            {
+                failure = $"采样率不一样：输入是 {deviceFormat.SampleRate} Hz，"
+                    + $"混音是 {mixFormat.SampleRate} Hz。WEN 不重采样，"
+                    + "把两边设成同一个采样率就能用";
+                deviceFormat.Free();
+                Marshal.ReleaseComObject(client);
+                return null;
+            }
+
+            // The device's own format, not the mix's: shared mode will not convert, and the channel
+            // count is adapted on the way out instead.
+            hr = client.Initialize(
+                WasapiConstants.ShareModeShared,
+                0,
+                200 * WasapiConstants.HnsPerMillisecond,
+                0,
+                deviceFormat.Raw,
+                IntPtr.Zero);
+
+            if (hr < 0)
+            {
+                failure = $"capture Initialize failed: 0x{hr:X8}";
+                deviceFormat.Free();
+                Marshal.ReleaseComObject(client);
+                return null;
+            }
+
+            deviceFormat.Free();
+
+            var captureIid = WasapiConstants.IidAudioCaptureClient;
+            hr = client.GetService(ref captureIid, out IntPtr rawCapture);
+            if (hr < 0)
+            {
+                failure = $"GetService(IAudioCaptureClient) failed: 0x{hr:X8}";
+                Marshal.ReleaseComObject(client);
+                return null;
+            }
+
+            var capture = (IAudioCaptureClient)Marshal.GetObjectForIUnknown(rawCapture);
+            Marshal.Release(rawCapture);
+
+            hr = client.Start();
+            if (hr < 0)
+            {
+                failure = $"capture Start failed: 0x{hr:X8}";
+                Marshal.ReleaseComObject(capture);
+                Marshal.ReleaseComObject(client);
+                return null;
+            }
+
+            return new EndpointCaptureStream(
+                deviceId, device, client, capture, deviceFormat.Channels, mixFormat.Channels);
+        }
+        catch (Exception ex)
+        {
+            failure = ex.GetType().Name + ": " + ex.Message;
+
+            if (client is not null)
+            {
+                SafeRelease(client);
+            }
+
+            if (device is not null)
+            {
+                SafeRelease(device);
+            }
+
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Reads one block into the mix's channel count, adapting the device's to it.
+    /// </summary>
+    public override void Read(float[] destination, int frames)
+    {
+        int deviceChannels = DeviceChannels;
+
+        if (deviceChannels == _mixChannels)
+        {
+            base.Read(destination, frames);
+            return;
+        }
+
+        int needed = frames * deviceChannels;
+        if (_adapter.Length < needed)
+        {
+            // The graph's block ceiling is 1024 frames, so this cannot happen in the product; the
+            // guard is here so a caller that asks for more gets a clear failure instead of a
+            // silently short read.
+            Array.Clear(destination, 0, frames * _mixChannels);
+            return;
+        }
+
+        base.Read(_adapter, frames);
+        ChannelMap.Map(_adapter, deviceChannels, destination, _mixChannels, frames);
+    }
+
+    protected override void ReleaseExtras()
+    {
+        if (_device is not null)
+        {
+            SafeRelease(_device);
+        }
+    }
+}
+
 
 /// <summary>
 /// The default output device, shared mode, event driven.

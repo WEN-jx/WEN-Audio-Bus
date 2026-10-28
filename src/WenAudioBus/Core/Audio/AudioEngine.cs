@@ -19,7 +19,17 @@ internal readonly record struct AudioTrackRequest(
     bool Muted,
     int Generation,
     float Volume,
-    float SessionVolume);
+    float SessionVolume,
+    string? DeviceId = null)
+{
+    /// <summary>Whether this track is a hardware input rather than an application.</summary>
+    /// <remarks>
+    /// An input is captured from a device, not pinned and restored from a session, so the two kinds
+    /// differ in how they are opened and in what their level means. Carrying that distinction here
+    /// rather than sniffing the key keeps the audio path from having an opinion about naming.
+    /// </remarks>
+    public bool IsHardwareInput => DeviceId is not null;
+}
 
 /// <summary>
 /// Carries the applications that have a chain (or a fader above unity) through the mix graph and
@@ -777,7 +787,7 @@ internal sealed class AudioEngine : IDisposable
 
             _openQueue.Enqueue(new PendingOpen(
                 request.Key, request.ProcessId, request.Muted, request.Volume, request.SessionVolume,
-                _render.Format.Copy()));
+                _render.Format.Copy(), request.DeviceId));
             _openSignal.Set();
         }
 
@@ -846,12 +856,17 @@ internal sealed class AudioEngine : IDisposable
                 continue;
             }
 
-            ProcessCaptureStream? capture = null;
+            CaptureStream? capture = null;
             string? failure = null;
 
             try
             {
-                capture = ProcessCaptureStream.Open(request.ProcessId, request.Format, out failure);
+                // The only difference between the two kinds of capture is what is opened: a process
+                // loopback watches one application, an endpoint capture takes a device. Everything
+                // after this — the ring, the drain, the block — is the same code.
+                capture = request.DeviceId is null
+                    ? ProcessCaptureStream.Open(request.ProcessId, request.Format, out failure)
+                    : EndpointCaptureStream.Open(request.DeviceId, request.Format, out failure);
             }
             catch (Exception ex)
             {
@@ -864,7 +879,7 @@ internal sealed class AudioEngine : IDisposable
 
             _opened.Enqueue(new OpenedCapture(
                 request.Key, request.ProcessId, request.Muted, request.Volume, request.SessionVolume,
-                capture, failure));
+                capture, failure, request.DeviceId));
             _wake.Set();
         }
 
@@ -1035,7 +1050,8 @@ internal sealed class AudioEngine : IDisposable
         bool Muted,
         float Volume,
         float SessionVolume,
-        WasapiFormat Format);
+        WasapiFormat Format,
+        string? DeviceId = null);
 
     private readonly record struct OpenedCapture(
         string Key,
@@ -1043,12 +1059,13 @@ internal sealed class AudioEngine : IDisposable
         bool Muted,
         float Volume,
         float SessionVolume,
-        ProcessCaptureStream? Capture,
-        string? Failure);
+        CaptureStream? Capture,
+        string? Failure,
+        string? DeviceId = null);
 
-    private sealed class ActiveTrack(ProcessCaptureStream capture, DspTrack track, bool muted)
+    private sealed class ActiveTrack(CaptureStream capture, DspTrack track, bool muted)
     {
-        public ProcessCaptureStream Capture { get; } = capture;
+        public CaptureStream Capture { get; } = capture;
 
         public DspTrack Track { get; } = track;
 
