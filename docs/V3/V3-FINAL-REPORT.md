@@ -198,7 +198,9 @@
 2. **传公开仓库并改许可证**——如果目的是让人用/看，就把 `LICENSE` 换成你想要的（MIT / Apache-2.0 / 自定义），并同步改 `README`。
 3. **只传源码、不带 `archive/`**——`archive/Driver/` 是微软 SysVAD 示例的冻结副本（MS-PL），`THIRD-PARTY-NOTICES.md` 已经写清楚了它的来源和许可。留在仓库里没问题，但它是 197 个文件、约 3 MB，公开仓库里通常没必要带。
 
-仓库本身是干净的：504 个跟踪文件，**没有 `bin/` 或 `obj/`**，最大文件是 300 KB 的图标。
+仓库本身是干净的：505 个跟踪文件、合计 6.8 MB，**没有 `bin/` 或 `obj/`**，最大文件是 305 KB 的图标（`src/WenAudioBus/Assets/wen.ico`）。
+
+另外：**当前仓库没有配置任何远端**（`git remote -v` 为空），所以"上传"这一步要先在 GitHub 建库、再 `git remote add`。
 
 ---
 
