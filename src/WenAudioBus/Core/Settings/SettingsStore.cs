@@ -50,6 +50,14 @@ internal sealed class SettingsStore : IDisposable
     /// <summary>How long after the last change the file is written.</summary>
     private static readonly TimeSpan SaveDelay = TimeSpan.FromSeconds(1.5);
 
+    /// <summary>The properties a settings file carries: public, settable, not runtime bookkeeping.</summary>
+    private static readonly System.Reflection.PropertyInfo[] PersistedProperties =
+        typeof(WenSettings)
+            .GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+            .Where(p => p.CanRead && p.CanWrite)
+            .Where(p => !p.IsDefined(typeof(System.Text.Json.Serialization.JsonIgnoreAttribute), inherit: true))
+            .ToArray();
+
     private static readonly JsonSerializerOptions Json = new()
     {
         WriteIndented = true,
@@ -253,15 +261,34 @@ internal sealed class SettingsStore : IDisposable
                 return true;
             }
 
+            // Every persisted property, copied rather than listed.
+            //
+            // The list this replaces had five entries while the file had eleven. The ones that
+            // were missing were saved faithfully and never read back, so they reset on every
+            // launch: the output compressor's settings, the device the user last worked with, the
+            // width they dragged the rack's source list to, and the language. Nothing failed and
+            // nothing complained - a preference that is written and never read looks exactly like
+            // a preference that works, until the user notices it forgot.
+            //
+            // Reading the property list from the type makes the file the definition. A property
+            // added later is restored without anyone remembering to come back here, and the ones
+            // marked [JsonIgnore] are runtime bookkeeping that must not travel.
+            foreach (var property in PersistedProperties)
+            {
+                if (property.Name == nameof(WenSettings.Version))
+                {
+                    // Handled below: the file's version is what the loader decides about, not a
+                    // value to be overwritten by an older file.
+                    continue;
+                }
+
+                property.SetValue(target, property.GetValue(parsed));
+            }
+
             target.Version = WenSettings.CurrentVersion;
             target.LoadedVersion = parsed.Version;
-            target.StartupEnabled = parsed.StartupEnabled;
-            target.LastUiMode = parsed.LastUiMode;
-            target.FullWindow = parsed.FullWindow;
-            target.SavedUtc = parsed.SavedUtc;
-            target.Apps = parsed.Apps ?? [];
-            target.Chains = parsed.Chains ?? [];
-            target.StateBlob = parsed.StateBlob;
+            target.Apps ??= [];
+            target.Chains ??= [];
             target.Sanitize();
 
             // The presets live in their own file when they did not fit inline. Reading them here

@@ -41,6 +41,7 @@ internal static class V3SessionChecks
         yield return AWholeSessionSurvivesARestart();
         yield return ANamedSnapshotCarriesSoloAndRouting();
         yield return ARoutingThatCannotExistIsDropped();
+        yield return EveryPreferenceComesBack();
     }
 
     private static TestCase AWholeSessionSurvivesARestart() => new(
@@ -425,6 +426,79 @@ internal static class V3SessionChecks
             return ok
                 ? CaseVerdict.Pass("every impossible assignment came back as 'no assignment'", evidence)
                 : CaseVerdict.Fail($"an impossible assignment survived: {evidence}", evidence);
+        });
+
+    private static TestCase EveryPreferenceComesBack() => new(
+        "V3-SS-MOD-004",
+        "Every preference the file holds is a preference the next launch reads",
+        CaseKind.Model,
+        "A writable scratch directory.",
+        "Set something distinctive in each preference the settings carry, write the file, open it "
+        + "again, and compare every one of them.",
+        "All of them come back. A preference that is written and never read is indistinguishable "
+        + "from one that works, until the user notices the product forgot it - which is how the "
+        + "output compressor, the remembered device, the rack's width and the language were all "
+        + "being lost at once.",
+        ctx =>
+        {
+            var directory = Path.Combine(
+                Path.GetTempPath(), "wenbusverify", "prefs-" + Guid.NewGuid().ToString("N")[..8]);
+            Directory.CreateDirectory(directory);
+
+            try
+            {
+                using (var store = SettingsStore.Load(ctx.Dispatcher, directory))
+                {
+                    var settings = store.Settings;
+                    settings.StartupEnabled = false;
+                    settings.Language = WenAudioBus.Core.Localization.AppLanguage.English;
+                    settings.PreferredOutputDeviceId = "{0.0.1.00000000}.{test-device}";
+                    settings.RackSourceListWidth = 337;
+                    settings.LastUiMode = WenAudioBus.Core.Settings.UiMode.Full;
+                    settings.Output.Mode = OutputCompressorMode.Plugin;
+                    settings.Output.ThresholdDb = -12.5F;
+                    settings.Output.Ratio = 3.5F;
+
+                    store.NoteChanged();
+                    if (!store.Flush())
+                    {
+                        return CaseVerdict.Fail($"the file was not written: {store.LastSaveError}");
+                    }
+                }
+
+                using var reopened = SettingsStore.Load(ctx.Dispatcher, directory);
+                var now = reopened.Settings;
+                var problems = new List<string>();
+
+                void Expect(string name, object? actual, object? expected)
+                {
+                    if (!Equals(actual, expected))
+                    {
+                        problems.Add($"{name}: {actual ?? "(null)"} instead of {expected ?? "(null)"}");
+                    }
+                }
+
+                Expect("StartupEnabled", now.StartupEnabled, false);
+                Expect("Language", now.Language, WenAudioBus.Core.Localization.AppLanguage.English);
+                Expect("PreferredOutputDeviceId", now.PreferredOutputDeviceId,
+                    "{0.0.1.00000000}.{test-device}");
+                Expect("RackSourceListWidth", Math.Round(now.RackSourceListWidth, 3), 337d);
+                Expect("LastUiMode", now.LastUiMode, WenAudioBus.Core.Settings.UiMode.Full);
+                Expect("Output.Mode", now.Output.Mode, OutputCompressorMode.Plugin);
+                Expect("Output.ThresholdDb", Math.Round(now.Output.ThresholdDb, 2), -12.5);
+                Expect("Output.Ratio", Math.Round(now.Output.Ratio, 2), 3.5);
+
+                var evidence = $"preferences={8 - problems.Count}/8 restored; problems={problems.Count}";
+                ctx.WriteEvidence("v3-ss-mod-004-preferences.txt", evidence);
+
+                return problems.Count == 0
+                    ? CaseVerdict.Pass("all eight preferences came back from the file", evidence)
+                    : CaseVerdict.Fail(string.Join("; ", problems), evidence);
+            }
+            finally
+            {
+                TryDelete(directory);
+            }
         });
 
     // ================================================================ helpers

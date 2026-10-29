@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using WenAudioBus.Core.Localization;
 
 namespace WenAudioBus.Core.Settings;
 
@@ -71,6 +72,15 @@ internal sealed class WenSettings
     /// Wider than this and the plugins are the ones with no room, which is the panel's whole point.
     /// </summary>
     public const double MaxPaneWidth = 520;
+
+    /// <summary>
+    /// Which language the product speaks, as chosen or not chosen by the user.
+    /// </summary>
+    /// <remarks>
+    /// Follow-the-system is the default and is stored as its own value, so "never asked" and
+    /// "asked for Chinese" stay different answers in the file.
+    /// </remarks>
+    public AppLanguage Language { get; set; } = AppLanguage.FollowSystem;
 
     /// <summary>Upper bound on stored applications, purely to keep the file sane.</summary>
     /// <remarks>
@@ -241,6 +251,14 @@ internal sealed class WenSettings
     /// </summary>
     public void Sanitize()
     {
+
+        // A language read from a file is a number nobody typed, and an undefined value would send
+        // every lookup down the "not Chinese" branch by accident.
+        if (!Enum.IsDefined(Language))
+        {
+            Language = AppLanguage.FollowSystem;
+        }
+
         PreferredOutputDeviceId = SanitizeDeviceId(PreferredOutputDeviceId);
         RackSourceListWidth = ClampPaneWidth(RackSourceListWidth);
 

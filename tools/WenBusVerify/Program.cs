@@ -88,6 +88,7 @@ internal static class Program
         var productExecutable = ArgValue(args, "--product");
 
         var onlyKind = ArgValue(args, "--only");
+        var onlyId = ArgValue(args, "--id");
         var includeRuntime = !args.Any(a => a.Equals("--static-only", StringComparison.OrdinalIgnoreCase));
 
         Directory.CreateDirectory(outputDirectory);
@@ -98,6 +99,7 @@ internal static class Program
         var cases = VerifyRunner.Discover(repoRoot)
             .Where(c => includeRuntime || c.Kind != CaseKind.Runtime)
             .Where(c => onlyKind is null || c.Kind.ToString().Equals(onlyKind, StringComparison.OrdinalIgnoreCase))
+            .Where(c => onlyId is null || c.Id.Contains(onlyId, StringComparison.OrdinalIgnoreCase))
             .ToList();
 
         Console.WriteLine("WEN Audio Bus Verifier");
