@@ -1,7 +1,8 @@
 <Window x:Class="WenAudioBus.Views.PluginPresetWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="插件预设"
+        xmlns:loc="clr-namespace:WenAudioBus.Core.Localization"
+        Title="{Binding [Label.PluginPresets], Source={x:Static loc:Strings.Current}}"
         Width="620" Height="480"
         MinWidth="480" MinHeight="340"
         WindowStartupLocation="CenterScreen"
@@ -33,11 +34,11 @@
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0">
-            <TextBlock Text="插件预设" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
+            <TextBlock Text="{Binding [Label.PluginPresets], Source={x:Static loc:Strings.Current}}" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
             <TextBlock FontSize="10.5" Foreground="{DynamicResource SubTextBrush}" Margin="0,3,0,0" TextWrapping="Wrap">
-                <Run Text="正在编辑：" />
+                <Run Text="{Binding [Label.Editing], Mode=OneWay, Source={x:Static loc:Strings.Current}}" />
                 <Run Text="{Binding PluginText, Mode=OneWay}" Foreground="{DynamicResource TextBrush}" />
-                <Run Text=" · 保存的是插件自己的参数，和完整快照互不影响" />
+                <Run Text="{Binding [Label.PresetScope], Mode=OneWay, Source={x:Static loc:Strings.Current}}" />
             </TextBlock>
         </StackPanel>
 
@@ -81,50 +82,50 @@
                      AutomationProperties.AutomationId="WenPresetName"
                      Background="{DynamicResource SurfaceBrush}" Foreground="{DynamicResource TextBrush}"
                      BorderBrush="{DynamicResource EdgeBrush}" CaretBrush="{DynamicResource TextBrush}"
-                     ToolTip="预设名称。留空会用「预设 N」" />
+                     ToolTip="{Binding [Tip.PresetName], Source={x:Static loc:Strings.Current}}" />
 
             <Button Grid.Column="1" Margin="8,0,0,0" Padding="12,4"
                     AutomationProperties.AutomationId="WenPresetSave"
                     Style="{StaticResource RackMiniButton}"
-                    Content="保存当前" Click="OnSave"
+                    Content="{Binding [Ctl.SaveCurrent], Source={x:Static loc:Strings.Current}}" Click="OnSave"
                     IsEnabled="{Binding CanSave, Mode=OneWay}"
-                    ToolTip="把插件现在的参数存成这个名称" />
+                    ToolTip="{Binding [Tip.PresetSave], Source={x:Static loc:Strings.Current}}" />
         </Grid>
 
         <WrapPanel Grid.Row="3" Margin="0,8,0,0">
             <Button Padding="12,4"
                     AutomationProperties.AutomationId="WenPresetApply"
                     Style="{StaticResource RackMiniButton}"
-                    Content="调用" Click="OnApply"
+                    Content="{Binding [Ctl.Recall], Source={x:Static loc:Strings.Current}}" Click="OnApply"
                     IsEnabled="{Binding HasSelection, Mode=OneWay}"
-                    ToolTip="把选中的预设放回这个插件" />
+                    ToolTip="{Binding [Tip.PresetRecall], Source={x:Static loc:Strings.Current}}" />
 
             <Button Margin="6,0,0,0" Padding="12,4"
                     AutomationProperties.AutomationId="WenPresetRename"
                     Style="{StaticResource RackMiniButton}"
-                    Content="重命名" Click="OnRename"
+                    Content="{Binding [Ctl.Rename], Source={x:Static loc:Strings.Current}}" Click="OnRename"
                     IsEnabled="{Binding HasSelection, Mode=OneWay}"
-                    ToolTip="把选中的预设改成框里的名称" />
+                    ToolTip="{Binding [Tip.PresetRename], Source={x:Static loc:Strings.Current}}" />
 
             <Button Margin="6,0,0,0" Padding="12,4"
                     AutomationProperties.AutomationId="WenPresetDelete"
                     Style="{StaticResource RackMiniButton}"
-                    Content="删除" Click="OnDelete"
+                    Content="{Binding [Ctl.Delete], Source={x:Static loc:Strings.Current}}" Click="OnDelete"
                     IsEnabled="{Binding HasSelection, Mode=OneWay}"
-                    ToolTip="删掉选中的预设" />
+                    ToolTip="{Binding [Tip.PresetDelete], Source={x:Static loc:Strings.Current}}" />
 
             <Button Margin="6,0,0,0" Padding="12,4"
                     AutomationProperties.AutomationId="WenPresetExport"
                     Style="{StaticResource RackMiniButton}"
-                    Content="导出" Click="OnExport"
+                    Content="{Binding [Ctl.Export], Source={x:Static loc:Strings.Current}}" Click="OnExport"
                     IsEnabled="{Binding HasSelection, Mode=OneWay}"
-                    ToolTip="存成一个 .wenpreset 文件，可以给别人" />
+                    ToolTip="{Binding [Tip.PresetExport], Source={x:Static loc:Strings.Current}}" />
 
             <Button Margin="6,0,0,0" Padding="12,4"
                     AutomationProperties.AutomationId="WenPresetImport"
                     Style="{StaticResource RackMiniButton}"
-                    Content="导入" Click="OnImport"
-                    ToolTip="读入一个 .wenpreset 文件。同名不会覆盖，会并列保存" />
+                    Content="{Binding [Ctl.Import], Source={x:Static loc:Strings.Current}}" Click="OnImport"
+                    ToolTip="{Binding [Tip.PresetImport], Source={x:Static loc:Strings.Current}}" />
         </WrapPanel>
 
         <TextBlock Grid.Row="4" Margin="0,10,0,0"

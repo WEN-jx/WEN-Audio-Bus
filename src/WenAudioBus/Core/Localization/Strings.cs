@@ -138,5 +138,347 @@ public sealed class Strings : INotifyPropertyChanged
             "Settings, snapshots and plugin presets live here. Nothing cleans it up automatically."),
         ["Settings.Close"] = new("关闭", "Close"),
         ["Settings.OpenFolder"] = new("打开文件夹", "Open folder"),
+
+        // ---- the shared control words, said once and used by every window ----------
+        // A button that says Close says Close everywhere; twelve windows each writing their own copy is how the same product ends up with four words for one thing.
+        ["Ctl.Close"] = new(
+            "关闭",
+            "Close"),
+        ["Ctl.Cancel"] = new(
+            "取消",
+            "Cancel"),
+        ["Ctl.Insert"] = new(
+            "插入",
+            "Insert"),
+        ["Ctl.Delete"] = new(
+            "删除",
+            "Delete"),
+        ["Ctl.Rename"] = new(
+            "重命名",
+            "Rename"),
+        ["Ctl.Recall"] = new(
+            "调用",
+            "Recall"),
+        ["Ctl.Overwrite"] = new(
+            "覆盖",
+            "Overwrite"),
+        ["Ctl.Export"] = new(
+            "导出",
+            "Export"),
+        ["Ctl.Import"] = new(
+            "导入",
+            "Import"),
+        ["Ctl.SaveCurrent"] = new(
+            "保存当前",
+            "Save current"),
+        ["Ctl.Bypass"] = new(
+            "旁路",
+            "Bypass"),
+        ["Ctl.Editor"] = new(
+            "界面",
+            "Editor"),
+        ["Ctl.Parameters"] = new(
+            "参数",
+            "Parameters"),
+        ["Ctl.PopOut"] = new(
+            "弹窗",
+            "Pop out"),
+        ["Ctl.AddToChain"] = new(
+            "加入链",
+            "Add to chain"),
+        ["Ctl.ScanVst3"] = new(
+            "扫描 VST3",
+            "Scan VST3"),
+        ["Ctl.ForceRescan"] = new(
+            "强制重扫",
+            "Rescan all"),
+        ["Ctl.Balance"] = new(
+            "一键平衡",
+            "Balance"),
+        ["Ctl.Off"] = new(
+            "关闭",
+            "Off"),
+        ["Ctl.BuiltInRecommended"] = new(
+            "内置（推荐）",
+            "Built-in (recommended)"),
+        ["Ctl.UseVst3"] = new(
+            "用 VST3",
+            "Use a VST3"),
+        ["Ctl.AddCompressor"] = new(
+            "把扫描到的压缩器加进主链",
+            "Add a scanned compressor to the master"),
+
+        // ---- the labels beside a control -------------------------------------------
+        // Short, and read next to what they name - a heading above a fader, a caption above a group.
+        ["Label.Volume"] = new(
+            "音量",
+            "Volume"),
+        ["Label.SystemVolume"] = new(
+            "系统主音量",
+            "System volume"),
+        ["Label.SystemVolumeInline"] = new(
+            "系统主音量 · ",
+            "System volume · "),
+        ["Label.Output"] = new(
+            "输出",
+            "Output"),
+        ["Label.OutputCompressor"] = new(
+            "输出压缩",
+            "Output compressor"),
+        ["Label.OutputDevice"] = new(
+            "播放设备",
+            "Output device"),
+        ["Label.InputDevice"] = new(
+            "输入设备",
+            "Input device"),
+        ["Label.Strength"] = new(
+            "强度",
+            "Strength"),
+        ["Label.Threshold"] = new(
+            "阈值",
+            "Threshold"),
+        ["Label.Ratio"] = new(
+            "比率",
+            "Ratio"),
+        ["Label.Makeup"] = new(
+            "补偿",
+            "Makeup"),
+        ["Label.LatencyFix"] = new(
+            "延迟修正",
+            "Latency correction"),
+        ["Label.Plugin"] = new(
+            "插件",
+            "Plugin"),
+        ["Label.PluginPresets"] = new(
+            "插件预设",
+            "Plugin presets"),
+        ["Label.InsertPlugin"] = new(
+            "插插件",
+            "Insert a plugin"),
+        ["Label.InsertInto"] = new(
+            "插入到：",
+            "Insert into:"),
+        ["Label.IntoChain"] = new(
+            " 的插件链",
+            " chain"),
+        ["Label.Editing"] = new(
+            "正在编辑：",
+            "Editing:"),
+        ["Label.PresetScope"] = new(
+            " · 保存的是插件自己的参数，和完整快照互不影响",
+            " · saves the plugin's own parameters, apart from full snapshots"),
+        ["Label.SourceCountSuffix"] = new(
+            " 个",
+            " sources"),
+
+        // ---- the sentences that explain what a control does not --------------------
+        // Written at the length the room allows: the mixer's side panels have space for a paragraph, a tooltip does not, which is why the same idea appears twice at two lengths.
+        ["Text.ChainScope"] = new(
+            " 的插件链 · 与完整 Mixer 里是同一条",
+            " chain · the same one the full mixer edits"),
+        ["Text.NoApps"] = new(
+            "当前没有 App 正在输出声音",
+            "Nothing is playing right now"),
+        ["Text.CompressorConflict"] = new(
+            "主链上还有插件。若其中有压缩器，它会和内置压缩器同时工作——请二选一。",
+            "There are plugins on the master. If one of them is a compressor it will run "
+            + "alongside the built-in one - please pick one."),
+        ["Text.LastDevicePrefix"] = new(
+            "上次用的是 ",
+            "Last used: "),
+        ["Text.LastDeviceSuffix"] = new(
+            "，Windows 现在在别的设备上。",
+            ", but Windows is on another device now."),
+        ["Text.InputNote"] = new(
+            "输入设备只在需要 WEN 处理时才被接管（加了插件、独奏、平衡偏了）。采样率和混音不一致时会被拒绝，并说明两边各是多少。",
+            "An input is only taken over when WEN has work to do on it: a plugin, a solo, an "
+            + "off-centre balance. A rate that does not match the mix is refused, with both "
+            + "numbers named."),
+        ["Text.MasterNote"] = new(
+            "OBS 里用「应用程序音频捕获」选中 WEN 自己的进程，拿到的就是这段 Master，不需要虚拟线缆。要在进程内读样本，用上面这块共享内存（协议 v1）。",
+            "In OBS, capture WEN's own process with Application Audio Capture and this master "
+            + "is what you get - no virtual cable. To read samples in-process, use the shared "
+            + "memory above (protocol v1)."),
+        ["Text.OtherApps"] = new(
+            "其他已发现的应用（无近期音频活动）",
+            "Other applications found (no recent audio)"),
+        ["Text.CloseNote"] = new(
+            "关闭窗口只是隐藏；WEN 仍在后台运行，请从托盘图标退出。",
+            "Closing the window only hides it. WEN keeps running; quit from the tray icon."),
+
+        // ---- the tooltips ----------------------------------------------------------
+        // The only place a user can find out what a control means without trying it, so they carry the reason a control exists and not only its name. A tooltip that repeats its button's text is a wasted one.
+        ["Tip.SystemVolume"] = new(
+            "系统主音量（当前默认输出设备，0–100%）",
+            "The system volume of the current default output device, 0-100%"),
+        ["Tip.SystemMute"] = new(
+            "系统静音 / 取消静音",
+            "Mute or unmute the system"),
+        ["Tip.Output"] = new(
+            "输出（主链）：输出压缩器与加在主总线上的插件",
+            "Output (master chain): the output compressor and whatever is on the master bus"),
+        ["Tip.Snapshots"] = new(
+            "保存 / 调用命名快照",
+            "Save or recall a named snapshot"),
+        ["Tip.OpenMixer"] = new(
+            "打开完整 Mixer（显示全部符合规则的应用）",
+            "Open the full mixer, with every application that qualifies"),
+        ["Tip.PickIcon"] = new(
+            "选一个图标",
+            "Pick an icon"),
+        ["Tip.SnapshotName"] = new(
+            "快照名称。留空会用「快照 N」",
+            "A name for the snapshot. Left empty it becomes \"Snapshot N\""),
+        ["Tip.SnapshotSave"] = new(
+            "把现在的混音器存成这个名称",
+            "Save the mixer as it is under this name"),
+        ["Tip.SnapshotRecall"] = new(
+            "把选中的快照放回到混音器上",
+            "Put the selected snapshot back on the mixer"),
+        ["Tip.SnapshotOverwrite"] = new(
+            "用现在的混音器覆盖选中的快照",
+            "Replace the selected snapshot with the mixer as it is now"),
+        ["Tip.SnapshotDelete"] = new(
+            "删掉选中的快照",
+            "Delete the selected snapshot"),
+        ["Tip.SnapshotRename"] = new(
+            "把选中的快照改成框里的名称",
+            "Rename the selected snapshot to what is typed"),
+        ["Tip.Fader"] = new(
+            "一条通道只有一个推子：100% = 0 dB（中间刻线）。100% 以内是 Windows 音量，超过的是 WEN 自己的增益（最多 200% / +6 dB）",
+            "One fader per channel: 100% is 0 dB, marked at the middle. Below it is the Windows "
+            + "volume; above it is WEN's own gain, up to 200% / +6 dB"),
+        ["Tip.Mute"] = new(
+            "静音 / 取消静音",
+            "Mute or unmute"),
+        ["Tip.Diagnostics"] = new(
+            "显示 / 隐藏诊断信息",
+            "Show or hide diagnostics"),
+        ["Tip.Chain"] = new(
+            "显示 / 隐藏插件链",
+            "Show or hide the plugin chain"),
+        ["Tip.SnapshotsFull"] = new(
+            "保存 / 调用命名快照（推子、会话音量、插件链与真实参数、输出）",
+            "Save or recall a named snapshot: faders, session volumes, plugin chains with their "
+            + "real parameters, and the output"),
+        ["Tip.CompressorOff"] = new(
+            "输出不做压缩",
+            "Leave the output uncompressed"),
+        ["Tip.CompressorBuiltIn"] = new(
+            "WEN 自带的简易压缩器：零延迟、开销极小、不用装插件",
+            "WEN's own simple compressor: zero latency, next to no cost, nothing to install"),
+        ["Tip.CompressorPlugin"] = new(
+            "把输出交给插件链上的压缩器；内置会同时让位",
+            "Hand the output to a compressor on the chain; the built-in one steps aside"),
+        ["Tip.InsertToMaster"] = new(
+            "把 VST3 插件插到主链（输出之前）",
+            "Put a VST3 on the master chain, ahead of the output"),
+        ["Tip.Strength"] = new(
+            "一个旋钮：同时设定阈值、比率、起始/释放和补偿量",
+            "One knob that sets threshold, ratio, attack/release and makeup together"),
+        ["Tip.Balance"] = new(
+            "打开内置压缩器，把过响的软件压下来",
+            "Turn the built-in compressor on and bring loud applications down"),
+        ["Tip.SwitchInWindows"] = new(
+            "打开 Windows 的声音设置。切换默认设备是 Windows 的决定，WEN 不使用非公开接口改它",
+            "Open the Windows sound settings. The default device is Windows' decision; WEN does "
+            + "not change it through a private interface"),
+        ["Tip.InputLevel"] = new(
+            "这条输入的电平。它是 WEN 自己的增益，不是 Windows 的会话音量",
+            "This input's level - WEN's own gain, not a Windows session volume"),
+        ["Tip.MuteInput"] = new(
+            "静音这条输入",
+            "Mute this input"),
+        ["Tip.Filter"] = new(
+            "按插件名或厂商筛选",
+            "Filter by plugin or vendor name"),
+        ["Tip.ScanVst3Full"] = new(
+            "读取标准 VST3 文件夹。每个模块在独立进程里读取，坏模块只记为失败，不会影响 WEN",
+            "Reads the standard VST3 folders. Each module is read in its own process, so a "
+            + "broken one is recorded as a failure and cannot take WEN with it"),
+        ["Tip.PresetName"] = new(
+            "预设名称。留空会用「预设 N」",
+            "A name for the preset. Left empty it becomes \"Preset N\""),
+        ["Tip.PresetSave"] = new(
+            "把插件现在的参数存成这个名称",
+            "Save the plugin's parameters under this name"),
+        ["Tip.PresetRecall"] = new(
+            "把选中的预设放回这个插件",
+            "Put the selected preset back on this plugin"),
+        ["Tip.PresetRename"] = new(
+            "把选中的预设改成框里的名称",
+            "Rename the selected preset to what is typed"),
+        ["Tip.PresetDelete"] = new(
+            "删掉选中的预设",
+            "Delete the selected preset"),
+        ["Tip.PresetExport"] = new(
+            "存成一个 .wenpreset 文件，可以给别人",
+            "Write a .wenpreset file you can hand to someone else"),
+        ["Tip.PresetImport"] = new(
+            "读入一个 .wenpreset 文件。同名不会覆盖，会并列保存",
+            "Read a .wenpreset file. A name that already exists is kept, not overwritten"),
+        ["Tip.Bypass"] = new(
+            "旁路：保留实例，只是不处理（§10.3）",
+            "Bypass: the instance stays, it just stops processing (§10.3)"),
+        ["Tip.Editor"] = new(
+            "打开插件自己的窗口",
+            "Open the plugin's own window"),
+        ["Tip.Parameters"] = new(
+            "通用参数列表（插件没有窗口时也能用）",
+            "A generic parameter list, which works even when the plugin has no window"),
+        ["Tip.Presets"] = new(
+            "这个插件自己的预设：保存、调用、导入导出。和完整快照互不影响",
+            "This plugin's own presets: save, recall, import and export. Full snapshots are "
+            + "separate"),
+        ["Tip.Remove"] = new(
+            "从链中移除",
+            "Remove it from the chain"),
+        ["Tip.Latency"] = new(
+            "毫秒；留空表示不修正",
+            "Milliseconds. Left empty means no correction"),
+        ["Tip.Scan"] = new(
+            "扫描标准 VST3 目录。文件没变过的插件直接沿用上次结果，所以第二次几乎是瞬间的。",
+            "Scan the standard VST3 folders. A module whose file has not changed reuses the "
+            + "last result, so the second scan is nearly instant."),
+        ["Tip.ForceRescan"] = new(
+            "忽略上次结果，每个插件都重新读一遍。插件换过版本却没被认出来时用它。",
+            "Ignore the last result and read every module again. Use it when a plugin was "
+            + "updated but is still listed as its old version."),
+        ["Tip.Splitter"] = new(
+            "拖动可以调整左右两栏的宽窄",
+            "Drag to change how wide the two panes are"),
+        ["Tip.AddCompressor"] = new(
+            "从已扫描的 VST3 里挑一个压缩器，加到主总线链上",
+            "Pick a compressor from the scanned VST3s and put it on the master chain"),
+        ["Tip.Threshold"] = new(
+            "超过这个电平就开始压。越接近 0，压得越早。",
+            "Compression starts above this level. The closer to 0, the earlier it starts."),
+        ["Tip.Ratio"] = new(
+            "超过阈值后压多少：1 等于不压，越大越狠。",
+            "How hard to compress above the threshold: 1 does nothing, higher is harder."),
+        ["Tip.Makeup"] = new(
+            "压完整体抬回来多少，避免只是变小声。",
+            "How much to lift the result back up, so compressing does not just turn it down."),
+        ["Tip.PickPlugin"] = new(
+            "扫描后从列表中选择一个插件；可以直接输入名字跳过去",
+            "Pick a plugin from the list after a scan, or type a name to jump to it"),
+        ["Tip.PopOut"] = new(
+            "这个界面放不进面板时，用独立窗口打开",
+            "Open this editor in its own window when it does not fit the panel"),
+        ["Tip.CloseEditor"] = new(
+            "关闭插件界面",
+            "Close the plugin's editor"),
+        ["Tip.MoveUp"] = new(
+            "上移",
+            "Move up"),
+        ["Tip.MoveDown"] = new(
+            "下移",
+            "Move down"),
+
+        // ---- the menus -------------------------------------------------------------
+        // Few, and named after what they open.
+        ["Menu.Chain"] = new(
+            "插件链…",
+            "Plugin chain..."),
     };
 }

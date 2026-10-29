@@ -122,7 +122,7 @@
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
 
-                        <TextBlock Grid.Row="0" Text="音量"
+                        <TextBlock Grid.Row="0" Text="{Binding [Label.Volume], Source={x:Static loc:Strings.Current}}"
                                    FontSize="9" Foreground="{DynamicResource MutedTextBrush}" TextAlignment="Center" />
 
                         <!-- A groove, so the filled part of the fader reads as travel. -->
@@ -133,7 +133,7 @@
                                                   AutomationProperties.AutomationId="WenChannelFader"
                                                   Value="{Binding Fader, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                   IsEnabled="{Binding FaderAvailable}"
-                                                  ToolTip="一条通道只有一个推子：100% = 0 dB（中间刻线）。100% 以内是 Windows 音量，超过的是 WEN 自己的增益（最多 200% / +6 dB）">
+                                                  ToolTip="{Binding [Tip.Fader], Source={x:Static loc:Strings.Current}}">
                                 <controls:ClickSlider.Style>
                                     <Style TargetType="controls:ClickSlider"
                                            BasedOn="{StaticResource ConsoleFaderSlider}">
@@ -180,7 +180,7 @@
                                   IsEnabled="{Binding VolumeAvailable}"
                                   Content="{Binding MuteGlyph}"
                                   Foreground="{Binding VolumeBrush}"
-                                  ToolTip="静音 / 取消静音" />
+                                  ToolTip="{Binding [Tip.Mute], Source={x:Static loc:Strings.Current}}" />
 
                     <!--
                         V3-1: the sessions under this track, one row each. Several sessions used
@@ -225,7 +225,7 @@
             <StackPanel Grid.Column="1" Orientation="Horizontal">
                 <ToggleButton x:Name="DiagnosticsToggle" Content="{Binding [Mixer.Diagnostics], Source={x:Static loc:Strings.Current}}" Margin="0,0,6,0"
                               Style="{StaticResource RackMiniToggle}"
-                              ToolTip="显示 / 隐藏诊断信息" />
+                              ToolTip="{Binding [Tip.Diagnostics], Source={x:Static loc:Strings.Current}}" />
 
                 <!--
                     The rack is a second view of the same window rather than a second window: the
@@ -235,7 +235,7 @@
                 <ToggleButton Content="{Binding [Rack.Chain], Source={x:Static loc:Strings.Current}}"
                               Style="{StaticResource RackMiniToggle}"
                               IsChecked="{Binding Plugins.IsVisible, Mode=TwoWay}"
-                              ToolTip="显示 / 隐藏插件链" />
+                              ToolTip="{Binding [Tip.Chain], Source={x:Static loc:Strings.Current}}" />
 
                 <!--
                     Named snapshots. The settings already remember whatever the mixer was when the
@@ -246,7 +246,7 @@
                         AutomationProperties.AutomationId="WenMixerSnapshotsButton"
                         Style="{StaticResource RackMiniButton}"
                         Click="OnSnapshots"
-                        ToolTip="保存 / 调用命名快照（推子、会话音量、插件链与真实参数、输出）" />
+                        ToolTip="{Binding [Tip.SnapshotsFull], Source={x:Static loc:Strings.Current}}" />
 
                 <!-- Language, startup and the data folder. The only place a preference is set. -->
                 <Button Content="{Binding [Mixer.Settings], Source={x:Static loc:Strings.Current}}"
@@ -292,7 +292,7 @@
                             </ItemsControl>
                         </ScrollViewer>
     
-                        <TextBlock Text="当前没有 App 正在输出声音"
+                        <TextBlock Text="{Binding [Text.NoApps], Source={x:Static loc:Strings.Current}}"
                                    FontSize="12" Foreground="{DynamicResource MutedTextBrush}"
                                    HorizontalAlignment="Center" VerticalAlignment="Center">
                             <TextBlock.Style>
@@ -336,13 +336,13 @@
                             </Grid.RowDefinitions>
     
                             <StackPanel Grid.Row="0" DataContext="{Binding MasterRow}">
-                                <TextBlock Text="输出" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" />
+                                <TextBlock Text="{Binding [Label.Output], Source={x:Static loc:Strings.Current}}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" />
     
                                 <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                                     <TextBlock Text="&#xE767;" FontFamily="Segoe MDL2 Assets" FontSize="13"
                                                Foreground="{Binding VolumeBrush}"
                                                VerticalAlignment="Center" Margin="0,0,7,0" />
-                                    <TextBlock Text="系统主音量" FontSize="12" FontWeight="SemiBold"
+                                    <TextBlock Text="{Binding [Label.SystemVolume], Source={x:Static loc:Strings.Current}}" FontSize="12" FontWeight="SemiBold"
                                                Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
                                 </StackPanel>
     
@@ -371,7 +371,7 @@
                                     <RowDefinition Height="*" />
                                 </Grid.RowDefinitions>
     
-                                <TextBlock Grid.Row="0" Text="音量" FontSize="9" Foreground="{DynamicResource MutedTextBrush}"
+                                <TextBlock Grid.Row="0" Text="{Binding [Label.Volume], Source={x:Static loc:Strings.Current}}" FontSize="9" Foreground="{DynamicResource MutedTextBrush}"
                                            TextAlignment="Center" />
     
                                 <Border Grid.Row="1" Margin="0,3,0,0" CornerRadius="4" Padding="0,6"
@@ -380,7 +380,7 @@
                                     <controls:ClickSlider Width="40"
                                                           Value="{Binding Volume, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                           IsEnabled="{Binding VolumeAvailable}"
-                                                          ToolTip="系统主音量（当前默认输出设备，0–100%）">
+                                                          ToolTip="{Binding [Tip.SystemVolume], Source={x:Static loc:Strings.Current}}">
                                         <controls:ClickSlider.Style>
                                             <Style TargetType="controls:ClickSlider"
                                                    BasedOn="{StaticResource ConsoleVolumeSlider}">
@@ -405,7 +405,7 @@
                                               IsEnabled="{Binding VolumeAvailable}"
                                               Content="{Binding MuteGlyph}"
                                               Foreground="{Binding VolumeBrush}"
-                                              ToolTip="系统静音 / 取消静音" />
+                                              ToolTip="{Binding [Tip.SystemMute], Source={x:Static loc:Strings.Current}}" />
                             </StackPanel>
     
                             <!--
@@ -417,27 +417,27 @@
                                         DataContext="{Binding DataContext.Plugins, ElementName=Root}">
                                 <Border Height="1" Background="{DynamicResource EdgeBrush}" Margin="0,0,0,8" />
     
-                                <TextBlock Text="输出压缩" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" />
+                                <TextBlock Text="{Binding [Label.OutputCompressor], Source={x:Static loc:Strings.Current}}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" />
     
                                 <TextBlock Text="{Binding OutputModeText}" FontSize="9.5"
                                            Foreground="{DynamicResource FaintTextBrush}" Margin="0,3,0,0" TextWrapping="Wrap" />
     
                                 <WrapPanel Margin="0,5,0,0">
                                     <Button Content="{Binding [Mixer.Close], Source={x:Static loc:Strings.Current}}" Style="{StaticResource RackMiniButton}"
-                                            Click="OnOutputOff" ToolTip="输出不做压缩" />
+                                            Click="OnOutputOff" ToolTip="{Binding [Tip.CompressorOff], Source={x:Static loc:Strings.Current}}" />
                                     <Button Content="{Binding [Mixer.BuiltIn], Source={x:Static loc:Strings.Current}}" Style="{StaticResource RackMiniButton}"
                                             Click="OnOutputNative"
-                                            ToolTip="WEN 自带的简易压缩器：零延迟、开销极小、不用装插件" />
+                                            ToolTip="{Binding [Tip.CompressorBuiltIn], Source={x:Static loc:Strings.Current}}" />
                                     <Button Content="VST3" Style="{StaticResource RackMiniButton}"
                                             Click="OnOutputPlugin"
-                                            ToolTip="把输出交给插件链上的压缩器；内置会同时让位" />
+                                            ToolTip="{Binding [Tip.CompressorPlugin], Source={x:Static loc:Strings.Current}}" />
                                 </WrapPanel>
 
                                 <Button Content="{Binding [Mixer.AddToMaster], Source={x:Static loc:Strings.Current}}" Margin="0,6,0,0" HorizontalAlignment="Left"
                                         AutomationProperties.AutomationId="WenQuickInsertMaster"
                                         Style="{StaticResource RackMiniButton}"
                                         Click="OnQuickAddMasterPlugin"
-                                        ToolTip="把 VST3 插件插到主链（输出之前）" />
+                                        ToolTip="{Binding [Tip.InsertToMaster], Source={x:Static loc:Strings.Current}}" />
 
                                 <StackPanel Margin="0,6,0,0">
                                     <StackPanel.Style>
@@ -451,13 +451,13 @@
                                         </Style>
                                     </StackPanel.Style>
     
-                                    <TextBlock Text="强度" FontSize="9.5" Foreground="{DynamicResource MutedTextBrush}" />
+                                    <TextBlock Text="{Binding [Label.Strength], Source={x:Static loc:Strings.Current}}" FontSize="9.5" Foreground="{DynamicResource MutedTextBrush}" />
     
                                     <controls:ClickSlider Height="16" Margin="0,2,0,0"
                                                           Style="{StaticResource MasterVolumeSlider}"
                                                           Minimum="0" Maximum="1"
                                                           Value="{Binding OutputAmount, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                          ToolTip="一个旋钮：同时设定阈值、比率、起始/释放和补偿量" />
+                                                          ToolTip="{Binding [Tip.Strength], Source={x:Static loc:Strings.Current}}" />
     
                                     <TextBlock Text="{Binding ReductionText}" FontSize="9"
                                                Foreground="{DynamicResource SubTextBrush}" Margin="0,2,0,0" />
@@ -484,13 +484,13 @@
                                         <Button Content="{Binding [Mixer.Balance], Source={x:Static loc:Strings.Current}}" HorizontalAlignment="Left" Margin="0,5,0,0"
                                                 Style="{StaticResource RackMiniButton}"
                                                 Click="OnApplyLevelHint"
-                                                ToolTip="打开内置压缩器，把过响的软件压下来" />
+                                                ToolTip="{Binding [Tip.Balance], Source={x:Static loc:Strings.Current}}" />
                                     </StackPanel>
                                 </Border>
     
                                 <TextBlock Margin="0,6,0,0" FontSize="9" Foreground="{DynamicResource WarningTextBrush}"
                                            TextWrapping="Wrap"
-                                           Text="主链上还有插件。若其中有压缩器，它会和内置压缩器同时工作——请二选一。">
+                                           Text="{Binding [Text.CompressorConflict], Source={x:Static loc:Strings.Current}}">
                                     <TextBlock.Style>
                                         <Style TargetType="TextBlock">
                                             <Setter Property="Visibility" Value="Collapsed" />
@@ -518,7 +518,7 @@
                             <StackPanel Grid.Row="5" Margin="0,10,0,0">
                                 <Border Height="1" Background="{DynamicResource EdgeBrush}" Margin="0,0,0,8" />
 
-                                <TextBlock Text="播放设备" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" />
+                                <TextBlock Text="{Binding [Label.OutputDevice], Source={x:Static loc:Strings.Current}}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" />
 
                                 <TextBlock Text="{Binding OutputDeviceText}" FontSize="9.5"
                                            Foreground="{DynamicResource FaintTextBrush}" Margin="0,3,0,0" TextWrapping="Wrap" />
@@ -576,16 +576,16 @@
                                         Visibility="{Binding PreferredIsElsewhere, Converter={StaticResource BoolToVis}}">
                                     <StackPanel>
                                         <TextBlock FontSize="9" Foreground="{DynamicResource WarningTextBrush}" TextWrapping="Wrap">
-                                            <Run Text="上次用的是 " />
+                                            <Run Text="{Binding [Text.LastDevicePrefix], Mode=OneWay, Source={x:Static loc:Strings.Current}}" />
                                             <Run Text="{Binding PreferredDeviceText, Mode=OneWay}" />
-                                            <Run Text="，Windows 现在在别的设备上。" />
+                                            <Run Text="{Binding [Text.LastDeviceSuffix], Mode=OneWay, Source={x:Static loc:Strings.Current}}" />
                                         </TextBlock>
 
                                         <Button Content="{Binding [Mixer.SwitchInWindows], Source={x:Static loc:Strings.Current}}" HorizontalAlignment="Left" Margin="0,5,0,0"
                                                 AutomationProperties.AutomationId="WenOpenSoundSettings"
                                                 Style="{StaticResource RackMiniButton}"
                                                 Click="OnOpenSoundSettings"
-                                                ToolTip="打开 Windows 的声音设置。切换默认设备是 Windows 的决定，WEN 不使用非公开接口改它" />
+                                                ToolTip="{Binding [Tip.SwitchInWindows], Source={x:Static loc:Strings.Current}}" />
                                     </StackPanel>
                                 </Border>
                             </StackPanel>
@@ -610,7 +610,7 @@
                             <StackPanel Grid.Row="6" Margin="0,10,0,0">
                                 <Border Height="1" Background="{DynamicResource EdgeBrush}" Margin="0,0,0,8" />
 
-                                <TextBlock Text="输入设备" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" />
+                                <TextBlock Text="{Binding [Label.InputDevice], Source={x:Static loc:Strings.Current}}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" />
 
                                 <TextBlock Text="{Binding InputDevicesText}" FontSize="9.5"
                                            Foreground="{DynamicResource FaintTextBrush}" Margin="0,3,0,0" TextWrapping="Wrap" />
@@ -646,26 +646,26 @@
                                                                       Style="{StaticResource ConsoleVolumeSlider}"
                                                                       IsEnabled="{Binding IsPresent}"
                                                                       Value="{Binding Volume, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                                      ToolTip="这条输入的电平。它是 WEN 自己的增益，不是 Windows 的会话音量" />
+                                                                      ToolTip="{Binding [Tip.InputLevel], Source={x:Static loc:Strings.Current}}" />
 
                                                 <ToggleButton Grid.Row="1" Grid.Column="2" Margin="4,0,0,0"
                                                               Style="{StaticResource MixerMuteButton}"
                                                               IsChecked="{Binding Mute, Mode=TwoWay}"
                                                               IsEnabled="{Binding IsPresent}"
-                                                              Content="M" ToolTip="静音这条输入" />
+                                                              Content="M" ToolTip="{Binding [Tip.MuteInput], Source={x:Static loc:Strings.Current}}" />
                                             </Grid>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
 
                                 <TextBlock FontSize="9" Foreground="{DynamicResource FaintTextBrush}" TextWrapping="Wrap" Margin="0,4,0,0"
-                                           Text="输入设备只在需要 WEN 处理时才被接管（加了插件、独奏、平衡偏了）。采样率和混音不一致时会被拒绝，并说明两边各是多少。" />
+                                           Text="{Binding [Text.InputNote], Source={x:Static loc:Strings.Current}}" />
                             </StackPanel>
 
                             <StackPanel Grid.Row="7" Margin="0,10,0,0">
                                 <Border Height="1" Background="{DynamicResource EdgeBrush}" Margin="0,0,0,8" />
 
-                                <TextBlock Text="内部 Master" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" />
+                                <TextBlock Text="{Binding [Mixer.InternalMaster], Source={x:Static loc:Strings.Current}}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" />
 
                                 <Grid Margin="0,3,0,0">
                                     <Grid.ColumnDefinitions>
@@ -696,7 +696,7 @@
                                 </Grid>
 
                                 <TextBlock FontSize="9" Foreground="{DynamicResource FaintTextBrush}" TextWrapping="Wrap" Margin="0,4,0,0"
-                                           Text="OBS 里用「应用程序音频捕获」选中 WEN 自己的进程，拿到的就是这段 Master，不需要虚拟线缆。要在进程内读样本，用上面这块共享内存（协议 v1）。" />
+                                           Text="{Binding [Text.MasterNote], Source={x:Static loc:Strings.Current}}" />
                             </StackPanel>
                         </Grid>
                     </Border>
@@ -729,7 +729,7 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <TextBlock Grid.Column="0" Text="其他已发现的应用（无近期音频活动）"
+            <TextBlock Grid.Column="0" Text="{Binding [Text.OtherApps], Source={x:Static loc:Strings.Current}}"
                        FontSize="10" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center"
                        Margin="0,0,10,0" />
 
@@ -756,7 +756,7 @@
         </Border>
 
         <TextBlock Grid.Row="4" Margin="0,8,0,0"
-                   Text="关闭窗口只是隐藏；WEN 仍在后台运行，请从托盘图标退出。"
+                   Text="{Binding [Text.CloseNote], Source={x:Static loc:Strings.Current}}"
                    FontSize="10.5" Foreground="{DynamicResource MutedTextBrush}" />
     </Grid>
 </Window>

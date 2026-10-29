@@ -1,6 +1,7 @@
 <UserControl x:Class="WenAudioBus.Views.PluginRackPanel"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:WenAudioBus.Core.Localization"
              xmlns:controls="clr-namespace:WenAudioBus.Controls"
              xmlns:views="clr-namespace:WenAudioBus.Views"
              xmlns:settings="clr-namespace:WenAudioBus.Core.Settings"
@@ -128,23 +129,23 @@
                     <!-- Order, bypass, editor, parameters, removal. -->
                     <WrapPanel Margin="0,6,0,0">
                         <Button Content="↑" Style="{StaticResource RackMiniButton}"
-                                ToolTip="上移" Click="OnMoveUp" />
+                                ToolTip="{Binding [Tip.MoveUp], Source={x:Static loc:Strings.Current}}" Click="OnMoveUp" />
                         <Button Content="↓" Style="{StaticResource RackMiniButton}"
-                                ToolTip="下移" Click="OnMoveDown" />
-                        <ToggleButton Content="旁路" Style="{StaticResource RackMiniToggle}"
+                                ToolTip="{Binding [Tip.MoveDown], Source={x:Static loc:Strings.Current}}" Click="OnMoveDown" />
+                        <ToggleButton Content="{Binding [Ctl.Bypass], Source={x:Static loc:Strings.Current}}" Style="{StaticResource RackMiniToggle}"
                                       IsChecked="{Binding Bypassed, Mode=TwoWay}"
-                                      ToolTip="旁路：保留实例，只是不处理（§10.3）" />
-                        <Button Content="界面" Style="{StaticResource RackMiniButton}"
-                                ToolTip="打开插件自己的窗口" Click="OnOpenEditor" />
-                        <ToggleButton Content="参数" Style="{StaticResource RackMiniToggle}"
+                                      ToolTip="{Binding [Tip.Bypass], Source={x:Static loc:Strings.Current}}" />
+                        <Button Content="{Binding [Ctl.Editor], Source={x:Static loc:Strings.Current}}" Style="{StaticResource RackMiniButton}"
+                                ToolTip="{Binding [Tip.Editor], Source={x:Static loc:Strings.Current}}" Click="OnOpenEditor" />
+                        <ToggleButton Content="{Binding [Ctl.Parameters], Source={x:Static loc:Strings.Current}}" Style="{StaticResource RackMiniToggle}"
                                       IsChecked="{Binding ShowParameters, Mode=TwoWay}"
-                                      ToolTip="通用参数列表（插件没有窗口时也能用）" />
-                        <Button Content="预设" Style="{StaticResource RackMiniButton}"
+                                      ToolTip="{Binding [Tip.Parameters], Source={x:Static loc:Strings.Current}}" />
+                        <Button Content="{Binding [Rack.Presets], Source={x:Static loc:Strings.Current}}" Style="{StaticResource RackMiniButton}"
                                 IsEnabled="{Binding CanPreset, Mode=OneWay}"
-                                ToolTip="这个插件自己的预设：保存、调用、导入导出。和完整快照互不影响"
+                                ToolTip="{Binding [Tip.Presets], Source={x:Static loc:Strings.Current}}"
                                 Click="OnPresets" />
-                        <Button Content="移除" Style="{StaticResource RackMiniButton}"
-                                ToolTip="从链中移除" Click="OnRemovePlugin" />
+                        <Button Content="{Binding [Rack.Remove], Source={x:Static loc:Strings.Current}}" Style="{StaticResource RackMiniButton}"
+                                ToolTip="{Binding [Tip.Remove], Source={x:Static loc:Strings.Current}}" Click="OnRemovePlugin" />
                     </WrapPanel>
 
                     <!-- Latency correction: milliseconds, because a duration survives a rate change. -->
@@ -156,11 +157,11 @@
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
 
-                        <TextBlock Grid.Column="0" Text="延迟修正" FontSize="9.5" Foreground="{DynamicResource MutedTextBrush}"
+                        <TextBlock Grid.Column="0" Text="{Binding [Label.LatencyFix], Source={x:Static loc:Strings.Current}}" FontSize="9.5" Foreground="{DynamicResource MutedTextBrush}"
                                    VerticalAlignment="Center" Margin="0,0,6,0" />
                         <TextBox Grid.Column="1" Style="{StaticResource RackNumberBox}"
                                  Text="{Binding LatencyOverrideText, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
-                                 ToolTip="毫秒；留空表示不修正" />
+                                 ToolTip="{Binding [Tip.Latency], Source={x:Static loc:Strings.Current}}" />
                         <TextBlock Grid.Column="2" Text="ms" FontSize="9.5" Foreground="{DynamicResource MutedTextBrush}"
                                    VerticalAlignment="Center" Margin="4,0,0,0" />
                         <TextBlock Grid.Column="3" Text="{Binding LatencySourceText}" FontSize="9.5"
@@ -221,7 +222,7 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <TextBlock Grid.Column="0" Text="插件链" FontSize="13" FontWeight="SemiBold"
+                <TextBlock Grid.Column="0" Text="{Binding [Rack.Chain], Source={x:Static loc:Strings.Current}}" FontSize="13" FontWeight="SemiBold"
                            Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
 
                 <TextBlock Grid.Column="1" Text="{Binding ScanText}" FontSize="9.5"
@@ -229,12 +230,12 @@
                            ToolTip="{Binding ScanTooltip}"
                            VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
 
-                <Button Grid.Column="2" Content="扫描 VST3" Style="{StaticResource RackMiniButton}"
-                        Click="OnScan" ToolTip="扫描标准 VST3 目录。文件没变过的插件直接沿用上次结果，所以第二次几乎是瞬间的。" />
+                <Button Grid.Column="2" Content="{Binding [Ctl.ScanVst3], Source={x:Static loc:Strings.Current}}" Style="{StaticResource RackMiniButton}"
+                        Click="OnScan" ToolTip="{Binding [Tip.Scan], Source={x:Static loc:Strings.Current}}" />
 
-                <Button Grid.Column="3" Content="强制重扫" Style="{StaticResource RackMiniButton}"
+                <Button Grid.Column="3" Content="{Binding [Ctl.ForceRescan], Source={x:Static loc:Strings.Current}}" Style="{StaticResource RackMiniButton}"
                         Margin="6,0,0,0" Click="OnRescan"
-                        ToolTip="忽略上次结果，每个插件都重新读一遍。插件换过版本却没被认出来时用它。" />
+                        ToolTip="{Binding [Tip.ForceRescan], Source={x:Static loc:Strings.Current}}" />
             </Grid>
 
             <!--
@@ -268,7 +269,7 @@
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
 
-                        <TextBlock Grid.Column="0" Text="音源输入" FontSize="11" FontWeight="SemiBold"
+                        <TextBlock Grid.Column="0" Text="{Binding [Rack.Sources], Source={x:Static loc:Strings.Current}}" FontSize="11" FontWeight="SemiBold"
                                    Foreground="{DynamicResource SubTextBrush}" VerticalAlignment="Center"
                                    AutomationProperties.AutomationId="WenRackSourceHeader" />
 
@@ -276,7 +277,7 @@
                                    Margin="6,0,0,0" VerticalAlignment="Center"
                                    HorizontalAlignment="Right">
                             <Run Text="{Binding SourceCount, Mode=OneWay}" />
-                            <Run Text=" 个" />
+                            <Run Text="{Binding [Label.SourceCountSuffix], Mode=OneWay, Source={x:Static loc:Strings.Current}}" />
                         </TextBlock>
                     </Grid>
 
@@ -297,7 +298,7 @@
                               ResizeBehavior="PreviousAndNext"
                               Background="Transparent"
                               AutomationProperties.AutomationId="WenRackSplitter"
-                              ToolTip="拖动可以调整左右两栏的宽窄">
+                              ToolTip="{Binding [Tip.Splitter], Source={x:Static loc:Strings.Current}}">
                     <GridSplitter.Template>
                         <ControlTemplate TargetType="GridSplitter">
                             <Border Background="Transparent" Padding="2,0,2,0">
@@ -382,7 +383,7 @@
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
 
-                                <TextBlock Grid.Column="0" Text="输出压缩" FontSize="11.5"
+                                <TextBlock Grid.Column="0" Text="{Binding [Label.OutputCompressor], Source={x:Static loc:Strings.Current}}" FontSize="11.5"
                                            FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"
                                            VerticalAlignment="Center" />
 
@@ -393,14 +394,14 @@
 
                             <!-- One of these three, never two at once. -->
                             <WrapPanel Margin="0,6,0,0">
-                                <Button Content="关闭" Style="{StaticResource RackMiniButton}"
-                                        Click="OnOutputOff" ToolTip="输出不做压缩" />
-                                <Button Content="内置（推荐）" Style="{StaticResource RackMiniButton}"
+                                <Button Content="{Binding [Ctl.Off], Source={x:Static loc:Strings.Current}}" Style="{StaticResource RackMiniButton}"
+                                        Click="OnOutputOff" ToolTip="{Binding [Tip.CompressorOff], Source={x:Static loc:Strings.Current}}" />
+                                <Button Content="{Binding [Ctl.BuiltInRecommended], Source={x:Static loc:Strings.Current}}" Style="{StaticResource RackMiniButton}"
                                         Click="OnOutputNative"
-                                        ToolTip="WEN 自带的简易压缩器：零延迟、开销极小、不用装插件" />
-                                <Button Content="用 VST3" Style="{StaticResource RackMiniButton}"
+                                        ToolTip="{Binding [Tip.CompressorBuiltIn], Source={x:Static loc:Strings.Current}}" />
+                                <Button Content="{Binding [Ctl.UseVst3], Source={x:Static loc:Strings.Current}}" Style="{StaticResource RackMiniButton}"
                                         Click="OnOutputPlugin"
-                                        ToolTip="把输出交给插件链上的压缩器；内置会同时让位" />
+                                        ToolTip="{Binding [Tip.CompressorPlugin], Source={x:Static loc:Strings.Current}}" />
                             </WrapPanel>
 
                             <!--
@@ -425,9 +426,9 @@
                                     <TextBlock Text="{Binding LevelHintText}" FontSize="9.5"
                                                Foreground="{DynamicResource WarningTextBrush}" VerticalAlignment="Center"
                                                TextWrapping="Wrap" MaxWidth="230" />
-                                    <Button Content="一键平衡" Style="{StaticResource RackMiniButton}"
+                                    <Button Content="{Binding [Ctl.Balance], Source={x:Static loc:Strings.Current}}" Style="{StaticResource RackMiniButton}"
                                             Margin="8,0,0,0" Click="OnApplyLevelHint"
-                                            ToolTip="打开内置压缩器，把过响的软件压下来" />
+                                            ToolTip="{Binding [Tip.Balance], Source={x:Static loc:Strings.Current}}" />
                                 </StackPanel>
                             </Border>
 
@@ -444,11 +445,11 @@
                                     </Style>
                                 </StackPanel.Style>
 
-                                <Button Content="把扫描到的压缩器加进主链" HorizontalAlignment="Left"
+                                <Button Content="{Binding [Ctl.AddCompressor], Source={x:Static loc:Strings.Current}}" HorizontalAlignment="Left"
                                         Style="{StaticResource RackMiniButton}"
                                         IsEnabled="{Binding HasSuggestedCompressor}"
                                         Click="OnAddCompressorPlugin"
-                                        ToolTip="从已扫描的 VST3 里挑一个压缩器，加到主总线链上" />
+                                        ToolTip="{Binding [Tip.AddCompressor], Source={x:Static loc:Strings.Current}}" />
                             </StackPanel>
 
                             <!-- The built-in path: strength, the live readout, and two parameters. -->
@@ -471,14 +472,14 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
 
-                                    <TextBlock Grid.Column="0" Text="强度" FontSize="9.5" Foreground="{DynamicResource MutedTextBrush}"
+                                    <TextBlock Grid.Column="0" Text="{Binding [Label.Strength], Source={x:Static loc:Strings.Current}}" FontSize="9.5" Foreground="{DynamicResource MutedTextBrush}"
                                                VerticalAlignment="Center" />
 
                                     <controls:ClickSlider Grid.Column="1" Height="18"
                                                           Style="{StaticResource MasterVolumeSlider}"
                                                           Minimum="0" Maximum="1"
                                                           Value="{Binding OutputAmount, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                          ToolTip="一个旋钮：同时设定阈值、比率、起始/释放和补偿量" />
+                                                          ToolTip="{Binding [Tip.Strength], Source={x:Static loc:Strings.Current}}" />
 
                                     <TextBlock Grid.Column="2" Text="{Binding ReductionText}" FontSize="9.5"
                                                Foreground="{DynamicResource SubTextBrush}" VerticalAlignment="Center"
@@ -492,7 +493,7 @@
                                 -->
                                 <TextBlock Margin="0,4,0,0" FontSize="9.5" Foreground="{DynamicResource WarningTextBrush}"
                                            TextWrapping="Wrap"
-                                           Text="主链上还有插件。若其中有压缩器，它会和内置压缩器同时工作——请二选一。">
+                                           Text="{Binding [Text.CompressorConflict], Source={x:Static loc:Strings.Current}}">
                                     <TextBlock.Style>
                                         <Style TargetType="TextBlock">
                                             <Setter Property="Visibility" Value="Collapsed" />
@@ -512,12 +513,12 @@
                                         <ColumnDefinition Width="52" />
                                     </Grid.ColumnDefinitions>
 
-                                    <TextBlock Grid.Column="0" Text="阈值" FontSize="9.5" Foreground="{DynamicResource MutedTextBrush}"
+                                    <TextBlock Grid.Column="0" Text="{Binding [Label.Threshold], Source={x:Static loc:Strings.Current}}" FontSize="9.5" Foreground="{DynamicResource MutedTextBrush}"
                                                VerticalAlignment="Center" />
                                     <Slider Grid.Column="1" Style="{StaticResource RackParameterSlider}"
                                             Minimum="-60" Maximum="0"
                                             Value="{Binding ThresholdDb, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                            ToolTip="超过这个电平就开始压。越接近 0，压得越早。" />
+                                            ToolTip="{Binding [Tip.Threshold], Source={x:Static loc:Strings.Current}}" />
                                     <TextBlock Grid.Column="2" Text="{Binding ThresholdDb, StringFormat={}{0:0} dB}"
                                                FontSize="9.5" Foreground="{DynamicResource SubTextBrush}"
                                                TextAlignment="Right" VerticalAlignment="Center" />
@@ -530,12 +531,12 @@
                                         <ColumnDefinition Width="52" />
                                     </Grid.ColumnDefinitions>
 
-                                    <TextBlock Grid.Column="0" Text="比率" FontSize="9.5" Foreground="{DynamicResource MutedTextBrush}"
+                                    <TextBlock Grid.Column="0" Text="{Binding [Label.Ratio], Source={x:Static loc:Strings.Current}}" FontSize="9.5" Foreground="{DynamicResource MutedTextBrush}"
                                                VerticalAlignment="Center" />
                                     <Slider Grid.Column="1" Style="{StaticResource RackParameterSlider}"
                                             Minimum="1" Maximum="20"
                                             Value="{Binding Ratio, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                            ToolTip="超过阈值后压多少：1 等于不压，越大越狠。" />
+                                            ToolTip="{Binding [Tip.Ratio], Source={x:Static loc:Strings.Current}}" />
                                     <TextBlock Grid.Column="2" Text="{Binding Ratio, StringFormat={}{0:0.0}:1}"
                                                FontSize="9.5" Foreground="{DynamicResource SubTextBrush}"
                                                TextAlignment="Right" VerticalAlignment="Center" />
@@ -548,12 +549,12 @@
                                         <ColumnDefinition Width="52" />
                                     </Grid.ColumnDefinitions>
 
-                                    <TextBlock Grid.Column="0" Text="补偿" FontSize="9.5" Foreground="{DynamicResource MutedTextBrush}"
+                                    <TextBlock Grid.Column="0" Text="{Binding [Label.Makeup], Source={x:Static loc:Strings.Current}}" FontSize="9.5" Foreground="{DynamicResource MutedTextBrush}"
                                                VerticalAlignment="Center" />
                                     <Slider Grid.Column="1" Style="{StaticResource RackParameterSlider}"
                                             Minimum="0" Maximum="24"
                                             Value="{Binding MakeupDb, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                            ToolTip="压完整体抬回来多少，避免只是变小声。" />
+                                            ToolTip="{Binding [Tip.Makeup], Source={x:Static loc:Strings.Current}}" />
                                     <TextBlock Grid.Column="2" Text="{Binding MakeupDb, StringFormat={}{0:0.0} dB}"
                                                FontSize="9.5" Foreground="{DynamicResource SubTextBrush}"
                                                TextAlignment="Right" VerticalAlignment="Center" />
@@ -576,9 +577,9 @@
                                   DisplayMemberPath="DisplayName"
                                   IsTextSearchEnabled="True"
                                   TextSearch.TextPath="DisplayName"
-                                  ToolTip="扫描后从列表中选择一个插件；可以直接输入名字跳过去" />
+                                  ToolTip="{Binding [Tip.PickPlugin], Source={x:Static loc:Strings.Current}}" />
 
-                        <Button Grid.Column="1" Content="加入链" Margin="6,0,0,0"
+                        <Button Grid.Column="1" Content="{Binding [Ctl.AddToChain], Source={x:Static loc:Strings.Current}}" Margin="6,0,0,0"
                                 AutomationProperties.AutomationId="WenPluginAdd"
                                 Style="{StaticResource RackMiniButton}"
                                 IsEnabled="{Binding CanAdd}" Click="OnAddPlugin" />
@@ -661,11 +662,11 @@
                                    TextTrimming="CharacterEllipsis" />
 
                         <StackPanel Grid.Column="1" Orientation="Horizontal">
-                            <Button Content="弹窗" Style="{StaticResource RackMiniButton}"
+                            <Button Content="{Binding [Ctl.PopOut], Source={x:Static loc:Strings.Current}}" Style="{StaticResource RackMiniButton}"
                                     Click="OnFloatEmbeddedEditor"
-                                    ToolTip="这个界面放不进面板时，用独立窗口打开" />
-                            <Button Content="关闭" Margin="6,0,0,0" Style="{StaticResource RackMiniButton}"
-                                    Click="OnCloseEmbeddedEditor" ToolTip="关闭插件界面" />
+                                    ToolTip="{Binding [Tip.PopOut], Source={x:Static loc:Strings.Current}}" />
+                            <Button Content="{Binding [Ctl.Close], Source={x:Static loc:Strings.Current}}" Margin="6,0,0,0" Style="{StaticResource RackMiniButton}"
+                                    Click="OnCloseEmbeddedEditor" ToolTip="{Binding [Tip.CloseEditor], Source={x:Static loc:Strings.Current}}" />
                         </StackPanel>
                     </Grid>
 

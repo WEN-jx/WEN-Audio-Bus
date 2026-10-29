@@ -58,7 +58,7 @@
                                FontSize="11" Foreground="{DynamicResource TextBrush}"
                                TextTrimming="CharacterEllipsis" />
                     <TextBlock FontSize="9.5" Foreground="{DynamicResource MutedTextBrush}" Margin="0,1,0,0">
-                        <Run Text="系统主音量 · " />
+                        <Run Text="{Binding [Label.SystemVolumeInline], Mode=OneWay, Source={x:Static loc:Strings.Current}}" />
                         <Run Text="{Binding DeviceStateText, Mode=OneWay}" />
                     </TextBlock>
                 </StackPanel>
@@ -68,7 +68,7 @@
                                       VerticalAlignment="Center"
                                       Value="{Binding Volume, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                       IsEnabled="{Binding VolumeAvailable}"
-                                      ToolTip="系统主音量（当前默认输出设备，0–100%）" />
+                                      ToolTip="{Binding [Tip.SystemVolume], Source={x:Static loc:Strings.Current}}" />
 
                 <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Text="{Binding VolumeText}" Width="38" TextAlignment="Right"
@@ -81,7 +81,7 @@
                                   IsEnabled="{Binding VolumeAvailable}"
                                   Content="{Binding MuteGlyph}"
                                   Foreground="{Binding VolumeBrush}"
-                                  ToolTip="系统静音 / 取消静音" />
+                                  ToolTip="{Binding [Tip.SystemMute], Source={x:Static loc:Strings.Current}}" />
                 </StackPanel>
             </Grid>
         </Border>
@@ -131,14 +131,14 @@
                         Style="{StaticResource CompactLinkButton}"
                         Margin="0,0,10,0"
                         Click="OnOutput"
-                        ToolTip="输出（主链）：输出压缩器与加在主总线上的插件" />
+                        ToolTip="{Binding [Tip.Output], Source={x:Static loc:Strings.Current}}" />
 
                 <Button Content="{Binding [Compact.Snapshots], Source={x:Static loc:Strings.Current}}"
                         AutomationProperties.AutomationId="WenCompactSnapshotsButton"
                         Style="{StaticResource CompactLinkButton}"
                         Margin="0,0,10,0"
                         Click="OnSnapshots"
-                        ToolTip="保存 / 调用命名快照" />
+                        ToolTip="{Binding [Tip.Snapshots], Source={x:Static loc:Strings.Current}}" />
 
                 <Button Content="{Binding [Compact.Settings], Source={x:Static loc:Strings.Current}}"
                         AutomationProperties.AutomationId="WenCompactSettingsButton"
@@ -151,7 +151,7 @@
                         Style="{StaticResource CompactLinkButton}"
                         Content="{Binding [Compact.FullMixer], Source={x:Static loc:Strings.Current}}"
                         Click="OnOpenFullMixer"
-                        ToolTip="打开完整 Mixer（显示全部符合规则的应用）" />
+                        ToolTip="{Binding [Tip.OpenMixer], Source={x:Static loc:Strings.Current}}" />
             </StackPanel>
         </Grid>
     </Grid>

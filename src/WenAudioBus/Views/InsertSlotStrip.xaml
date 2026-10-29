@@ -1,11 +1,12 @@
 <UserControl x:Class="WenAudioBus.Views.InsertSlotStrip"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:WenAudioBus.Core.Localization"
              AutomationProperties.AutomationId="WenInsertStrip">
 
     <UserControl.ContextMenu>
         <ContextMenu>
-            <MenuItem Header="插件链…" Click="OnChainMenuClick" />
+            <MenuItem Header="{Binding [Menu.Chain], Source={x:Static loc:Strings.Current}}" Click="OnChainMenuClick" />
         </ContextMenu>
     </UserControl.ContextMenu>
 

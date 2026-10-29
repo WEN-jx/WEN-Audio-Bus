@@ -28,6 +28,7 @@ internal static class V3LanguageChecks
         yield return TheChoiceIsRememberedAndSanitised();
         yield return SwitchingTakesEffectWithoutARestart();
         yield return ThePanelsReadTheirWordsFromTheTable();
+        yield return NothingBindsAControlTwoWayToTheTable();
     }
 
     private static TestCase EveryPhraseExistsInBothLanguages() => new(
@@ -212,70 +213,120 @@ internal static class V3LanguageChecks
 
     private static TestCase ThePanelsReadTheirWordsFromTheTable() => new(
         "V3-L-STA-001",
-        "The panels' own words come from the table, not from the markup",
+        "No window writes its own words into the markup",
         CaseKind.Static,
-        "None.",
-        "Read the compact panel and the mixer's header and look for text that is written into the "
-        + "markup instead of being read from a key.",
-        "The buttons that were localised are bound to keys. The two strings that are still literal "
-        + "in the markup are the ones whose tooltips explain the whole product to a new user; they "
-        + "are named in the case so the next pass knows exactly what is left, instead of a case that "
-        + "says everything is done when it is not.",
+        "src/WenAudioBus/Views readable.",
+        "Read every window and every panel, look for an attribute carrying Han characters, and "
+        + "check that every key a binding names exists in the table.",
+        "Neither is found. A phrase typed into the markup is a phrase that stays Chinese when the "
+        + "user picks English, and the failure is invisible in the language it was written in - which "
+        + "is how a product ends up half translated and reported as done.",
         ctx =>
         {
-            var compact = Path.Combine(ctx.ProductProjectDirectory, "Views", "CompactWindow.xaml");
-            var mixer = Path.Combine(ctx.ProductProjectDirectory, "Views", "MixerWindow.xaml");
-
-            if (!File.Exists(compact) || !File.Exists(mixer))
+            var views = Path.Combine(ctx.ProductProjectDirectory, "Views");
+            if (!Directory.Exists(views))
             {
-                return CaseVerdict.Fail("a panel is missing");
+                return CaseVerdict.Fail("the views folder is missing");
             }
 
-            var compactText = File.ReadAllText(compact);
-            var mixerText = File.ReadAllText(mixer);
+            var known = new HashSet<string>(Strings.Keys, StringComparer.Ordinal);
             var problems = new List<string>();
+            var files = 0;
+            var bindings = 0;
 
-            foreach (var key in new[] { "Compact.Output", "Compact.Snapshots", "Compact.Settings", "Compact.FullMixer" })
+            var literalPattern = new System.Text.RegularExpressions.Regex(
+                "[A-Za-z.]+=\"[^\"]*[\\u4e00-\\u9fff][^\"]*\"");
+            var keyPattern = new System.Text.RegularExpressions.Regex(
+                "\\[([A-Za-z][A-Za-z0-9_.]*)\\], Source=\\{x:Static loc:Strings\\.Current\\}");
+
+            foreach (var file in Directory.EnumerateFiles(views, "*.xaml"))
             {
-                if (!compactText.Contains($"[{key}]", StringComparison.Ordinal))
+                files++;
+                var lines = File.ReadAllLines(file);
+
+                for (var i = 0; i < lines.Length; i++)
                 {
-                    problems.Add($"the compact panel still writes {key}'s text into the markup");
+                    if (literalPattern.Match(lines[i]) is { Success: true } literal)
+                    {
+                        problems.Add($"{Path.GetFileName(file)}:{i + 1} {literal.Value}");
+                    }
+
+                    foreach (System.Text.RegularExpressions.Match match in keyPattern.Matches(lines[i]))
+                    {
+                        bindings++;
+                        var key = match.Groups[1].Value;
+
+                        if (!known.Contains(key))
+                        {
+                            problems.Add($"{Path.GetFileName(file)}:{i + 1} asks for unknown key {key}");
+                        }
+                    }
                 }
             }
 
-            if (!mixerText.Contains("[Mixer.Settings]", StringComparison.Ordinal))
-            {
-                problems.Add("the mixer's header has no settings button bound to a key");
-            }
-
-            if (!mixerText.Contains("[Mixer.Snapshots]", StringComparison.Ordinal))
-            {
-                problems.Add("the mixer's snapshot button is not read from the table");
-            }
-
-            // A Content="..." carrying Han characters is a label nobody translated.
-            var literal = System.Text.RegularExpressions.Regex.Matches(
-                compactText + mixerText, "Content=\"[^\"]*[\\u4e00-\\u9fff][^\"]*\"");
-
-            foreach (var match in literal.Take(5))
-            {
-                problems.Add($"literal label {match.Value}");
-            }
-
-            var evidence = $"compactKeys={CountKeys(compactText)}; mixerKeys={CountKeys(mixerText)}; "
-                + $"literalLabels={literal.Count}; problems={problems.Count}";
-
-            ctx.WriteEvidence("v3-l-sta-001-markup.txt", evidence);
+            var evidence = $"files={files}; bindings={bindings}; keys={known.Count}; problems={problems.Count}";
+            ctx.WriteEvidence("v3-l-sta-001-markup.txt", evidence
+                + (problems.Count == 0 ? string.Empty : Environment.NewLine + string.Join(Environment.NewLine, problems.Take(20))));
 
             return problems.Count == 0
-                ? CaseVerdict.Pass(
-                    $"every label in the two panels is read from a key "
-                    + $"({CountKeys(compactText)} in the compact panel, {CountKeys(mixerText)} in the mixer)",
-                    evidence)
-                : CaseVerdict.Fail(string.Join("; ", problems), evidence);
+                ? CaseVerdict.Pass($"{files} windows, {bindings} bindings, no words written into the markup")
+                : CaseVerdict.Fail($"{problems.Count} problem(s): " + string.Join("; ", problems.Take(6)), evidence);
         });
 
-    private static int CountKeys(string text)
-        => System.Text.RegularExpressions.Regex.Matches(text, "Source=\\{x:Static loc:Strings\\.Current\\}")
-            .Count;
+    private static TestCase NothingBindsAControlTwoWayToTheTable() => new(
+        "V3-L-STA-002",
+        "Nothing binds a two-way property to the read-only table",
+        CaseKind.Static,
+        "src/WenAudioBus/Views readable.",
+        "Read every window and look for a binding of a key whose target property is two-way by "
+        + "default - Run.Text, TextBox.Text, ComboBox.Text - written without Mode=OneWay.",
+        "There is none. The table's indexer has no setter, so such a binding throws while the "
+        + "window is being built, and it throws on the machine of whoever opens that panel: this is "
+        + "exactly how one changed line took the compact panel down at startup.",
+        ctx =>
+        {
+            var views = Path.Combine(ctx.ProductProjectDirectory, "Views");
+            if (!Directory.Exists(views))
+            {
+                return CaseVerdict.Fail("the views folder is missing");
+            }
+
+            var problems = new List<string>();
+            var twoWayTargets = 0;
+
+            foreach (var file in Directory.EnumerateFiles(views, "*.xaml"))
+            {
+                var lines = File.ReadAllLines(file);
+
+                for (var i = 0; i < lines.Length; i++)
+                {
+                    var line = lines[i];
+
+                    // Run.Text, and the text of an editable control, both write back by default.
+                    var isTwoWayTarget = line.Contains("<Run ", StringComparison.Ordinal)
+                                         || line.Contains("<TextBox", StringComparison.Ordinal)
+                                         || line.Contains("<ComboBox", StringComparison.Ordinal);
+
+                    if (!isTwoWayTarget || !line.Contains("Binding [", StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    twoWayTargets++;
+
+                    if (!line.Contains("Mode=OneWay", StringComparison.Ordinal))
+                    {
+                        problems.Add($"{Path.GetFileName(file)}:{i + 1} binds a key without one-way");
+                    }
+                }
+            }
+
+            var evidence = $"two-way targets bound to the table={twoWayTargets}; problems={problems.Count}";
+            ctx.WriteEvidence("v3-l-sta-002-oneway.txt", evidence
+                + (problems.Count == 0 ? string.Empty : Environment.NewLine + string.Join(Environment.NewLine, problems)));
+
+            return problems.Count == 0
+                ? CaseVerdict.Pass($"{twoWayTargets} bindings on two-way properties, all one-way")
+                : CaseVerdict.Fail(string.Join("; ", problems.Take(6)), evidence);
+        });
 }

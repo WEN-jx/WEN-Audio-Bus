@@ -280,7 +280,9 @@ internal static class V3RackUiChecks
                 problems.Add("no column splitter, so the two panes cannot be resized");
             }
 
-            if (!text.Contains("音源输入", StringComparison.Ordinal))
+            // Named either by the key it reads (the table) or, before V3-10, by the words
+            // themselves. What matters is that the list says what it holds.
+            if (!text.Contains("[Rack.Sources]", StringComparison.Ordinal) && !text.Contains("音源输入", StringComparison.Ordinal))
             {
                 problems.Add("the list is not named");
             }
