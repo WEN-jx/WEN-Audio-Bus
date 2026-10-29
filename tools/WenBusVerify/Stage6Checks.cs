@@ -1574,8 +1574,15 @@ internal static class Stage6Checks
         {
             // Settle first and discard it: the opening seconds carry JIT for this
             // path and the tail of the previous cases' collections, neither of
-            // which is sustained-running cost.
-            PumpOnCurrentDispatcher(TimeSpan.FromSeconds(10));
+            // which is sustained-running cost. Collect in the middle of the
+            // settle and discard that too - otherwise a collection that really
+            // belongs to the cases that already ran lands inside the first
+            // sampled interval and reads as sustained load.
+            PumpOnCurrentDispatcher(TimeSpan.FromSeconds(5));
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            PumpOnCurrentDispatcher(TimeSpan.FromSeconds(5));
 
             process.Refresh();
             var firstWorkingSet = process.WorkingSet64;
@@ -1589,6 +1596,10 @@ internal static class Stage6Checks
             {
                 process.Refresh();
                 var before = process.TotalProcessorTime;
+                var beforeUser = process.UserProcessorTime;
+                var gc0 = GC.CollectionCount(0);
+                var gc1 = GC.CollectionCount(1);
+                var gc2 = GC.CollectionCount(2);
 
                 PumpOnCurrentDispatcher(TimeSpan.FromSeconds(10));
 
@@ -1597,7 +1608,10 @@ internal static class Stage6Checks
                 cpuDeltas.Add(delta.TotalMilliseconds);
 
                 samples.Add(
-                    $"t+{i * 10}s cpu={delta.TotalMilliseconds:0.###}ms ws={process.WorkingSet64 / 1024.0 / 1024.0:0.0}MiB threads={process.Threads.Count} handles={process.HandleCount}");
+                    $"t+{i * 10}s cpu={delta.TotalMilliseconds:0.###}ms"
+                    + $" (user {(process.UserProcessorTime - beforeUser).TotalMilliseconds:0.###}ms,"
+                    + $" gc {GC.CollectionCount(0) - gc0}/{GC.CollectionCount(1) - gc1}/{GC.CollectionCount(2) - gc2})"
+                    + $" ws={process.WorkingSet64 / 1024.0 / 1024.0:0.0}MiB threads={process.Threads.Count} handles={process.HandleCount}");
             }
 
             process.Refresh();

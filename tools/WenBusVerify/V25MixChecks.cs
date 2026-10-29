@@ -43,6 +43,17 @@ internal static class V25MixChecks
     /// <summary>A ceiling the acceptance figure is measured against (§A-5.7).</summary>
     private const double RequiredRealTimeFactor = 50.0;
 
+    /// <summary>
+    /// How many times a throughput figure is measured before the best run is taken.
+    /// </summary>
+    /// <remarks>
+    /// Runs are repeated because the machine is shared: other processes keep cores busy for
+    /// seconds at a time, so a single run measures the machine as much as the code. The figure
+    /// reported is still the best run, because that is the closest the harness can get to the
+    /// code's own cost; every run is written into the evidence so the spread stays visible.
+    /// </remarks>
+    private const int ThroughputRepeats = 7;
+
     private static DspFormat Stereo(int sampleRate = SampleRate, int maxBlockFrames = BlockFrames) =>
         DspFormat.Create(sampleRate, 2, maxBlockFrames);
 
@@ -1371,21 +1382,42 @@ internal static class V25MixChecks
                 var sizes = new[] { 64, 128, 256, 512, 1024, 1920 };
                 var results = new List<(int Block, double Factor, double NsPerTrackFrame)>();
 
+                var runs = new List<(int Block, double[] Factors)>();
+
+                // Warm every size once and throw the figures away. Whichever
+                // size is measured first otherwise pays for the JIT and for the
+                // heap settling, and that tax is worth an order of magnitude
+                // here - large enough to look like a property of the block size
+                // when it is only a property of the order they were tried in.
                 foreach (int size in sizes)
                 {
-                    var measured = Measure(8, size, 2.0, repeats: 3);
+                    Measure(8, size, 0.25, repeats: 1);
+                }
+
+                foreach (int size in sizes)
+                {
+                    var measured = Measure(8, size, 2.0, repeats: ThroughputRepeats);
                     results.Add((size, measured.RealTimeFactor, measured.NanosecondsPerTrackFrame));
+                    runs.Add((size, measured.Factors));
                 }
 
                 var evidence = JsonSerializer.Serialize(new
                 {
                     tracks = 8,
                     audioSeconds = 2.0,
+                    repeats = ThroughputRepeats,
                     measurements = results.Select(r => new
                     {
                         blockFrames = r.Block,
                         realTimeFactor = Math.Round(r.Factor, 1),
                         nanosecondsPerTrackFrame = Math.Round(r.NsPerTrackFrame, 2),
+                    }).ToArray(),
+                    // Every run, not only the best one: the spread within a block
+                    // size is how much of the result belongs to the machine.
+                    runsPerBlockSize = runs.Select(r => new
+                    {
+                        blockFrames = r.Block,
+                        factors = r.Factors.Select(f => Math.Round(f, 1)).ToArray(),
                     }).ToArray(),
                     required = RequiredRealTimeFactor,
                 });
@@ -1426,13 +1458,21 @@ internal static class V25MixChecks
             "The factor exceeds 50x, and the per-track cost is reported alongside it.",
             ctx =>
             {
-                var measured = Measure(64, BlockFrames, 5.0, repeats: 3);
+                // One warm-up run, discarded, for the same reason V2-5-MIX-011
+                // warms each block size: the first run carries the JIT.
+                Measure(64, BlockFrames, 0.5, repeats: 1);
+
+                var measured = Measure(64, BlockFrames, 5.0, repeats: ThroughputRepeats);
 
                 var evidence = JsonSerializer.Serialize(new
                 {
                     tracks = 64,
                     blockFrames = BlockFrames,
                     audioSeconds = 5.0,
+                    repeats = ThroughputRepeats,
+                    // Every run, so a reader can see how much of the figure is
+                    // the code and how much is whatever else the machine is doing.
+                    allRuns = measured.Factors.Select(f => Math.Round(f, 1)).ToArray(),
                     realTimeFactor = Math.Round(measured.RealTimeFactor, 1),
                     secondsTaken = Math.Round(measured.Seconds, 4),
                     nanosecondsPerTrackFrame = Math.Round(measured.NanosecondsPerTrackFrame, 2),
@@ -1464,8 +1504,11 @@ internal static class V25MixChecks
             "The 64-track figure is under 1.6x the 8-track figure, so the mix is not superlinear.",
             ctx =>
             {
-                var eight = Measure(8, BlockFrames, 2.0, repeats: 5);
-                var sixtyFour = Measure(64, BlockFrames, 2.0, repeats: 3);
+                Measure(8, BlockFrames, 0.25, repeats: 1);
+                Measure(64, BlockFrames, 0.25, repeats: 1);
+
+                var eight = Measure(8, BlockFrames, 2.0, repeats: ThroughputRepeats);
+                var sixtyFour = Measure(64, BlockFrames, 2.0, repeats: ThroughputRepeats);
 
                 double ratio = eight.NanosecondsPerTrackFrame > 0
                     ? sixtyFour.NanosecondsPerTrackFrame / eight.NanosecondsPerTrackFrame
@@ -1917,7 +1960,7 @@ internal static class V25MixChecks
     // helpers
     // ---------------------------------------------------------------------
 
-    private sealed record Throughput(double RealTimeFactor, double NanosecondsPerTrackFrame, double Seconds);
+    private sealed record Throughput(double RealTimeFactor, double NanosecondsPerTrackFrame, double Seconds, double[] Factors);
 
     /// <summary>
     /// Processes a fixed span of audio through the mix and returns the best of several runs.
@@ -1932,9 +1975,18 @@ internal static class V25MixChecks
         int blocks = (int)Math.Round(audioSeconds * SampleRate / blockFrames);
         double bestSeconds = double.MaxValue;
         double nanosecondsPerTrackFrame = 0.0;
+        var factors = new List<double>();
 
         for (int run = 0; run < repeats; run++)
         {
+            // Take the collection out of the measured window. On a machine that
+            // is doing other things the interference is sustained rather than
+            // spiky, so more runs are needed to catch a comparatively quiet
+            // moment, and a collection landing mid-run costs more than the run.
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+
             var format = Stereo(SampleRate, blockFrames);
             using var mix = new MixGraph(format);
 
@@ -1975,6 +2027,7 @@ internal static class V25MixChecks
             sw.Stop();
 
             double seconds = sw.Elapsed.TotalSeconds;
+            factors.Add(audioSeconds / seconds);
             if (seconds < bestSeconds)
             {
                 bestSeconds = seconds;
@@ -1982,7 +2035,7 @@ internal static class V25MixChecks
             }
         }
 
-        return new Throughput(audioSeconds / bestSeconds, nanosecondsPerTrackFrame, bestSeconds);
+        return new Throughput(audioSeconds / bestSeconds, nanosecondsPerTrackFrame, bestSeconds, factors.ToArray());
     }
 
     /// <summary>An impulse on the left channel at frame zero, in an otherwise silent stereo block.</summary>

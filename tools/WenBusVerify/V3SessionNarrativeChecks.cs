@@ -373,7 +373,7 @@ internal static class V3SessionNarrativeChecks
                     $"{deviceText}; wrote {frames} frames, the device accepted every one");
 
                 Write(steps, directory, ctx);
-                device.Dispose();
+                device?.Dispose();
                 device = null;
 
                 return CaseVerdict.Pass(
