@@ -42,34 +42,48 @@ internal static class RemoteQuit
         {
             var handle = new EventWaitHandle(false, EventResetMode.AutoReset, EventName);
 
-            var thread = new Thread(() =>
-            {
-                try
+            // A thread-pool wait rather than a thread of its own: the product's thread inventory is
+            // part of its low-power design and is checked, and a dedicated thread parked on an
+            // event that only ever fires in a test run would be a thread the product does not need.
+            var registration = ThreadPool.RegisterWaitForSingleObject(
+                handle,
+                (_, timedOut) =>
                 {
-                    while (handle.WaitOne())
+                    if (!timedOut)
                     {
                         quit();
-                        return;
                     }
-                }
-                catch (ObjectDisposedException)
-                {
-                    // The product is going away; nothing to do.
-                }
-            })
-            {
-                IsBackground = true,
-                Name = "WEN test quit listener",
-            };
+                },
+                state: null,
+                millisecondsTimeOutInterval: Timeout.Infinite,
+                executeOnlyOnce: true);
 
-            thread.Start();
-
-            return handle;
+            return new Armed(handle, registration);
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
             Debug.WriteLine($"the test quit channel could not be armed: {ex.Message}");
             return null;
+        }
+    }
+
+    /// <summary>Holds the handle and its wait registration so both can be released cleanly.</summary>
+    private sealed class Armed : IDisposable
+    {
+        private readonly EventWaitHandle _handle;
+        private RegisteredWaitHandle? _registration;
+
+        public Armed(EventWaitHandle handle, RegisteredWaitHandle registration)
+        {
+            _handle = handle;
+            _registration = registration;
+        }
+
+        public void Dispose()
+        {
+            _registration?.Unregister(waitObject: null);
+            _registration = null;
+            _handle.Dispose();
         }
     }
 

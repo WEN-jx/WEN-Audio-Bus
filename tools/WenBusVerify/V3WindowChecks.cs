@@ -28,6 +28,7 @@ internal static class V3WindowChecks
     public static IEnumerable<TestCase> All()
     {
         yield return EveryTemplateCanBeExpanded();
+        yield return EveryWindowCanBeShown();
         yield return NoTemplateLooksForwardToItsOwnFile();
     }
 
@@ -172,4 +173,80 @@ internal static class V3WindowChecks
                 ? CaseVerdict.Pass($"{files} file(s), {uses} static use(s), none looking forward")
                 : CaseVerdict.Fail(string.Join("; ", problems.Take(6)), evidence);
         });
+
+    private static TestCase EveryWindowCanBeShown() => new(
+        "V3-U-RUN-003",
+        "Each window is created, shown and closed at least once",
+        CaseKind.Runtime,
+        "The product assembly is built.",
+        "Load the theme dictionaries, create each window, show it off-screen, measure it and close it.",
+        "Every window opens with a real size and closes without an exception. A window that throws "
+        + "here is a crash the user meets the first time they open it - which is exactly what the "
+        + "compact panel used to do.",
+        _ => ShowEveryWindow());
+
+    private static CaseVerdict ShowEveryWindow()
+    {
+        ProductTheme.Ensure();
+
+        var windows = new (string Name, Func<Window> Create)[]
+        {
+            ("compact panel", () => new WenAudioBus.Views.CompactWindow()),
+            ("full mixer", () => new WenAudioBus.Views.MixerWindow()),
+            ("settings", () => new WenAudioBus.Views.SettingsWindow()),
+        };
+
+        var lines = new List<string>();
+        var problems = new List<string>();
+
+        foreach (var (name, create) in windows)
+        {
+            Window? window = null;
+
+            try
+            {
+                window = create();
+                window.ShowInTaskbar = false;
+                window.WindowStartupLocation = WindowStartupLocation.Manual;
+                window.Left = -32000;
+                window.Top = -32000;
+
+                window.Show();
+                window.UpdateLayout();
+
+                var width = window.ActualWidth;
+                var height = window.ActualHeight;
+                lines.Add($"{name}: {width:0}x{height:0}");
+
+                if (width <= 0 || height <= 0)
+                {
+                    problems.Add($"{name} opened with no size");
+                }
+
+                // Hide before closing: the settings window cancels its own close to be reused,
+                // and leaving it on screen would keep the loop alive behind the rest of the run.
+                window.Hide();
+                window.Close();
+            }
+            catch (Exception ex)
+            {
+                problems.Add($"{name}: {ex.GetType().Name}: {ex.Message}");
+
+                try
+                {
+                    window?.Hide();
+                }
+                catch (Exception)
+                {
+                    // Nothing to do about a window that would not close.
+                }
+            }
+        }
+
+        var evidence = string.Join("; ", lines);
+
+        return problems.Count == 0
+            ? CaseVerdict.Pass($"{windows.Length} window(s) opened and closed: {evidence}", evidence)
+            : CaseVerdict.Fail(string.Join(" | ", problems), evidence);
+    }
 }

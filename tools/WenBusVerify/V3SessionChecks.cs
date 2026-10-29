@@ -42,6 +42,7 @@ internal static class V3SessionChecks
         yield return ANamedSnapshotCarriesSoloAndRouting();
         yield return ARoutingThatCannotExistIsDropped();
         yield return EveryPreferenceComesBack();
+        yield return SavedClosedAndReopenedThreeTimes();
     }
 
     private static TestCase AWholeSessionSurvivesARestart() => new(
@@ -703,6 +704,220 @@ internal static class V3SessionChecks
         catch (IOException)
         {
             // A scratch folder left behind is not a verdict.
+        }
+    }
+
+    /// <summary>
+    /// Three rounds of change, save, close and reopen, checking that each round keeps what the one
+    /// before it left.
+    /// </summary>
+    /// <remarks>
+    /// A single round trip proves the format is complete. It does not prove that repeated round
+    /// trips are: a restore that adds an insert without removing the old one, or a save that writes
+    /// from a model the load half-filled, is correct the first time and wrong the third. Each round
+    /// here changes something, records the bus before saving, and requires the reopened mix to
+    /// produce the same bus and hold every value from every earlier round.
+    /// </remarks>
+    private static TestCase SavedClosedAndReopenedThreeTimes() => new(
+        "V3-SS-MOD-005",
+        "Three rounds of save, close and reopen keep everything the earlier rounds put there",
+        CaseKind.Model,
+        $"The fixture {MiniPluginFixture.Requirement} exists.",
+        "Round one builds three sources and inserts a plugin; round two moves a fader and the "
+        + "plugin's parameter; round three pans a source and moves another fader. Each round plays "
+        + "the mix, saves, closes everything, reopens and plays again.",
+        "After every round the reopened mix sounds exactly like the one that was saved, and holds "
+        + "every value set in that round and all the rounds before it - with still one plugin, not "
+        + "one more each time.",
+        ctx =>
+        {
+            try
+            {
+                return RepeatedRoundTrips(ctx);
+            }
+            catch (Exception ex)
+            {
+                return CaseVerdict.Fail(ex.ToString());
+            }
+        });
+
+    private static CaseVerdict RepeatedRoundTrips(VerifyContext ctx)
+    {
+        var (descriptor, pluginClass, blocked) = LoadFixture();
+        if (descriptor is null)
+        {
+            return blocked!;
+        }
+
+        var directory = Path.Combine(
+            Path.GetTempPath(), "wenbusverify", "repeat-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(directory);
+
+        var lines = new List<string>();
+
+        try
+        {
+            for (var round = 1; round <= 3; round++)
+            {
+                List<float> before;
+                int pluginsBefore;
+
+                // ---- work, then save ---------------------------------------------------
+                using (var manager = new Vst3PluginManager())
+                using (var store = SettingsStore.Load(ctx.Dispatcher, directory))
+                using (var mix = new MixGraph(DspFormat.Create(SampleRate, 2, 1024)))
+                {
+                    mix.OutputMode = OutputCompressorMode.Off;
+
+                    var rack = new PluginRackViewModel(store, mix, Loader(manager, descriptor, pluginClass!));
+                    if (!rack.RestoreChains())
+                    {
+                        return CaseVerdict.Fail($"round {round}: startup failed: {rack.StatusText}");
+                    }
+
+                    foreach (var (key, name) in new[]
+                             {
+                                 ("app:one", "one"), ("app:two", "two"), ("app:three", "three"),
+                             })
+                    {
+                        // Only when it is not already there. The product calls this with the gain the
+                        // row already has, so it never resets one; passing 1.0 unconditionally here
+                        // would be this case wiping the value it came to check.
+                        if (mix.FindTrack(key) is null)
+                        {
+                            rack.EnsureTrackFor(key, name, 1f);
+                        }
+                    }
+
+                    switch (round)
+                    {
+                        case 1:
+                            SetGain(mix, "app:one", 1.1f);
+                            SetGain(mix, "app:two", 0.7f);
+                            SetGain(mix, "app:three", 0.9f);
+
+                            var row = FixtureRow(descriptor, pluginClass!);
+                            if (!rack.AddPluginToChain("app:one", row))
+                            {
+                                return CaseVerdict.Fail($"round 1: the insert failed: {rack.StatusText}");
+                            }
+
+                            SetPluginGain(rack, "app:one", 0.50);
+                            break;
+
+                        case 2:
+                            SetGain(mix, "app:two", 0.45f);
+                            SetPluginGain(rack, "app:one", 0.35);
+                            break;
+
+                        case 3:
+                            mix.FindTrack("app:three")!.Balance = 0.4f;
+                            SetGain(mix, "app:one", 1.2f);
+                            break;
+                    }
+
+                    pluginsBefore = rack.Chains.First(c => c.Key == "app:one").Chain.Slots.Count;
+                    before = Play(mix);
+
+                    rack.NoteChainEdited();
+                    if (!store.Flush())
+                    {
+                        return CaseVerdict.Fail($"round {round}: the session was not written: {store.LastSaveError}");
+                    }
+                }
+
+                // ---- closed and opened again --------------------------------------------
+                using (var manager = new Vst3PluginManager())
+                using (var store = SettingsStore.Load(ctx.Dispatcher, directory))
+                using (var mix = new MixGraph(DspFormat.Create(SampleRate, 2, 1024)))
+                {
+                    mix.OutputMode = OutputCompressorMode.Off;
+
+                    var rack = new PluginRackViewModel(store, mix, Loader(manager, descriptor, pluginClass!));
+                    if (!rack.RestoreChains())
+                    {
+                        return CaseVerdict.Fail($"round {round}: the chains were not restored: {rack.StatusText}");
+                    }
+
+                    var problems = new List<string>();
+
+                    if (mix.TrackCount != 3)
+                    {
+                        problems.Add($"{mix.TrackCount} sources");
+                    }
+
+                    // Every value any round has set so far, so a round that drops an earlier one
+                    // fails here rather than only the round that set it.
+                    switch (round)
+                    {
+                        case 1:
+                            CheckGain(mix, "app:one", 1.1f, problems);
+                            CheckGain(mix, "app:two", 0.7f, problems);
+                            CheckGain(mix, "app:three", 0.9f, problems);
+                            break;
+
+                        case 2:
+                            CheckGain(mix, "app:one", 1.1f, problems);
+                            CheckGain(mix, "app:two", 0.45f, problems);
+                            CheckGain(mix, "app:three", 0.9f, problems);
+                            break;
+
+                        case 3:
+                            CheckGain(mix, "app:one", 1.2f, problems);
+                            CheckGain(mix, "app:two", 0.45f, problems);
+                            CheckGain(mix, "app:three", 0.9f, problems);
+                            CheckBalance(mix, "app:three", 0.4f, problems);
+                            break;
+                    }
+
+                    var chain = rack.Chains.FirstOrDefault(c => c.Key == "app:one");
+                    var pluginsNow = chain?.Chain.Slots.Count ?? 0;
+
+                    if (pluginsNow != pluginsBefore)
+                    {
+                        problems.Add($"{pluginsNow} plugin(s) after the round, {pluginsBefore} before");
+                    }
+
+                    var expectedParameter = round == 1 ? 0.50 : 0.35;
+                    var parameter = chain?.Chain.Slots.FirstOrDefault()?.Stage is IPluginParameterStage p
+                        ? p.GetParameter(0)
+                        : double.NaN;
+
+                    if (Math.Abs(parameter - expectedParameter) > 0.01)
+                    {
+                        problems.Add($"the plugin came back at {parameter:F2} instead of {expectedParameter:F2}");
+                    }
+
+                    if (problems.Count > 0)
+                    {
+                        return CaseVerdict.Fail(
+                            $"round {round}: " + string.Join("; ", problems),
+                            string.Join(Environment.NewLine, lines));
+                    }
+
+                    var after = Play(mix);
+                    var drift = MaxDifference(before, after);
+                    lines.Add($"round {round}: plugins={pluginsNow} param={parameter:F2} drift={drift:E1}");
+
+                    if (drift > 1e-4)
+                    {
+                        return CaseVerdict.Fail(
+                            $"round {round}: the reopened mix differs from the saved one by {drift:E2}",
+                            string.Join(Environment.NewLine, lines));
+                    }
+                }
+            }
+
+            var evidence = string.Join("; ", lines);
+            ctx.WriteEvidence("v3-ss-mod-005-rounds.txt", evidence);
+
+            return CaseVerdict.Pass(
+                "three rounds of change, save, close and reopen; every round kept the earlier ones and "
+                + "sounded the same after reopening, with still one plugin", evidence);
+        }
+        finally
+        {
+            TryDelete(directory);
         }
     }
 }
