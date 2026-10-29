@@ -41,6 +41,7 @@ internal static class V3PluginP0Checks
         yield return BypassLetsTheOriginalThroughUntouched();
         yield return RemovingThePluginLeavesTheTrackClean();
         yield return TheParameterSurvivesARecreate();
+        yield return MovingAParameterChangesTheSoundAtOnce();
         yield return BothPanelsInsertByTheSameKeyThroughTheSamePath();
         yield return TheCompactPanelUsesTheMixersOwnInsertCells();
     }
@@ -352,6 +353,85 @@ internal static class V3PluginP0Checks
             return CaseVerdict.Pass(
                 $"a quarter gain was carried across {state.Length} bytes of state: "
                 + $"{before:F4} before, {after:F4} after", evidence);
+        });
+
+    private static TestCase MovingAParameterChangesTheSoundAtOnce() => new(
+        "V3-PL-RUN-005",
+        "Moving a plugin's parameter from WEN changes the sound before anything is reloaded",
+        CaseKind.Runtime,
+        $"The fixture {MiniPluginFixture.Requirement} exists.",
+        "Put the fixture on a track, play it, then move its only parameter twice through the same "
+        + "call the parameter list uses, and measure the track after each move.",
+        "Each new value is what comes out. A parameter list that moves a slider and leaves the "
+        + "sound alone is a control that lies, and it is the plugin feature failing in the quietest "
+        + "possible way.",
+        ctx =>
+        {
+            var (descriptor, pluginClass, blocked) = LoadFixture();
+            if (descriptor is null)
+            {
+                return blocked!;
+            }
+
+            using var manager = new Vst3PluginManager();
+            var stage = manager.Load(descriptor, pluginClass!);
+            if (stage.SlotState == PluginSlotState.Failed)
+            {
+                return CaseVerdict.Fail($"the fixture did not load: {stage.Failure}");
+            }
+
+            using var mix = new MixGraph(DspFormat.Create(SampleRate, 2, 1024));
+            mix.OutputMode = OutputCompressorMode.Off;
+
+            var track = mix.AddTrack("moved");
+            track.Chain.Append("p1", stage);
+            track.Refresh();
+            track.SetSourceActive(true);
+            mix.Replan();
+
+            // The value the plugin was created with, then three moves, all through the host. The
+            // track is built once, because a graph owns the stages in its chains and disposing it
+            // would take the plugin with it - the parameter list has to keep working on a live one.
+            var steps = new List<(double Set, double Expected)> { (1.0, 1.0) };
+
+            foreach (double value in new[] { 0.5, 0.25, 0.8 })
+            {
+                steps.Add((value, value));
+            }
+
+            var seen = new List<string>();
+            var problems = new List<string>();
+
+            foreach (var step in steps)
+            {
+                if (!stage.SetParameter(0, step.Set))
+                {
+                    return CaseVerdict.Fail(
+                        $"the fixture refused {step.Set}; readsBack={stage.GetParameter(0):F3}; "
+                        + $"seen=[{string.Join(", ", seen)}]");
+                }
+
+                var run = RunBothTracks(mix, track, null);
+                if (run.Failure is not null)
+                {
+                    return CaseVerdict.Fail(run.Failure);
+                }
+
+                double measured = run.MeasuredRatio;
+                seen.Add($"{step.Set:F2}->{measured:F4}");
+
+                if (Math.Abs(measured - step.Expected) > 0.02)
+                {
+                    problems.Add($"set {step.Set:F2} and the track played at {measured:F4}");
+                }
+            }
+
+            var evidence = string.Join(", ", seen);
+            ctx.WriteEvidence("v3-pl-run-005-live-parameter.txt", evidence);
+
+            return problems.Count == 0
+                ? CaseVerdict.Pass($"every change was heard immediately: {evidence}", evidence)
+                : CaseVerdict.Fail(string.Join("; ", problems), evidence);
         });
 
     // ================================================================ panels

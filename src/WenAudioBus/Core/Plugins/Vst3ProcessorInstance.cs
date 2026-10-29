@@ -965,6 +965,73 @@ internal sealed class Vst3ProcessorInstance
         }
     }
 
+    /// <summary>
+    /// Changes a parameter and makes the audio half agree with it.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Why setting the value is not enough.</b> In VST3 the editor and the audio processor are
+    /// two objects, and a parameter lives in the editor. The processor learns about a change the
+    /// normal way through <c>InputParameterChanges</c> on the next block, and this host does not
+    /// deliver those — so a value written to the editor reached the display and nothing else. A
+    /// slider that moves and does not change the sound is the exact failure this product is not
+    /// allowed to have.
+    /// </para>
+    /// <para>
+    /// <b>What it does instead.</b> Copies the editor's state into the processor, which every
+    /// plugin that serialises its parameters supports and which arrives without a message loop.
+    /// The cost is one state round trip per change, so it is bounded: above
+    /// <see cref="MaxApplyStateBytes"/> a plugin's state is too large to copy on every slider tick,
+    /// and the honest answer there is to say so rather than to stutter.
+    /// </para>
+    /// <para>
+    /// <b>Called under the process gate</b> by the stage, so this never runs while a block is
+    /// being processed — calling <c>setState</c> mid-block is not allowed by the ABI.
+    /// </para>
+    /// </remarks>
+    public bool SetParameterAndApply(uint id, double value, out bool applied)
+    {
+        lock (_gate)
+        {
+            applied = false;
+
+            if (_disposed || _controller == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            double clamped = Math.Clamp(value, 0.0, 1.0);
+            int result = Vst3Vtable.Function<SetParamNormalizedFn>(_controller, 15)(
+                _controller, id, clamped);
+
+            if (result != Vst3Vtable.SOk)
+            {
+                return false;
+            }
+
+            using var stream = new ManagedStateStream();
+            var getState = Vst3Vtable.Function<ControllerGetStateFn>(_controller, 7);
+            if (getState(_controller, stream.Pointer) != Vst3Vtable.SOk)
+            {
+                return true;
+            }
+
+            var payload = stream.ToArray();
+            if (payload.Length == 0 || payload.Length > MaxApplyStateBytes)
+            {
+                return true;
+            }
+
+            using var replay = new ManagedStateStream(payload);
+            var setState = Vst3Vtable.Function<ComponentSetStateFn>(_component, 12);
+            applied = setState(_component, replay.Pointer) == Vst3Vtable.SOk;
+            return true;
+        }
+    }
+
+    /// <summary>How large a state may be before copying it on every change stops being reasonable.</summary>
+    public const int MaxApplyStateBytes = 256 * 1024;
+
     /// <summary>Copies the controller's state into the processor, if there is a controller.</summary>
     public void SyncControllerToProcessor()
     {

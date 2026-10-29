@@ -1025,6 +1025,10 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         {
             SyncAudio();
         }
+
+        // A balance the user set is part of the session, so it is written down as soon as it is
+        // set rather than at some later moment that might never come.
+        Plugins.NoteChainEdited();
     }
 
     /// <summary>Writes a channel strip's solo through to its track, carrying it if needed.</summary>
@@ -1054,6 +1058,10 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         {
             SyncAudio();
         }
+
+        // Solo is a property of the whole mix, not of this track, which is exactly why it has to be
+        // written down here: nothing else in the product would ever look at it again.
+        Plugins.NoteChainEdited();
     }
 
     private void OnPluginsChanged(object? sender, PropertyChangedEventArgs e)

@@ -1,5 +1,6 @@
 using System.Text;
 using WenAudioBus.Core.Dsp;
+using WenAudioBus.Core.Dsp.Routing;
 using WenAudioBus.Core.Dsp.Stages;
 
 namespace WenAudioBus.Core.Settings;
@@ -96,6 +97,34 @@ internal sealed class PluginChainSnapshot
     /// existed. Like the fader this is control-plane data about a choice, not a recording of audio.
     /// </remarks>
     public float? Balance { get; set; }
+
+    /// <summary>
+    /// Whether the track was soloed, or null when it was not.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A solo is not a property of a track on its own — it only means something against the other
+    /// tracks — which is why it is easy to leave out of a snapshot and hard to notice. Leaving it
+    /// out is not neutral: a mixer saved with one track soloed and reopened with every track
+    /// playing is a different mix, and the user's next move would be to go looking for the solo
+    /// they already set.
+    /// </para>
+    /// <para>
+    /// Null means "not soloed", so a session that never used solo is written exactly as it was
+    /// before this field existed.
+    /// </para>
+    /// </remarks>
+    public bool? Solo { get; set; }
+
+    /// <summary>
+    /// The bus this track fed, as a number, or null when it fed the master.
+    /// </summary>
+    /// <remarks>
+    /// Ardour's assignment, not a send: a track feeds one bus, and that bus is where its whole
+    /// signal goes. Stored as the bus number rather than as a name because that is what the mix
+    /// addresses its buses by, and a name would be a second spelling of the same thing.
+    /// </remarks>
+    public int? OutputBus { get; set; }
 
     public PluginSlotSnapshot? Find(string instanceKey)
     {
@@ -257,6 +286,15 @@ internal static class PluginSnapshotSanitizer
             chain.Name = Trimmed(chain.Name);
             chain.Gain = SanitizeGain(chain.Gain);
             chain.Balance = SanitizeBalance(chain.Balance);
+
+            // Bus 0 is the master, and "feeds the master" is stored as null so an unrouted track
+            // writes nothing. A number outside the bus space is not a routing anyone can have, so
+            // it is dropped rather than clamped into a different bus than the one that was saved.
+            if (chain.OutputBus is { } bus
+                && (bus <= 0 || bus > BusId.MaxNumber))
+            {
+                chain.OutputBus = null;
+            }
 
             var plugins = new List<PluginSlotSnapshot>();
             var seenSlots = new HashSet<string>(StringComparer.Ordinal);

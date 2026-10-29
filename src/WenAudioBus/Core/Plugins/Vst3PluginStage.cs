@@ -433,8 +433,24 @@ internal sealed class Vst3PluginStage : DspStage, IDisposable, IBypassableStage,
     public double GetParameter(uint id) => _instance?.GetParameter(id) ?? 0.0;
 
     /// <inheritdoc />
-    public bool SetParameter(uint id, double normalized) =>
-        _instance?.SetParameter(id, normalized) ?? false;
+    /// <remarks>
+    /// Under the process gate, because the value has to be copied into the audio half and the ABI
+    /// does not allow <c>setState</c> while a block is being processed. A parameter change is a
+    /// structural edit to the sound even though it is not a structural edit to the graph, and it
+    /// takes the same gate for the same reason.
+    /// </remarks>
+    public bool SetParameter(uint id, double normalized)
+    {
+        if (_instance is null)
+        {
+            return false;
+        }
+
+        lock (DspProcessGate.Gate)
+        {
+            return _instance.SetParameterAndApply(id, normalized, out _);
+        }
+    }
 
     /// <summary>
     /// Creates the plugin's own editor and returns its window handle, for the host to parent.

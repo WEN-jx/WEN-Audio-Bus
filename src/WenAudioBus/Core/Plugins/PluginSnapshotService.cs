@@ -1,4 +1,5 @@
 using WenAudioBus.Core.Dsp;
+using WenAudioBus.Core.Dsp.Routing;
 using WenAudioBus.Core.Settings;
 
 namespace WenAudioBus.Core.Plugins;
@@ -148,6 +149,11 @@ internal sealed class PluginSnapshotService
             var snapshot = CaptureChain(track.Name, track.Name, track.Chain);
             snapshot.Gain = PluginSnapshotSanitizer.SanitizeGain(track.Gain);
             snapshot.Balance = PluginSnapshotSanitizer.SanitizeBalance(track.Balance);
+            snapshot.Solo = track.IsSoloed ? true : null;
+
+            // Bus 0 is the master and is written as "no preference", so a track that was never
+            // routed anywhere leaves the file byte-identical to one saved before routing existed.
+            snapshot.OutputBus = track.OutputBus.Number == 0 ? null : track.OutputBus.Number;
             chains.Add(snapshot);
         }
 
@@ -214,6 +220,8 @@ internal sealed class PluginSnapshotService
 
             ApplyGain(mix, saved);
             ApplyBalance(mix, saved);
+            ApplySolo(mix, saved);
+            ApplyOutputBus(mix, saved);
 
             foreach (var slot in saved.Plugins)
             {
@@ -443,6 +451,51 @@ internal sealed class PluginSnapshotService
     /// so this only has to distinguish master from track. A missing or unity figure restores 100%,
     /// which is what "no saved fader" means.
     /// </remarks>
+    /// <summary>
+    /// Puts the track's solo back.
+    /// </summary>
+    /// <remarks>
+    /// The master has no solo, and a solo on it would be a mix where only the master is heard -
+    /// which is every mix, or none. It is skipped rather than obeyed.
+    /// </remarks>
+    private static void ApplySolo(MixGraph mix, PluginChainSnapshot saved)
+    {
+        if (saved.Solo != true
+            || string.Equals(saved.TrackKey, MasterTrackKey, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var track = mix.FindTrack(saved.TrackKey);
+        if (track is not null)
+        {
+            track.IsSoloed = true;
+        }
+    }
+
+    /// <summary>Puts back which bus this track fed.</summary>
+    /// <remarks>
+    /// The number is validated on the way out of the file and again here, because a file is not a
+    /// trusted source and a bus that does not exist would be a track that silently stopped
+    /// reaching the device.
+    /// </remarks>
+    private static void ApplyOutputBus(MixGraph mix, PluginChainSnapshot saved)
+    {
+        if (saved.OutputBus is not { } number
+            || string.Equals(saved.TrackKey, MasterTrackKey, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var bus = new BusId(number);
+        if (!bus.IsValid)
+        {
+            return;
+        }
+
+        mix.SetTrackBus(saved.TrackKey, bus);
+    }
+
     private static void ApplyGain(MixGraph mix, PluginChainSnapshot saved)
     {
         float gain = PluginSnapshotSanitizer.SanitizeGain(saved.Gain) ?? 1f;
