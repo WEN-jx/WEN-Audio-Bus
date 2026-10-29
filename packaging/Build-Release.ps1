@@ -1,9 +1,9 @@
 <#
     WEN Audio Bus - release builder.
 
-    Produces the complete V2 delivery folder:
+    Produces the complete V3 delivery folder:
 
-        <OutputRoot>\WEN-Audio-Bus-2.0.0-Setup\
+        <OutputRoot>\WEN-Audio-Bus-3.0.0-Setup\
             Install.cmd / Install.ps1
             Uninstall.cmd / Uninstall.ps1
             Payload\            (self-contained win-x64 program files)
@@ -31,7 +31,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $ProductName = 'WEN Audio Bus'
-$Version     = '2.0.0'
+$Version     = '3.0.0'
 $Runtime     = 'win-x64'
 $PackageName = "WEN-Audio-Bus-$Version-Setup"
 
@@ -76,6 +76,28 @@ if (-not (Test-Path -LiteralPath $exe)) {
     exit 1
 }
 
+# ---- 2b. The package version must be the product's version -----------------
+# The number is stated twice on purpose: the csproj stamps the assembly, this
+# script names the folder and the zip. Every release has to move both, and the
+# failure mode when one is forgotten is a package whose name disagrees with the
+# binary inside it - which is exactly what shipped once. So the build refuses to
+# pack a payload that says anything other than the version it is about to use.
+$exeVersion = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
+$payloadVersion = $exeVersion.FileVersion
+if (-not [string]::IsNullOrWhiteSpace($payloadVersion)) {
+    $verParts = $payloadVersion.Split('.')
+    if ($verParts.Length -eq 4 -and $verParts[3] -eq '0') {
+        $payloadVersion = ($verParts[0..2] -join '.')
+    }
+}
+if ($payloadVersion -ne $Version) {
+    Write-Host ''
+    Write-Host "ERROR: the payload says $payloadVersion but this script packages $Version." -ForegroundColor Red
+    Write-Host '       Bump <Version> in src/WenAudioBus/WenAudioBus.csproj,' -ForegroundColor Red
+    Write-Host '       ProductInfo.cs, app.manifest and $Version here together.' -ForegroundColor Red
+    exit 1
+}
+
 # ---- 3. Installer scripts --------------------------------------------------
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Install.ps1')   -Destination $stage -Force
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Uninstall.ps1') -Destination $stage -Force
@@ -98,7 +120,6 @@ finally {
     Pop-Location
 }
 
-$exeVersion = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
 $fileCount  = (Get-ChildItem -LiteralPath $payload -Recurse -File | Measure-Object).Count
 $payloadSize = (Get-ChildItem -LiteralPath $payload -Recurse -File | Measure-Object -Property Length -Sum).Sum
 

@@ -452,7 +452,7 @@ internal static class Stage7Checks
 
         yield return new TestCase(
             "S7-MOD-002",
-            "Product identity reports the V1 release values",
+            "Product identity reports the release values",
             CaseKind.Model,
             "None.",
             "Read ProductInfo.",

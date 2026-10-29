@@ -14,15 +14,15 @@
     <AssemblyTitle>WEN Audio Bus</AssemblyTitle>
 
     <!--
-      V2 release version. Declared once here so the assembly, the file and the
+      V3 release version. Declared once here so the assembly, the file and the
       informational version can never drift apart; ProductInfo.Version mirrors
       the same value for the UI and for the Platform registration.
     -->
-    <Version>2.0.0</Version>
-    <AssemblyVersion>2.0.0.0</AssemblyVersion>
-    <FileVersion>2.0.0.0</FileVersion>
-    <InformationalVersion>2.0.0</InformationalVersion>
-    <!-- Keep InformationalVersion exactly "2.0.0" instead of "2.0.0+<sha>". -->
+    <Version>3.0.0</Version>
+    <AssemblyVersion>3.0.0.0</AssemblyVersion>
+    <FileVersion>3.0.0.0</FileVersion>
+    <InformationalVersion>3.0.0</InformationalVersion>
+    <!-- Keep InformationalVersion exactly "3.0.0" instead of "3.0.0+<sha>". -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
 
     <ApplicationIcon>Assets\wen.ico</ApplicationIcon>

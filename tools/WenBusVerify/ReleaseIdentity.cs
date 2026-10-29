@@ -17,13 +17,13 @@ namespace WenBusVerify;
 internal static class ReleaseIdentity
 {
     /// <summary>The three-part release version, as every source of truth must state it.</summary>
-    public const string Version = "2.0.0";
+    public const string Version = "3.0.0";
 
     /// <summary>The four-part assembly and file version derived from it.</summary>
     public const string FileVersion = Version + ".0";
 
     /// <summary>The stage this release closes.</summary>
-    public const string Stage = "V2";
+    public const string Stage = "V3";
 
     /// <summary>The product name the packaging scripts stamp.</summary>
     public const string ProductName = "WEN Audio Bus";
