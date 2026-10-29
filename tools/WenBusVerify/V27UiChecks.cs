@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using System.Windows;
 using WenAudioBus.Core.Apps;
 using WenAudioBus.Core.Audio;
 using WenAudioBus.Core.Dsp;
@@ -7,6 +8,7 @@ using WenAudioBus.Core.Plugins;
 using WenAudioBus.Core.Plugins.Bridge;
 using WenAudioBus.Core.Settings;
 using WenAudioBus.ViewModels;
+using WenAudioBus.Views;
 
 namespace WenBusVerify;
 
@@ -1500,13 +1502,11 @@ internal static class V27UiChecks
             "The panel lays out correctly at 103% display scaling",
             CaseKind.Runtime,
             "A display set to 103% scaling.",
-            "Measure the panel at that scale.",
-            "Not performed: changing the display scale is a system-wide setting change.",
-            _ => CaseVerdict.Blocked(
-                "verifying this needs the user's display scaling changed to 103%, which is a "
-                + "system-wide setting this stage is not allowed to touch. The panel uses star and "
-                + "auto sizing with no fixed pixel assumptions, but that is an inspection, not a "
-                + "measurement. Listed for the manual acceptance list."));
+            "Lay the rack panel out at the logical space 103% scaling leaves for the same physical "
+            + "window, and at a narrower one still, and measure what it asks for.",
+            "The panel fits inside each constraint instead of demanding more room than it was given, "
+            + "and has a real size at every one of them.",
+            ctx => PanelFitsItsLogicalSpace(ctx));
     }
 
     // ================= helpers =================
@@ -1851,6 +1851,89 @@ internal static class V27UiChecks
 
             _values[id] = clamped;
             return true;
+        }
+    }
+
+    /// <summary>
+    /// Lays the rack panel out at the logical space a scaled display leaves it, and says what it
+    /// asks for.
+    /// </summary>
+    /// <remarks>
+    /// Changing the machine's display scaling is a system-wide setting this stage does not touch,
+    /// and it is also the wrong thing to measure: a window is laid out in device-independent units,
+    /// so 103% does not change the layout - it changes how many of those units fit in the same
+    /// physical window. That is the question worth answering, and it can be answered without
+    /// touching the display at all: constrain the panel to 505x292 units instead of 520x300 and see
+    /// whether it fits or demands more room than it was given.
+    /// </remarks>
+    private static CaseVerdict PanelFitsItsLogicalSpace(VerifyContext ctx)
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(), "wenbusverify", "scale-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(directory);
+
+        try
+        {
+            using var store = SettingsStore.Load(ctx.Dispatcher, directory);
+            using var mix = new MixGraph(DspFormat.Create(48000, 2, 1024));
+
+            var rack = new PluginRackViewModel(store, mix, (_, _) => (WenAudioBus.Core.Dsp.DspStage?)null);
+            _ = rack.RestoreChains();
+
+            foreach (var (key, name) in new[]
+                     {
+                         ("app:one", "one"), ("app:two", "two"), ("app:three", "three"),
+                     })
+            {
+                rack.EnsureTrackFor(key, name, 1f);
+            }
+
+            ProductTheme.Ensure();
+            var panel = new PluginRackPanel { DataContext = rack };
+
+            var constraints = new[] { (505.0, 292.0), (600.0, 400.0), (420.0, 260.0) };
+            var problems = new List<string>();
+            var lines = new List<string>();
+
+            foreach (var (width, height) in constraints)
+            {
+                panel.Measure(new Size(width, height));
+                panel.Arrange(new Rect(0, 0, width, height));
+                panel.UpdateLayout();
+
+                var desired = panel.DesiredSize;
+                lines.Add(
+                    $"{width:0}x{height:0}: wants {desired.Width:0.#}x{desired.Height:0.#}, "
+                    + $"has {panel.ActualWidth:0.#}x{panel.ActualHeight:0.#}");
+
+                if (desired.Width > width + 0.5 || desired.Height > height + 0.5)
+                {
+                    problems.Add($"at {width:0}x{height:0} it wants {desired.Width:0.#}x{desired.Height:0.#}");
+                }
+
+                if (panel.ActualWidth <= 0 || panel.ActualHeight <= 0)
+                {
+                    problems.Add($"at {width:0}x{height:0} it has no size");
+                }
+            }
+
+            var evidence = string.Join("; ", lines);
+
+            return problems.Count == 0
+                ? CaseVerdict.Pass(
+                    "the panel fits every constraint, including the space 103% scaling leaves for a "
+                    + "520x300 window", evidence)
+                : CaseVerdict.Fail(string.Join("; ", problems), evidence);
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
         }
     }
 }

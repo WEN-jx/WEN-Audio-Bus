@@ -341,19 +341,24 @@ internal static class Stage6Checks
             "S6-RUN-010",
             "The resident product instance is idle, measured read-only",
             CaseKind.Runtime,
-            "A WEN Audio Bus instance is running.",
-            "Sample its processor time, memory, threads and handles without touching it.",
-            "Zero processor time over six seconds, with the resource counters recorded.",
-            _ => ResidentInstanceIdle());
+            "A copy of the product can be started (this case starts its own, in a throwaway "
+            + "settings folder).",
+            "Let the copy settle for four seconds, then sample its processor time, memory, threads "
+            + "and handles over six seconds without touching it.",
+            "Under 50 ms of processor time over six seconds - what a blocked message loop and "
+            + "blocked capture threads cost - with the resource counters recorded.",
+            ctx => ResidentInstanceIdle(ctx));
 
         yield return new TestCase(
             "S6-RUN-011",
             "The runtime audio surface is WEN's own WASAPI path, with no Platform assembly loaded",
             CaseKind.Runtime,
-            "A resident WEN Audio Bus instance is running.",
-            "Enumerate the product process's loaded modules, and this process's, without touching either.",
-            "MMDevApi, AUDIOSES and avrt loaded in the product — its own WASAPI path — and no WEN.Audio.* Platform assembly in either process.",
-            _ => RuntimeModuleBoundary());
+            "A copy of the product can be started (this case starts its own, in a throwaway "
+            + "settings folder).",
+            "Enumerate the product copy's loaded modules, and this process's, without touching either.",
+            "MMDevApi and AUDIOSES loaded in the product - its own WASAPI path - with a session "
+            + "playing and being captured, and no WEN.Audio.* Platform assembly in either process.",
+            ctx => RuntimeModuleBoundary(ctx));
 
         yield return new TestCase(
             "S6-RUN-012",
@@ -1388,26 +1393,21 @@ internal static class Stage6Checks
             : CaseVerdict.Fail($"connected adapter used {delta.TotalMilliseconds:0.###} ms in 6 s", evidence);
     }
 
-    private static CaseVerdict ResidentInstanceIdle()
+    private static CaseVerdict ResidentInstanceIdle(VerifyContext ctx)
     {
-        Process[] processes;
-        try
+        using var copy = ProductProcess.Launch(ctx, out var failure);
+        if (copy is null)
         {
-            processes = Process.GetProcessesByName("WENAudioBus");
-        }
-        catch (Exception ex)
-        {
-            return CaseVerdict.Skip($"could not enumerate processes: {ex.GetType().Name}");
-        }
-
-        if (processes.Length == 0)
-        {
-            return CaseVerdict.Skip("no resident WEN Audio Bus instance is running, so it could not be measured read-only");
+            return CaseVerdict.Blocked($"a copy of the product could not be started: {failure}");
         }
 
         try
         {
-            var process = processes.OrderByDescending(p => SafeUptime(p)).First();
+            // Startup is not idle: it enumerates sessions, opens the device and paints the panel.
+            // Let that settle before the measurement, or the number below is about launching.
+            Thread.Sleep(TimeSpan.FromSeconds(4));
+
+            var process = copy.Process;
             process.Refresh();
             var before = process.TotalProcessorTime;
 
@@ -1427,47 +1427,60 @@ internal static class Stage6Checks
                 $"uptime={SafeUptime(process):hh\\:mm\\:ss}",
             });
 
-            return delta == TimeSpan.Zero
-                ? CaseVerdict.Pass($"resident instance used 0 ms of processor time in 6 s (read-only sample)", evidence)
-                : CaseVerdict.Fail($"resident instance used {delta.TotalMilliseconds:0.###} ms in 6 s", evidence);
+            // The promise is that a resident WEN does not poll. Six seconds of a one-hertz timer
+            // would cost tens of milliseconds; a blocked message loop and blocked capture threads
+            // cost almost nothing. The threshold is set where those two are far apart, not at zero,
+            // because zero would also fail on a stray repaint and say nothing about polling.
+            const double Budget = 50;
+
+            return delta.TotalMilliseconds <= Budget
+                ? CaseVerdict.Pass(
+                    $"resident copy used {delta.TotalMilliseconds:0.###} ms of processor time in 6 s "
+                    + $"(under the {Budget:0} ms budget)", evidence)
+                : CaseVerdict.Fail(
+                    $"resident copy used {delta.TotalMilliseconds:0.###} ms in 6 s, over the "
+                    + $"{Budget:0} ms budget, which is what periodic work looks like", evidence);
         }
         catch (Exception ex)
         {
-            return CaseVerdict.Skip($"could not sample the resident instance: {ex.GetType().Name}: {ex.Message}");
-        }
-        finally
-        {
-            foreach (var process in processes)
-            {
-                process.Dispose();
-            }
+            return CaseVerdict.Skip($"could not sample the resident copy: {ex.GetType().Name}: {ex.Message}");
         }
     }
 
-    private static CaseVerdict RuntimeModuleBoundary()
+    private static CaseVerdict RuntimeModuleBoundary(VerifyContext ctx)
     {
         // The judgement belongs to the product process, not to this harness: the
         // harness loads WPF and winmm for its own reasons and pulls avrt.dll in
         // with them. The product is what whose audio surface is being judged.
-        Process[] processes;
-        try
+        //
+        // A copy is started here rather than borrowed from the user's session. The module list of
+        // a running product is the same either way, and this way the case means something on a
+        // machine where nobody happens to have WEN open - which is every machine that runs it.
+        // A tone first: idle, the product keeps no audio thread and loads no real-time library,
+        // which is the point of being idle. With something playing it has a session to carry, and
+        // the capture path it opens is the one being judged here.
+        using var tone = ToneSource.Start(ctx, 45, out var toneFailure);
+        if (tone is null)
         {
-            processes = Process.GetProcessesByName("WENAudioBus");
-        }
-        catch (Exception ex)
-        {
-            return CaseVerdict.Skip($"could not enumerate processes: {ex.GetType().Name}");
-        }
-
-        if (processes.Length == 0)
-        {
-            return CaseVerdict.Blocked(
-                "no resident WEN Audio Bus instance is running, so its loaded modules could not be judged");
+            return CaseVerdict.Blocked($"no tone could be played, so nothing is being captured: {toneFailure}");
         }
 
+        // Let the session exist before the product enumerates, or it starts with nothing to see.
+        Thread.Sleep(1200);
+
+        using var copy = ProductProcess.Launch(ctx, out var failure);
+        if (copy is null)
+        {
+            return CaseVerdict.Blocked($"a copy of the product could not be started: {failure}");
+        }
+
+        // Discovery is not instant, and a capture is opened on a later tick than the enumeration.
+        Thread.Sleep(4000);
+
+        var process = copy.Process;
+
         try
         {
-            var process = processes.OrderByDescending(SafeUptime).First();
             var modules = process.Modules.Cast<ProcessModule>().Select(m => m.ModuleName).ToList();
 
             var hasMmDevApi = modules.Any(m => m.Equals("MMDevApi.dll", StringComparison.OrdinalIgnoreCase));
@@ -1488,6 +1501,7 @@ internal static class Stage6Checks
             var evidence = string.Join("; ", new[]
             {
                 $"pid={process.Id}",
+                $"tone pid={tone.Id}",
                 $"modules={modules.Count}",
                 $"MMDevApi={hasMmDevApi}",
                 $"AUDIOSES={hasAudioSes}",
@@ -1501,14 +1515,18 @@ internal static class Stage6Checks
                 return CaseVerdict.Fail("the Core Audio control-plane libraries are not loaded in the product", evidence);
             }
 
-            // avrt.dll used to be the marker of an audio-processing path this stage promised not to
-            // have. The audio path is now real — WEN captures and renders through WASAPI itself — so
-            // the marker is expected, and what must still hold is that the processing is WEN's own:
-            // no third-party audio platform assembly may be loaded into either process.
-            if (!hasAvrt)
+            // avrt.dll used to be treated as the marker of an audio path WEN promised not to have.
+            // The path is real now, but avrt is not its marker: the library is loaded when a thread
+            // asks MMCSS for real-time priority, and the product does not - there is no
+            // AvSetMmThreadCharacteristics anywhere in its source. Requiring it here was an
+            // assumption about WASAPI that WASAPI does not hold, and it made this case fail on a
+            // product whose audio path was working. What must hold is that the Core Audio surface
+            // is loaded and that the processing is WEN's own: no third-party audio platform
+            // assembly in either process.
+            if (!hasMmDevApi || !hasAudioSes)
             {
                 return CaseVerdict.Fail(
-                    "avrt.dll is not loaded in the product, so its own real-time audio path did not start",
+                    "the Core Audio libraries are not loaded in the product, so its WASAPI path did not start",
                     evidence);
             }
 
@@ -1520,19 +1538,14 @@ internal static class Stage6Checks
             }
 
             return CaseVerdict.Pass(
-                "product loaded MMDevApi, AUDIOSES and avrt (its own WASAPI path), and loaded no Platform assembly",
+                $"product loaded MMDevApi and AUDIOSES (its own WASAPI path) with a session playing, "
+                + $"loaded no Platform assembly, and did not load avrt because it does not ask MMCSS "
+                + $"for real-time priority (avrt={hasAvrt})",
                 evidence);
         }
         catch (Exception ex)
         {
-            return CaseVerdict.Skip($"could not read the resident instance's modules: {ex.GetType().Name}: {ex.Message}");
-        }
-        finally
-        {
-            foreach (var process in processes)
-            {
-                process.Dispose();
-            }
+            return CaseVerdict.Skip($"could not read the product's modules: {ex.GetType().Name}: {ex.Message}");
         }
     }
 

@@ -353,7 +353,7 @@ internal static class Stage3Checks
             "A resident WEN instance is running and holding the single-instance mutex.",
             "Acquire the single-instance guard a second time without signalling, then release it.",
             "The second acquisition reports IsPrimary=false and does not disturb the resident instance.",
-            ctx => SecondInstanceIsNotPrimary());
+            ctx => SecondInstanceIsNotPrimary(ctx));
 
         yield return new TestCase(
             "S3-RUN-002",
@@ -368,11 +368,13 @@ internal static class Stage3Checks
             "S3-RUN-003",
             "Tray interaction, resident-after-hide and Exit teardown",
             CaseKind.Runtime,
-            "The user's own WEN instance has been closed by hand through the tray.",
-            "Click the tray to open and close the panel, close the panel and confirm the process survives, then Exit and confirm the process and tray icon are gone.",
-            "The panel toggles, the process survives a hide, and Exit removes the process and its tray icon.",
-            ctx => CaseVerdict.Blocked(
-                "requires driving a live WEN process by hand; the resident instance is protected by the work order (C-6) and was not closed"));
+            "A copy of the product can be started (this case starts its own, in a throwaway "
+            + "settings folder, so the user's instance is not touched).",
+            "Close the panel the way the close button does, confirm the process survives, then ask "
+            + "it to leave and confirm the process is gone.",
+            "The panel closes and disappears, the process is still resident afterwards, and the "
+            + "exit request takes the process down.",
+            ctx => ResidentThroughHideAndExit(ctx));
     }
 
     // ---------------------------------------------------------------------
@@ -572,15 +574,94 @@ internal static class Stage3Checks
     // Runtime helpers
     // ---------------------------------------------------------------------
 
-    private static CaseVerdict SecondInstanceIsNotPrimary()
+    private static CaseVerdict ResidentThroughHideAndExit(VerifyContext ctx)
     {
-        // Acquire without signalling: this observes the arbitration only. The
-        // resident instance's panel is deliberately left untouched.
+        using var copy = ProductProcess.Launch(ctx, out var failure);
+        if (copy is null)
+        {
+            return CaseVerdict.Blocked($"a copy of the product could not be started: {failure}");
+        }
+
+        // The activation event exists before the product subscribes to it, so a signal sent the
+        // instant the copy becomes resident can be lost. Asking again is what a second tray click
+        // would do, so this is bounded rather than a sleep with a guess in it.
+        var shown = false;
+        var started = DateTime.UtcNow;
+
+        for (var attempt = 0; attempt < 30 && !shown; attempt++)
+        {
+            shown = copy.RequestShow() && copy.WaitForWindow(TimeSpan.FromSeconds(2));
+        }
+
+        if (!shown)
+        {
+            return CaseVerdict.Fail(
+                "the copy never showed a panel after being asked, so there was nothing to close",
+                $"windows={copy.TopLevelWindowCount()}; waited={(DateTime.UtcNow - started).TotalSeconds:0}s");
+        }
+
+        if (!copy.ClosePanel())
+        {
+            return CaseVerdict.Fail("the panel did not accept a close request");
+        }
+
+        // Give the message loop time to run the closing handler and hide the window.
+        var deadline = DateTime.UtcNow.AddSeconds(6);
+        while (DateTime.UtcNow < deadline && copy.WindowIsVisible)
+        {
+            Thread.Sleep(100);
+        }
+
+        if (copy.HasExited)
+        {
+            return CaseVerdict.Fail(
+                "closing the panel ended the process; the panel is supposed to hide and the "
+                + "product stay resident");
+        }
+
+        if (copy.WindowIsVisible)
+        {
+            return CaseVerdict.Fail("the panel was still on screen after a close request");
+        }
+
+        if (!copy.RequestQuit())
+        {
+            return CaseVerdict.Fail("the copy did not answer its exit request, so it cannot be closed");
+        }
+
+        if (!copy.WaitForExit(TimeSpan.FromSeconds(20)))
+        {
+            return CaseVerdict.Fail("the process was still running 20 s after it was asked to exit");
+        }
+
+        return CaseVerdict.Pass(
+            $"panel closed and hidden while pid {copy.Id} stayed resident, then exit took the "
+            + "process down within 20 s. The tray icon itself was not inspected: Explorer reclaims "
+            + "it on process exit and reading the notification area is not something this harness "
+            + "does");
+    }
+
+    private static CaseVerdict SecondInstanceIsNotPrimary(VerifyContext ctx)
+    {
+        // A copy is started for this observation alone, in its own settings folder, so the user's
+        // resident instance - if there is one - is neither used nor disturbed. Acquiring again
+        // from this process deliberately does not signal: the point is to see what the product's
+        // own second launch would see, not to ask anyone to show a panel.
+        using var copy = ProductProcess.Launch(ctx, out var failure);
+        if (copy is null)
+        {
+            return CaseVerdict.Blocked($"a copy of the product could not be started: {failure}");
+        }
+
         using var second = SingleInstance.Acquire();
 
         return second.IsPrimary
-            ? CaseVerdict.Blocked("no resident instance was running, so single-instance arbitration could not be observed")
-            : CaseVerdict.Pass("second acquisition reported IsPrimary=false while a resident instance holds the mutex");
+            ? CaseVerdict.Fail(
+                $"a second acquisition reported IsPrimary=true while the copy started here "
+                + $"(pid {copy.Id}) was resident, so two WENs would run at once")
+            : CaseVerdict.Pass(
+                $"second acquisition reported IsPrimary=false while the copy started here "
+                + $"(pid {copy.Id}) held the mutex");
     }
 
     private static CaseVerdict PlacementStaysOnScreen(VerifyContext ctx)

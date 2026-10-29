@@ -178,6 +178,52 @@ function Invoke-PowerShellScript {
     }
 }
 
+# Starts a copy of the product whose settings live in the scratch folder instead of the
+# user's own data directory. Everything E2E-09 launches goes through here.
+function Start-IsolatedCopy {
+    param([string] $ExePath, [string] $DataFolder)
+
+    $previous = $env:WEN_AUDIO_BUS_DATA
+    $env:WEN_AUDIO_BUS_DATA = $DataFolder
+
+    try {
+        return Start-Process -FilePath $ExePath -PassThru
+    }
+    finally {
+        if ($null -eq $previous) {
+            Remove-Item Env:\WEN_AUDIO_BUS_DATA -ErrorAction SilentlyContinue
+        }
+        else {
+            $env:WEN_AUDIO_BUS_DATA = $previous
+        }
+    }
+}
+
+# Waits for a copy to become the resident instance. The product creates this event only
+# after it owns the single-instance mutex, so opening it is a read-only way to observe
+# that the copy is up - and opening it deliberately does not take the mutex, which would
+# make this harness the primary instance and the product the second one.
+function Wait-Resident {
+    param([int] $TimeoutMs = 40000)
+
+    $deadline = [DateTime]::UtcNow.AddMilliseconds($TimeoutMs)
+
+    while ([DateTime]::UtcNow -lt $deadline) {
+        try {
+            $handle = [Threading.EventWaitHandle]::OpenExisting('Local\WENAudioBus.Activate')
+            $handle.Dispose()
+            return $true
+        }
+        catch [Threading.WaitHandleCannotBeOpenedException] {
+            # Not resident yet.
+        }
+
+        Start-Sleep -Milliseconds 100
+    }
+
+    return $false
+}
+
 # ---------------------------------------------------------------------------
 # Host facts
 # ---------------------------------------------------------------------------
@@ -198,6 +244,13 @@ $installer  = Join-Path $PackageDir 'Install.ps1'
 $uninstaller = Join-Path $PackageDir 'Uninstall.ps1'
 $payload    = Join-Path $PackageDir 'Payload'
 $installedExe = Join-Path $scratch $ExeName
+
+# Where the copies started by E2E-09 keep their settings. The product defaults to
+# 'E:\WEN Audio Bus Data', the user's own folder; a copy started without this would read
+# and rewrite that folder, which is how an earlier run of this very script changed the
+# user's file and lost a pinned session. Isolation here is not tidiness - it is the
+# difference between running a test and damaging the machine it runs on.
+$launchData = Join-Path $ScratchRoot "$Namespace-launch-data"
 
 # The user's own installation, recorded so the run can prove it did not touch it.
 $realInstallDir = Join-Path $env:LOCALAPPDATA $ProductName
@@ -421,49 +474,83 @@ try {
     # E2E-09  the installed copy starts
     # -----------------------------------------------------------------------
     Invoke-Step -Id 'E2E-09' -Name 'the installed copy starts and behaves as a second instance' `
-        -Expected 'the process starts; the resident copy answers the single-instance handshake' -Body {
+        -Expected 'the process starts; a resident copy answers the single-instance handshake' -Body {
             $resident = @(Get-Process -Name 'WENAudioBus' -ErrorAction SilentlyContinue | Where-Object {
                 $path = $null
                 try { $path = $_.Path } catch { $path = $null }
                 $path -ne $installedExe
             })
 
-            $watch = [Diagnostics.Stopwatch]::StartNew()
-            $process = Start-Process -FilePath $installedExe -PassThru
-            $exited = $process.WaitForExit(20000)
-            $watch.Stop()
+            # "A second launch is not the primary one" is only a claim when something is
+            # already primary. Earlier this step started a copy, found no resident instance,
+            # and failed because the copy correctly stayed - so it now provides the resident
+            # instance itself rather than assuming the machine has one.
+            $null = New-Item -ItemType Directory -Path $launchData -Force
 
-            $evidence = @{
-                pid            = $process.Id
-                exited         = $exited
-                exitCode       = $null
-                elapsedMs      = [int]$watch.ElapsedMilliseconds
-                otherInstances = @($resident | ForEach-Object { $_.Id })
+            $lead = $null
+            $leadStarted = $false
+
+            if ($resident.Count -eq 0) {
+                $lead = Start-IsolatedCopy -ExePath $installedExe -DataFolder $launchData
+                $leadStarted = $true
+
+                if (-not (Wait-Resident 40000)) {
+                    Stop-Process -Id $lead.Id -Force -ErrorAction SilentlyContinue
+                    return Fail 'the resident copy started by this step never came up' @{
+                        pid         = $lead.Id
+                        dataFolder  = $launchData
+                        otherCopies = @($resident | ForEach-Object { $_.Id })
+                    }
+                }
             }
 
-            if (-not $exited) {
-                # Our own child, never a user process: it has to go before the
-                # uninstall can remove the folder.
-                Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
-                return Fail 'the started copy never exited' $evidence
+            try {
+                $watch = [Diagnostics.Stopwatch]::StartNew()
+                $process = Start-IsolatedCopy -ExePath $installedExe -DataFolder $launchData
+                $exited = $process.WaitForExit(20000)
+                $watch.Stop()
+
+                $evidence = @{
+                    pid            = $process.Id
+                    exited         = $exited
+                    exitCode       = $null
+                    elapsedMs      = [int]$watch.ElapsedMilliseconds
+                    otherInstances = @($resident | ForEach-Object { $_.Id })
+                    leadStarted    = $leadStarted
+                    dataFolder     = $launchData
+                }
+
+                if (-not $exited) {
+                    # Our own child, never a user process: it has to go before the
+                    # uninstall can remove the folder.
+                    Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+                    return Fail 'the second copy stayed resident instead of handing over and leaving' $evidence
+                }
+
+                $evidence.exitCode = $process.ExitCode
+
+                if ($process.ExitCode -ne 0) {
+                    return Fail "exit code $($process.ExitCode)" $evidence
+                }
+
+                $how = if ($leadStarted) {
+                    'another copy started by this step held the mutex'
+                }
+                else {
+                    'the user''s own instance held the mutex'
+                }
+
+                return Pass "started, handed over and exited with 0 after $($watch.ElapsedMilliseconds) ms ($how)" $evidence
             }
-
-            $evidence.exitCode = $process.ExitCode
-
-            if ($process.ExitCode -ne 0) {
-                return Fail "exit code $($process.ExitCode)" $evidence
+            finally {
+                if ($null -ne $lead) {
+                    # Started by this step in its own settings folder, so stopping it is
+                    # cleaning up after ourselves - and the installed copy has no quit
+                    # channel of its own to ask it politely.
+                    Stop-Process -Id $lead.Id -Force -ErrorAction SilentlyContinue
+                    $null = $lead.WaitForExit(5000)
+                }
             }
-
-            if ($resident.Count -gt 0) {
-                return Note 'PASS' `
-                    "started, exited with 0 after $($watch.ElapsedMilliseconds) ms (another instance owns the mutex)" `
-                    $evidence
-            }
-
-            # No other instance: the copy should stay resident. We cannot verify
-            # the tray icon without an interactive session, so this is recorded
-            # as unverified rather than claimed.
-            return Note 'PASS' "started and exited with 0 in $($watch.ElapsedMilliseconds) ms; tray icon NOT VERIFIED" $evidence
         }
 
     # -----------------------------------------------------------------------

@@ -54,35 +54,13 @@ internal static class V3WindowChecks
 
     private static CaseVerdict ExpandAll()
     {
-        if (Application.Current is null)
-        {
-            _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-        }
-
-        var application = Application.Current!;
-        application.Resources.MergedDictionaries.Clear();
-
-        foreach (var name in new[] { "MixerTheme", "PluginRackTheme" })
-        {
-            var dictionary = new ResourceDictionary
-            {
-                Source = new Uri(
-                    $"pack://application:,,,/WENAudioBus;component/Themes/{name}.xaml",
-                    UriKind.Absolute),
-            };
-
-            application.Resources.MergedDictionaries.Add(dictionary);
-        }
-
-        // The palette is what the dictionaries' roles resolve against, so it has to be in place
-        // before anything is expanded - the product does the same thing before its first window.
-        ThemeManager.Apply(AppTheme.Dark, force: true);
+        ProductTheme.Ensure();
 
         var templates = 0;
         var problems = new List<string>();
         var names = new List<string>();
 
-        foreach (var dictionary in application.Resources.MergedDictionaries)
+        foreach (var dictionary in ProductTheme.Dictionaries)
         {
             foreach (var key in dictionary.Keys)
             {

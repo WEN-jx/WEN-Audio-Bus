@@ -41,6 +41,7 @@ public partial class App : Application
     private const int CompactHideDelayMilliseconds = 120;
 
     private SingleInstance? _instance;
+    private IDisposable? _remoteQuit;
     private SettingsStore? _settings;
     private MixerViewModel? _viewModel;
     private PlatformAdapter? _platform;
@@ -212,6 +213,15 @@ public partial class App : Application
 
             Shutdown();
             return;
+        }
+
+        // 1b. The automated verification's exit, and only when the command line asked for it. A
+        //     copy started the way a user starts it is not listening, so nothing gains a switch
+        //     that could end the product from outside. See RemoteQuit.
+        if (RemoteQuit.Requested(e.Args))
+        {
+            _remoteQuit = RemoteQuit.Arm(
+                () => Dispatcher.BeginInvoke(new Action(ExitApplication)));
         }
 
         // 2. Settings, before anything touches audio, so a session that appears
@@ -818,6 +828,9 @@ public partial class App : Application
 
         _tray?.Dispose();
         _tray = null;
+
+        _remoteQuit?.Dispose();
+        _remoteQuit = null;
 
         _trayMenu = null;
         _startupMenuItem = null;

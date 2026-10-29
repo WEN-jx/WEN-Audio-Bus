@@ -1846,6 +1846,17 @@ internal static class V25MixChecks
             "The read completes, every peak is inside [0, 1], and no more applications are reported than are active. Whether this machine's endpoint offers meters at all is recorded as evidence, not assumed.",
             ctx =>
             {
+                // This machine is quiet most of the time: no browser, no player, nothing with a
+                // session. Rather than reporting that as blocked, play one - an ordinary
+                // application outputting sound, which is exactly what the meter is for.
+                using var tone = ToneSource.Start(ctx, 25, out var toneFailure);
+                if (tone is null)
+                {
+                    return CaseVerdict.Blocked($"no tone could be played, so there is nothing to meter: {toneFailure}");
+                }
+
+                Thread.Sleep(1500);
+
                 using var discovery = new AudioSessionDiscovery(ctx.Dispatcher);
                 discovery.Start();
 
@@ -1854,11 +1865,13 @@ internal static class V25MixChecks
                     return CaseVerdict.Blocked($"discovery did not start: {discovery.LastError}");
                 }
 
+                Thread.Sleep(1000);
+
                 var sessions = discovery.Snapshot();
                 var active = sessions.Count(s => s.State == AudioSessionStateKind.Active);
                 if (active == 0)
                 {
-                    return CaseVerdict.Blocked("no active audio session on this machine to meter");
+                    return CaseVerdict.Blocked("the tone was playing but no active session was found to meter");
                 }
 
                 IReadOnlyList<SessionPeak> peaks;
