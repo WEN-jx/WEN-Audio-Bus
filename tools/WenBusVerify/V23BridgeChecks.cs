@@ -36,11 +36,12 @@ internal static class V23BridgeChecks
     private const int SampleRate = 48000;
     private const int BlockFrames = 480;
 
-    /// <summary>The plugin fixture, built by the V2-0 toolchain outside the product tree.</summary>
-    private const string MiniPluginPath = @"E:\V2Lab\out\vst3mini\WenMiniPlugin.vst3";
-
-    /// <summary>The command that produces the fixture, quoted verbatim in the evidence.</summary>
-    private const string MiniPluginBuildCommand = @"cd E:\V2Lab\src\CppVst3Mini && python build.py";
+    /// <summary>
+    /// The plugin fixture, built by the V2-0 toolchain outside the product tree. Resolved rather
+    /// than written down, because the tree it is built in has moved once already and twelve cases
+    /// went unreachable the time it did.
+    /// </summary>
+    private static string? MiniPluginPath => MiniPluginFixture.Path;
 
     /// <summary>Where the bridge transport is allowed to live, relative to the product project.</summary>
     private const string BridgeDirectory = "Core/Plugins/Bridge";
@@ -349,7 +350,7 @@ internal static class V23BridgeChecks
             "V2-3-BRG-004",
             "A real VST3 plugin loaded in the child processes real audio across the process boundary",
             CaseKind.Runtime,
-            $"The product is built and the fixture {MiniPluginPath} exists.",
+            $"The product is built and the fixture {MiniPluginFixture.Requirement} exists.",
             "Load the fixture inside the child, drive a tone through the engine, and compare the "
             + "output against the input and against the plugin's declared latency.",
             "The engine reports Active, the audio is not silence, and the plugin's output equals the "
@@ -454,7 +455,7 @@ internal static class V23BridgeChecks
             "V2-3-BRG-005",
             "Telemetry, parameters and state cross the process boundary intact",
             CaseKind.Runtime,
-            $"The product is built and the fixture {MiniPluginPath} exists.",
+            $"The product is built and the fixture {MiniPluginFixture.Requirement} exists.",
             "Read the parameter list and the plugin state from the child, change a parameter, "
             + "capture and restore the state, and compare every value.",
             "The parameter count and description arrive intact, a written value is read back from "
@@ -532,7 +533,7 @@ internal static class V23BridgeChecks
             "V2-3-BRG-006",
             "★ Killing the plugin process mid-stream is contained: bounded fault, five states, chain survives",
             CaseKind.Runtime,
-            $"The product is built and the fixture {MiniPluginPath} exists.",
+            $"The product is built and the fixture {MiniPluginFixture.Requirement} exists.",
             "Run real audio through a remote plugin, then kill the child process while the engine "
             + "is Active and keep feeding blocks.",
             "The exchange fails within the declared bound rather than hanging; the engine stays in "
@@ -641,7 +642,7 @@ internal static class V23BridgeChecks
             "V2-3-BRG-007",
             "A fresh bridge after a crash hosts the same plugin again",
             CaseKind.Runtime,
-            $"The product is built and the fixture {MiniPluginPath} exists.",
+            $"The product is built and the fixture {MiniPluginFixture.Requirement} exists.",
             "Start a bridge, load the plugin, kill the child, then start a second bridge and load "
             + "and drive the same plugin again.",
             "The replacement child handshakes, loads and processes real audio: a crashed plugin "
@@ -659,11 +660,11 @@ internal static class V23BridgeChecks
             + "afterwards without the product being affected (U-12).",
             ctx => WithBridge(ctx, (bridge, client) =>
             {
-                var directory = Path.GetDirectoryName(MiniPluginPath)!;
+                var directory = MiniPluginFixture.Directory!;
                 if (!Directory.Exists(directory))
                 {
                     return CaseVerdict.Blocked(
-                        $"the fixture directory is absent: {directory}. Build it with: {MiniPluginBuildCommand}");
+                        $"the fixture directory is absent: {directory}. {MiniPluginFixture.MissingDirectoryReason}");
                 }
 
                 var outcome = client.Scan([directory]);
@@ -852,15 +853,14 @@ internal static class V23BridgeChecks
     /// <summary>Locates and reads the plugin fixture, or reports why it could not be used.</summary>
     private static (PluginDescriptor? Descriptor, CaseVerdict? Blocker) TryFixture()
     {
-        if (!File.Exists(MiniPluginPath))
+        if (MiniPluginPath is not { } fixture || !File.Exists(fixture))
         {
-            return (null, CaseVerdict.Blocked(
-                $"the plugin fixture is absent: {MiniPluginPath}. Build it with: {MiniPluginBuildCommand}"));
+            return (null, CaseVerdict.Blocked(MiniPluginFixture.MissingReason));
         }
 
         var scanner = new PluginScanner();
         var entry = scanner
-            .Scan([Path.GetDirectoryName(MiniPluginPath)!])
+            .Scan([MiniPluginFixture.Directory!])
             .FirstOrDefault(e => e.Path.EndsWith("WenMiniPlugin.vst3", StringComparison.OrdinalIgnoreCase));
 
         if (entry?.Descriptor is null)

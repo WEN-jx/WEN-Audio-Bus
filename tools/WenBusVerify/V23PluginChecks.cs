@@ -38,12 +38,12 @@ internal static class V23PluginChecks
     private const int SampleRate = 48000;
     private const int BlockFrames = 480;
 
-    /// <summary>The plugin fixture, built by the V2-0 toolchain outside the product tree.</summary>
-    private const string MiniPluginPath = @"E:\V2Lab\out\vst3mini\WenMiniPlugin.vst3";
-
-    /// <summary>The command that produces the fixture, quoted verbatim in the evidence.</summary>
-    private const string MiniPluginBuildCommand =
-        @"cd E:\V2Lab\src\CppVst3Mini && python build.py";
+    /// <summary>
+    /// The plugin fixture, built by the V2-0 toolchain outside the product tree. Resolved rather
+    /// than written down, because the tree it is built in has moved once already and twelve cases
+    /// went unreachable the time it did.
+    /// </summary>
+    private static string? MiniPluginPath => MiniPluginFixture.Path;
 
     private static DspFormat Stereo(int maxBlockFrames = 1024) =>
         DspFormat.Create(SampleRate, 2, maxBlockFrames);
@@ -828,19 +828,18 @@ internal static class V23PluginChecks
             "V2-3-RUN-001",
             "The scanner finds a real VST3 bundle and resolves its binary",
             CaseKind.Runtime,
-            $"The fixture {MiniPluginPath} exists (built by `{MiniPluginBuildCommand}`).",
+            $"The fixture {MiniPluginFixture.Requirement} exists.",
             "Run the product scanner over the fixture's folder and inspect the entry it produces.",
             "One entry is returned, it resolves to the real PE, and the vendor and class list are read.",
             ctx =>
             {
-                if (!File.Exists(MiniPluginPath))
+                if (MiniPluginPath is not { } fixture || !File.Exists(fixture))
                 {
-                    return CaseVerdict.Blocked(
-                        $"the plugin fixture is absent: {MiniPluginPath}. Build it with: {MiniPluginBuildCommand}");
+                    return CaseVerdict.Blocked(MiniPluginFixture.MissingReason);
                 }
 
                 var scanner = new PluginScanner();
-                var directory = Path.GetDirectoryName(MiniPluginPath)!;
+                var directory = MiniPluginFixture.Directory!;
                 var entries = scanner.Scan(new[] { directory });
 
                 var entry = entries.FirstOrDefault(e =>
@@ -888,7 +887,7 @@ internal static class V23PluginChecks
             "V2-3-RUN-002",
             "A real VST3 plugin is instantiated, configured and reports its latency",
             CaseKind.Runtime,
-            $"The fixture {MiniPluginPath} exists and publishes an audio module.",
+            $"The fixture {MiniPluginFixture.Requirement} exists and publishes an audio module.",
             "Create a real processor instance through the factory and configure it for 48 kHz stereo.",
             "The instance is created, becomes ready, and reports a real latency as known (§13.2).",
             ctx =>
@@ -1439,14 +1438,13 @@ internal static class V23PluginChecks
     private static (PluginDescriptor? Descriptor, PluginClass? PluginClass, CaseVerdict? Blocker)
         LoadFixture()
     {
-        if (!File.Exists(MiniPluginPath))
+        if (MiniPluginPath is not { } fixture || !File.Exists(fixture))
         {
-            return (null, null, CaseVerdict.Blocked(
-                $"the plugin fixture is absent: {MiniPluginPath}. Build it with: {MiniPluginBuildCommand}"));
+            return (null, null, CaseVerdict.Blocked(MiniPluginFixture.MissingReason));
         }
 
         var scanner = new PluginScanner();
-        var entries = scanner.Scan(new[] { Path.GetDirectoryName(MiniPluginPath)! });
+        var entries = scanner.Scan(new[] { MiniPluginFixture.Directory! });
         var entry = entries.FirstOrDefault(e =>
             e.Path.EndsWith("WenMiniPlugin.vst3", StringComparison.OrdinalIgnoreCase));
 

@@ -39,7 +39,12 @@ internal static class V27UiChecks
     private const int BlockFrames = 512;
 
     /// <summary>The headless VST3 fixture V2-3 already uses.</summary>
-    private const string FixturePath = @"E:\V2Lab\out\vst3mini\WenMiniPlugin.vst3";
+    /// <summary>
+    /// The plugin fixture, built by the V2-0 toolchain outside the product tree. Resolved rather
+    /// than written down, because the tree it is built in has moved once already and twelve cases
+    /// went unreachable the time it did.
+    /// </summary>
+    private static string? FixturePath => MiniPluginFixture.Path;
 
     private static DspFormat Stereo(int sampleRate = SampleRate, int maxBlockFrames = 1024) =>
         DspFormat.Create(sampleRate, 2, maxBlockFrames);
@@ -1342,7 +1347,7 @@ internal static class V27UiChecks
             "V2-7-RUN-001",
             "A real plugin's own window opens inside its child process, and its parameters stay readable",
             CaseKind.Runtime,
-            $"The VST3 fixture at {FixturePath} and a built product executable.",
+            $"The VST3 fixture at {MiniPluginFixture.Requirement} and a built product executable.",
             "Load the fixture into a child of the product, open its editor, then read its parameters.",
             "The editor opens, the parameter list is not empty, and the child is still answering.",
             ctx => WithRealPlugin(ctx, (stage, bridge) =>
@@ -1377,7 +1382,7 @@ internal static class V27UiChecks
             "V2-7-RUN-002",
             "Opening and closing the editor three times neither throws nor kills the child (I-03)",
             CaseKind.Runtime,
-            $"The VST3 fixture at {FixturePath} and a built product executable.",
+            $"The VST3 fixture at {MiniPluginFixture.Requirement} and a built product executable.",
             "Cycle open/close three times and compare the child before and after.",
             "No exception, the child is still answering, and the parameter list is unchanged.",
             ctx => WithRealPlugin(ctx, (stage, bridge) =>
@@ -1646,15 +1651,13 @@ internal static class V27UiChecks
                 + "or pass --product <path to WENAudioBus.exe>.");
         }
 
-        if (!File.Exists(FixturePath))
+        if (FixturePath is not { } fixture || !File.Exists(fixture))
         {
-            return CaseVerdict.Blocked(
-                $"the plugin fixture is absent: {FixturePath}. "
-                + @"Build it with: cd E:\V2Lab\src\CppVst3Mini && python build.py");
+            return CaseVerdict.Blocked(MiniPluginFixture.MissingReason);
         }
 
         var scanner = new PluginScanner();
-        var entry = scanner.Inspect(FixturePath);
+        var entry = scanner.Inspect(fixture);
 
         if (entry.Descriptor is not { } descriptor)
         {
