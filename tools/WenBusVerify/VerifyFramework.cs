@@ -243,6 +243,7 @@ internal static class VerifyRunner
         cases.AddRange(V3SessionNarrativeChecks.All());
         cases.AddRange(V3LanguageChecks.All());
         cases.AddRange(V3ThemeChecks.All());
+        cases.AddRange(V3WindowChecks.All());
         return cases;
     }
 
