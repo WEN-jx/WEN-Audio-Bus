@@ -244,6 +244,31 @@ internal sealed class RackTrackViewModel : INotifyPropertyChanged
     /// <summary>Whether the application behind this row is in the mixer right now.</summary>
     public bool IsLive => _isLive || IsMaster;
 
+    /// <summary>
+    /// Whether the user is allowed to take this row out of the source list.
+    /// </summary>
+    /// <remarks>
+    /// Master cannot be, and for a reason worth showing rather than a disabled button with no
+    /// explanation: the master bus is where everything arrives, so "remove the master" is not a
+    /// request this product can honour.
+    /// </remarks>
+    public bool CanRemove => !IsMaster;
+
+    /// <summary>How many plugins are on this row's chain, which is what a removal would cost.</summary>
+    public int PluginCount => Chain.Slots.Count;
+
+    /// <summary>True when removing this row would throw away plugins that were set up.</summary>
+    public bool RemovalCostsWork => CanRemove && Chain.Slots.Count > 0;
+
+    /// <summary>
+    /// What the remove button does, said before it is clicked.
+    /// </summary>
+    public string RemoveTooltip => !CanRemove
+        ? "Master 不是音源，不能移除"
+        : RemovalCostsWork
+            ? $"把「{DisplayName}」从音源列表移除，并删掉它保存的 {PluginCount} 个插件（含参数）"
+            : $"把「{DisplayName}」从音源列表移除";
+
     /// <summary>A short note about why the row is there.</summary>
     public string DetailText => IsMaster
         ? "everything that is summed, after the sum"
@@ -360,6 +385,20 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     private readonly Func<string, int, DspStage?> _createStage;
     private readonly Dictionary<string, RackTrackViewModel> _tracks = new(StringComparer.Ordinal);
     private readonly RackTrackViewModel _master;
+
+    /// <summary>
+    /// Sources the user removed from the list during this run.
+    /// </summary>
+    /// <remarks>
+    /// Runtime only, and deliberately so. A source that is still producing sound would otherwise
+    /// come straight back the next time the mixer refreshes, which would make the remove button
+    /// look broken. Persisting this instead would be the worse answer: a list of things the product
+    /// must never show again, with no way to bring one back and no way to see that it is there.
+    /// What makes a removal stick across a restart is the other half of
+    /// <see cref="RemoveSource"/> — the saved chain is deleted — so an application that is silent
+    /// stays gone, and one that is playing returns because it is there, not because it was hidden.
+    /// </remarks>
+    private readonly HashSet<string> _dismissed = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Whether chains and their presets are recorded and read back.
@@ -1618,8 +1657,104 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
         }
     }
 
+    /// <summary>
+    /// Takes a source out of the list, and forgets what was saved for it.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Why this exists.</b> The list is every application the product has ever carried, because a
+    /// chain is kept after its application goes quiet — throwing it away would throw away the work.
+    /// The cost of that is a list that only grows, and after a few weeks it is a wall of names the
+    /// user has to read to find the one they want. Being able to delete is what makes "keep
+    /// everything" affordable.
+    /// </para>
+    /// <para>
+    /// <b>What deletion means, said plainly.</b> The row goes, its track leaves the graph, and its
+    /// saved chain — plugins and the parameters they were left on — is removed from the settings.
+    /// It is not a filter and not a hide: the settings file no longer holds it, and there is no
+    /// undo. That is why the caller asks first when there is something to lose.
+    /// </para>
+    /// <para>
+    /// <b>An application that is playing comes back.</b> Nothing here can stop a running program
+    /// from producing sound, and a source that is there is a source the list is about. What the
+    /// dismissal buys is that it does not come back <i>while this run lasts</i> — without it the
+    /// remove button would appear to do nothing at all.
+    /// </para>
+    /// </remarks>
+    internal bool RemoveSource(RackTrackViewModel row, out string? reason)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+
+        if (row.IsMaster)
+        {
+            reason = "Master 不是一个音源，它是所有音源混完之后的那一路，不能移除。";
+            return false;
+        }
+
+        _dismissed.Add(row.Key);
+        _tracks.Remove(row.Key);
+        Chains.Remove(row);
+        _mix.RemoveTrack(row.Key);
+
+        var saved = _settings.Settings.Chains;
+        for (int i = saved.Count - 1; i >= 0; i--)
+        {
+            if (string.Equals(saved[i].TrackKey, row.Key, StringComparison.Ordinal))
+            {
+                saved.RemoveAt(i);
+            }
+        }
+
+        _settings.NoteChanged();
+
+        if (ReferenceEquals(_selectedChain, row) || _selectedChain is null)
+        {
+            SelectedChain = _master;
+        }
+
+        Raise(nameof(ChainCount));
+        Raise(nameof(GraphText));
+        Raise(nameof(SourceCount));
+
+        reason = null;
+        return true;
+    }
+
+    /// <summary>How many sources the list is showing, Master excluded.</summary>
+    public int SourceCount => Chains.Count - (Chains.Contains(_master) ? 1 : 0);
+
+    /// <summary>
+    /// The width the user has dragged the source list to, in pixels.
+    /// </summary>
+    /// <remarks>
+    /// Saved because a panel the user has to re-adjust every time they open it is a panel that was
+    /// never really adjusted. It is a look-and-feel number and nothing else: no part of the audio
+    /// path reads it.
+    /// </remarks>
+    public double SourceListWidth
+    {
+        get => _settings.Settings.RackSourceListWidth;
+        set
+        {
+            double clamped = WenSettings.ClampPaneWidth(value);
+            if (Math.Abs(_settings.Settings.RackSourceListWidth - clamped) < 0.5)
+            {
+                return;
+            }
+
+            _settings.Settings.RackSourceListWidth = clamped;
+            _settings.NoteChanged();
+            Raise(nameof(SourceListWidth));
+        }
+    }
+
     private bool EnsureTrack(string key, string displayName)
     {
+        if (_dismissed.Contains(key))
+        {
+            return false;
+        }
+
         if (_tracks.TryGetValue(key, out var existing))
         {
             existing.MarkLive(displayName, true);

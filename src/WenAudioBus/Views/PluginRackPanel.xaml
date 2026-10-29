@@ -2,6 +2,8 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:WenAudioBus.Controls"
+             xmlns:views="clr-namespace:WenAudioBus.Views"
+             xmlns:settings="clr-namespace:WenAudioBus.Core.Settings"
              AutomationProperties.AutomationId="WenPluginRack">
 
     <!--
@@ -15,14 +17,53 @@
         discovery refresh, which is already running for the channels.
     -->
     <UserControl.Resources>
-        <!-- One row in the chain list. -->
+        <views:PaneWidthConverter x:Key="PaneWidth" />
+
+        <!--
+            One row in the source list.
+
+            The remove button is on the row rather than in a toolbar, because the thing being
+            removed is the row: pointing at a name and clicking it is one movement, where selecting
+            and then finding a command somewhere else is three. It is always visible instead of
+            appearing on hover, because a control the user has to discover by accident is a control
+            they will not find when the list is the thing that is annoying them.
+        -->
         <DataTemplate x:Key="RackChainTemplate">
-            <StackPanel Margin="2,3,2,3">
-                <TextBlock Text="{Binding DisplayName}" FontSize="11.5" Foreground="#FFDCDCDC"
-                           TextTrimming="CharacterEllipsis" />
-                <TextBlock Text="{Binding DetailText}" FontSize="9.5" Foreground="#FF6F7A88"
-                           TextTrimming="CharacterEllipsis" Margin="0,1,0,0" />
-            </StackPanel>
+            <Grid Margin="2,3,2,3">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0">
+                    <TextBlock Text="{Binding DisplayName}" FontSize="11.5" Foreground="#FFDCDCDC"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding DetailText}" FontSize="9.5" Foreground="#FF6F7A88"
+                               TextTrimming="CharacterEllipsis" Margin="0,1,0,0" />
+                </StackPanel>
+
+                <Button Grid.Column="1"
+                        Content="✕"
+                        FontSize="10"
+                        Padding="0"
+                        Width="18" Height="18"
+                        Margin="6,0,0,0"
+                        VerticalAlignment="Center"
+                        Click="OnRemoveSource"
+                        ToolTip="{Binding RemoveTooltip}"
+                        AutomationProperties.AutomationId="WenRackRemoveSource">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource RackMiniButton}">
+                            <Setter Property="Visibility" Value="Visible" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding CanRemove}" Value="False">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+            </Grid>
         </DataTemplate>
 
         <!-- One parameter: name, normalised slider, the value the plugin reports. -->
@@ -196,22 +237,79 @@
                         ToolTip="忽略上次结果，每个插件都重新读一遍。插件换过版本却没被认出来时用它。" />
             </Grid>
 
+            <!--
+                Two panes with a draggable divider between them.
+
+                The list was a fixed width and the plugins took whatever was left, which meant the
+                one number the user might want to change was the one number they could not. A
+                splitter settles it: drag it once and it stays where it was put, because the width
+                is remembered in the settings.
+            -->
             <Grid Grid.Row="1" Margin="0,10,0,0">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="132" />
-                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="{Binding SourceListWidth, Mode=TwoWay,
+                                      Converter={StaticResource PaneWidth}}"
+                                      MinWidth="{x:Static settings:WenSettings.MinPaneWidth}" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*"
+                                      MinWidth="260" />
                 </Grid.ColumnDefinitions>
 
-                <!-- Which chain. -->
-                <Border Grid.Column="0" Background="#FF1B1E24" CornerRadius="4" Padding="2">
-                    <ListBox ItemsSource="{Binding Chains}"
-                             SelectedItem="{Binding SelectedChain, Mode=TwoWay}"
-                             ItemTemplate="{StaticResource RackChainTemplate}"
-                             Style="{StaticResource RackChainList}" />
-                </Border>
+                <!-- Which source. -->
+                <Grid Grid.Column="0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0" Margin="2,0,2,5">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <TextBlock Grid.Column="0" Text="音源输入" FontSize="11" FontWeight="SemiBold"
+                                   Foreground="#FF9AA3B0" VerticalAlignment="Center"
+                                   AutomationProperties.AutomationId="WenRackSourceHeader" />
+
+                        <TextBlock Grid.Column="1" FontSize="9.5" Foreground="#FF5F6874"
+                                   Margin="6,0,0,0" VerticalAlignment="Center"
+                                   HorizontalAlignment="Right">
+                            <Run Text="{Binding SourceCount, Mode=OneWay}" />
+                            <Run Text=" 个" />
+                        </TextBlock>
+                    </Grid>
+
+                    <Border Grid.Row="1" Background="#FF1B1E24" CornerRadius="4" Padding="2">
+                        <ListBox ItemsSource="{Binding Chains}"
+                                 SelectedItem="{Binding SelectedChain, Mode=TwoWay}"
+                                 ItemTemplate="{StaticResource RackChainTemplate}"
+                                 Style="{StaticResource RackChainList}" />
+                    </Border>
+                </Grid>
+
+                <GridSplitter Grid.Column="1"
+                              Width="6"
+                              Margin="3,0,3,0"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Stretch"
+                              ResizeDirection="Columns"
+                              ResizeBehavior="PreviousAndNext"
+                              Background="Transparent"
+                              AutomationProperties.AutomationId="WenRackSplitter"
+                              ToolTip="拖动可以调整左右两栏的宽窄">
+                    <GridSplitter.Template>
+                        <ControlTemplate TargetType="GridSplitter">
+                            <Border Background="Transparent" Padding="2,0,2,0">
+                                <Border Background="#FF333B46" Width="1"
+                                        HorizontalAlignment="Center" CornerRadius="0.5" />
+                            </Border>
+                        </ControlTemplate>
+                    </GridSplitter.Template>
+                </GridSplitter>
 
                 <!-- What is in it. -->
-                <Grid Grid.Column="1" Margin="10,0,0,0">
+                <Grid Grid.Column="2">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />

@@ -61,6 +61,17 @@ internal sealed class WenSettings
     /// </remarks>
     public const int CurrentVersion = 2;
 
+    /// <summary>Width the source list starts at, before the user has dragged it.</summary>
+    public const double DefaultPaneWidth = 190;
+
+    /// <summary>Narrower than this and the names are unreadable, so the drag stops here.</summary>
+    public const double MinPaneWidth = 110;
+
+    /// <summary>
+    /// Wider than this and the plugins are the ones with no room, which is the panel's whole point.
+    /// </summary>
+    public const double MaxPaneWidth = 520;
+
     /// <summary>Upper bound on stored applications, purely to keep the file sane.</summary>
     /// <remarks>
     /// Nothing is ever pruned automatically — an application that has not been
@@ -135,6 +146,16 @@ internal sealed class WenSettings
     /// </remarks>
     public string? PreferredOutputDeviceId { get; set; }
 
+    /// <summary>
+    /// How wide the source list in the plugin rack is, in pixels.
+    /// </summary>
+    /// <remarks>
+    /// A number the user produces by dragging, and the only reason to keep it is that a panel which
+    /// has to be re-adjusted every time it is opened was never really adjustable. It is appearance
+    /// and nothing else — no part of the audio path reads it.
+    /// </remarks>
+    public double RackSourceListWidth { get; set; } = DefaultPaneWidth;
+
     // ---- Runtime-only, never serialised ----
 
     /// <summary>How this instance was obtained. Diagnostics only.</summary>
@@ -182,6 +203,25 @@ internal sealed class WenSettings
         return trimmed.Length > 256 ? trimmed[..256] : trimmed;
     }
 
+    /// <summary>
+    /// Clamps a dragged pane width, and falls back to the default when the file carried a number
+    /// that is not one at all.
+    /// </summary>
+    /// <remarks>
+    /// A non-finite width coming off disk is treated as "never dragged" rather than as zero: a pane
+    /// collapsed to nothing would look like the panel losing half of itself, and there is no way
+    /// back from that by dragging something that is no longer there.
+    /// </remarks>
+    public static double ClampPaneWidth(double value)
+    {
+        if (double.IsNaN(value) || double.IsInfinity(value))
+        {
+            return DefaultPaneWidth;
+        }
+
+        return value < MinPaneWidth ? MinPaneWidth : value > MaxPaneWidth ? MaxPaneWidth : value;
+    }
+
     public AppSetting? Find(string key)
     {
         foreach (var entry in Apps)
@@ -202,6 +242,7 @@ internal sealed class WenSettings
     public void Sanitize()
     {
         PreferredOutputDeviceId = SanitizeDeviceId(PreferredOutputDeviceId);
+        RackSourceListWidth = ClampPaneWidth(RackSourceListWidth);
 
         if (!Enum.IsDefined(LastUiMode))
         {

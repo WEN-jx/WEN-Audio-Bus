@@ -45,6 +45,53 @@ public partial class PluginRackPanel : UserControl
     /// <summary>Adds the picked plugin to the selected chain.</summary>
     private void OnAddPlugin(object sender, RoutedEventArgs e) => Rack?.AddSelected();
 
+    /// <summary>
+    /// Takes a source out of the list.
+    /// </summary>
+    /// <remarks>
+    /// <b>The one question this handler asks.</b> A removal deletes the chain that was saved for the
+    /// source, plugins and parameters included, and there is no undo — so when there is something to
+    /// lose, it is named before it goes. When there is not, asking would be noise: a row with no
+    /// plugins on it is the clutter the list is being cleared of.
+    /// </remarks>
+    private void OnRemoveSource(object sender, RoutedEventArgs e)
+    {
+        if (Rack is null)
+        {
+            return;
+        }
+
+        if ((sender as FrameworkElement)?.DataContext is not RackTrackViewModel row)
+        {
+            return;
+        }
+
+        // The click must not double as a selection: removing the row the user meant to open would
+        // be the same gesture doing two opposite things.
+        e.Handled = true;
+
+        if (row.RemovalCostsWork)
+        {
+            var answer = MessageBox.Show(
+                $"移除「{row.DisplayName}」会同时删掉它保存的 {row.PluginCount} 个插件和这些插件当前的参数，删掉之后找不回来。\n\n确定要移除吗？",
+                "移除音源",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning,
+                MessageBoxResult.No);
+
+            if (answer != MessageBoxResult.Yes)
+            {
+                return;
+            }
+        }
+
+        if (!Rack.RemoveSource(row, out var reason))
+        {
+            MessageBox.Show(reason ?? "这个音源移除不了。", "移除音源",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+    }
+
     private void OnMoveUp(object sender, RoutedEventArgs e) => SlotOf(sender)?.MoveUp();
 
     private void OnMoveDown(object sender, RoutedEventArgs e) => SlotOf(sender)?.MoveDown();
