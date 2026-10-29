@@ -1,0 +1,93 @@
+<Window x:Class="WenAudioBus.Views.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:WenAudioBus.Core.Localization"
+        Title="{Binding [Settings.Title], Source={x:Static loc:Strings.Current}}"
+        Width="520" Height="430"
+        MinWidth="440" MinHeight="380"
+        WindowStartupLocation="CenterScreen"
+        ShowInTaskbar="False"
+        Background="#FF1B1E24" Foreground="#FFE3E8EF"
+        AutomationProperties.AutomationId="WenSettings">
+
+    <!--
+        Settings.
+
+        Three things, each a choice the user makes once: the language, whether the product starts
+        with Windows, and where it keeps what it owns. Nothing here duplicates a control that lives
+        next to what it affects - the device list stays in the mixer, and the mix stays in the mix.
+
+        Every change is written as it is made. There is no Save button, because a preference that
+        needs one is a preference the user can lose by closing a window.
+    -->
+    <Grid Margin="18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TextBlock Grid.Row="0"
+                   Text="{Binding [Settings.Title], Source={x:Static loc:Strings.Current}}"
+                   FontSize="17" FontWeight="SemiBold" Foreground="#FFF0F0F0" />
+
+        <!-- Language -->
+        <StackPanel Grid.Row="1" Margin="0,16,0,0">
+            <TextBlock Text="{Binding [Settings.Language], Source={x:Static loc:Strings.Current}}"
+                       FontSize="11.5" Foreground="#FF9AA4B2" />
+
+            <ComboBox x:Name="LanguageBox" Margin="0,6,0,0" Width="220" HorizontalAlignment="Left"
+                      AutomationProperties.AutomationId="WenSettingsLanguage"
+                      ItemsSource="{Binding Languages, Mode=OneWay}"
+                      SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}"
+                      SelectionChanged="OnLanguageChanged" />
+
+            <TextBlock Margin="0,5,0,0" FontSize="10" Foreground="#FF6F7A88" TextWrapping="Wrap"
+                       Text="{Binding [Settings.Language.Note], Source={x:Static loc:Strings.Current}}" />
+        </StackPanel>
+
+        <!-- Start with Windows -->
+        <StackPanel Grid.Row="2" Margin="0,18,0,0">
+            <CheckBox x:Name="StartupBox"
+                      AutomationProperties.AutomationId="WenSettingsStartup"
+                      IsChecked="{Binding StartupEnabled, Mode=TwoWay}"
+                      Foreground="#FFDCDCDC"
+                      Content="{Binding [Settings.Startup], Source={x:Static loc:Strings.Current}}" />
+
+            <TextBlock Margin="20,5,0,0" FontSize="10" Foreground="#FF6F7A88" TextWrapping="Wrap"
+                       Text="{Binding [Settings.Startup.Note], Source={x:Static loc:Strings.Current}}" />
+        </StackPanel>
+
+        <!-- Data folder -->
+        <StackPanel Grid.Row="3" Margin="0,18,0,0">
+            <TextBlock Text="{Binding [Settings.Data], Source={x:Static loc:Strings.Current}}"
+                       FontSize="11.5" Foreground="#FF9AA4B2" />
+
+            <Grid Margin="0,6,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <TextBox Grid.Column="0" IsReadOnly="True" FontSize="10.5"
+                         Background="#FF14171C" Foreground="#FFB9C2CE" BorderBrush="#FF2A303A"
+                         Text="{Binding DataDirectory, Mode=OneWay}"
+                         AutomationProperties.AutomationId="WenSettingsDataPath" />
+
+                <Button Grid.Column="1" Margin="8,0,0,0" Padding="10,3"
+                        Content="{Binding [Settings.OpenFolder], Source={x:Static loc:Strings.Current}}"
+                        Click="OnOpenFolder" />
+            </Grid>
+
+            <TextBlock Margin="0,5,0,0" FontSize="10" Foreground="#FF6F7A88" TextWrapping="Wrap"
+                       Text="{Binding [Settings.Data.Note], Source={x:Static loc:Strings.Current}}" />
+        </StackPanel>
+
+        <Button Grid.Row="5" HorizontalAlignment="Right" Padding="16,5"
+                Click="OnClose"
+                Content="{Binding [Settings.Close], Source={x:Static loc:Strings.Current}}" />
+    </Grid>
+</Window>

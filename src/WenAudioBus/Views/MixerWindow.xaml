@@ -1,6 +1,7 @@
 <Window x:Class="WenAudioBus.Views.MixerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:WenAudioBus.Core.Localization"
         xmlns:controls="clr-namespace:WenAudioBus.Controls"
         xmlns:views="clr-namespace:WenAudioBus.Views"
         Title="WEN Audio Bus"
@@ -222,7 +223,7 @@
             </StackPanel>
 
             <StackPanel Grid.Column="1" Orientation="Horizontal">
-                <ToggleButton x:Name="DiagnosticsToggle" Content="诊断" Margin="0,0,6,0"
+                <ToggleButton x:Name="DiagnosticsToggle" Content="{Binding [Mixer.Diagnostics], Source={x:Static loc:Strings.Current}}" Margin="0,0,6,0"
                               Style="{StaticResource RackMiniToggle}"
                               ToolTip="显示 / 隐藏诊断信息" />
 
@@ -231,7 +232,7 @@
                     channels and the chains belong to the same applications. It replaces the console
                     only while it is open, and it starts hidden.
                 -->
-                <ToggleButton Content="插件链"
+                <ToggleButton Content="{Binding [Rack.Chain], Source={x:Static loc:Strings.Current}}"
                               Style="{StaticResource RackMiniToggle}"
                               IsChecked="{Binding Plugins.IsVisible, Mode=TwoWay}"
                               ToolTip="显示 / 隐藏插件链" />
@@ -240,11 +241,20 @@
                     Named snapshots. The settings already remember whatever the mixer was when the
                     process ended; these are the ones the user names and calls on purpose.
                 -->
-                <Button Content="快照" Margin="6,0,0,0"
+                <Button Content="{Binding [Mixer.Snapshots], Source={x:Static loc:Strings.Current}}"
+                        Margin="6,0,0,0"
                         AutomationProperties.AutomationId="WenMixerSnapshotsButton"
                         Style="{StaticResource RackMiniButton}"
                         Click="OnSnapshots"
                         ToolTip="保存 / 调用命名快照（推子、会话音量、插件链与真实参数、输出）" />
+
+                <!-- Language, startup and the data folder. The only place a preference is set. -->
+                <Button Content="{Binding [Mixer.Settings], Source={x:Static loc:Strings.Current}}"
+                        Margin="6,0,0,0"
+                        AutomationProperties.AutomationId="WenMixerSettingsButton"
+                        Style="{StaticResource RackMiniButton}"
+                        Click="OnSettings"
+                        ToolTip="{Binding [Settings.Title], Source={x:Static loc:Strings.Current}}" />
             </StackPanel>
         </Grid>
 
@@ -413,9 +423,9 @@
                                            Foreground="#FF6F7A88" Margin="0,3,0,0" TextWrapping="Wrap" />
     
                                 <WrapPanel Margin="0,5,0,0">
-                                    <Button Content="关闭" Style="{StaticResource RackMiniButton}"
+                                    <Button Content="{Binding [Mixer.Close], Source={x:Static loc:Strings.Current}}" Style="{StaticResource RackMiniButton}"
                                             Click="OnOutputOff" ToolTip="输出不做压缩" />
-                                    <Button Content="内置" Style="{StaticResource RackMiniButton}"
+                                    <Button Content="{Binding [Mixer.BuiltIn], Source={x:Static loc:Strings.Current}}" Style="{StaticResource RackMiniButton}"
                                             Click="OnOutputNative"
                                             ToolTip="WEN 自带的简易压缩器：零延迟、开销极小、不用装插件" />
                                     <Button Content="VST3" Style="{StaticResource RackMiniButton}"
@@ -423,7 +433,7 @@
                                             ToolTip="把输出交给插件链上的压缩器；内置会同时让位" />
                                 </WrapPanel>
 
-                                <Button Content="插插件到主链" Margin="0,6,0,0" HorizontalAlignment="Left"
+                                <Button Content="{Binding [Mixer.AddToMaster], Source={x:Static loc:Strings.Current}}" Margin="0,6,0,0" HorizontalAlignment="Left"
                                         AutomationProperties.AutomationId="WenQuickInsertMaster"
                                         Style="{StaticResource RackMiniButton}"
                                         Click="OnQuickAddMasterPlugin"
@@ -471,7 +481,7 @@
                                         <TextBlock Text="{Binding LevelHintText}" FontSize="9"
                                                    Foreground="#FFD8C8A8" TextWrapping="Wrap" />
     
-                                        <Button Content="一键平衡" HorizontalAlignment="Left" Margin="0,5,0,0"
+                                        <Button Content="{Binding [Mixer.Balance], Source={x:Static loc:Strings.Current}}" HorizontalAlignment="Left" Margin="0,5,0,0"
                                                 Style="{StaticResource RackMiniButton}"
                                                 Click="OnApplyLevelHint"
                                                 ToolTip="打开内置压缩器，把过响的软件压下来" />
@@ -571,7 +581,7 @@
                                             <Run Text="，Windows 现在在别的设备上。" />
                                         </TextBlock>
 
-                                        <Button Content="在 Windows 里切换" HorizontalAlignment="Left" Margin="0,5,0,0"
+                                        <Button Content="{Binding [Mixer.SwitchInWindows], Source={x:Static loc:Strings.Current}}" HorizontalAlignment="Left" Margin="0,5,0,0"
                                                 AutomationProperties.AutomationId="WenOpenSoundSettings"
                                                 Style="{StaticResource RackMiniButton}"
                                                 Click="OnOpenSoundSettings"

@@ -28,6 +28,9 @@ public partial class MixerWindow : Window
     /// <summary>Opens the named snapshot library. The library is the mixer's own.</summary>
     private void OnSnapshots(object sender, RoutedEventArgs e) => App.RequestSnapshots();
 
+    /// <summary>Settings, from the mixer's own header.</summary>
+    private void OnSettings(object sender, RoutedEventArgs e) => App.RequestSettings();
+
     /// <summary>
     /// Windows' own sound settings, where the default output device is actually chosen.
     /// </summary>

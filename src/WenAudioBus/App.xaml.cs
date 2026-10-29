@@ -51,6 +51,7 @@ public partial class App : Application
     private MixerWindow? _mixer;
     private PluginRackWindow? _rackWindow;
     private MixerSnapshotWindow? _snapshotWindow;
+    private SettingsWindow? _settingsWindow;
     private PluginPresetWindow? _presetWindow;
     private DispatcherTimer? _compactHideTimer;
     private string? _startupError;
@@ -146,6 +147,17 @@ public partial class App : Application
         }
     }
 
+    /// <summary>
+    /// Asks the resident instance for the settings window.
+    /// </summary>
+    internal static void RequestSettings()
+    {
+        if (Current is App app)
+        {
+            app.Dispatcher.BeginInvoke(new Action(app.ShowSettings));
+        }
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -205,6 +217,10 @@ public partial class App : Application
         // 2. Settings, before anything touches audio, so a session that appears
         //    during the very first enumeration can be restored straight away.
         _settings = SettingsStore.Load(Dispatcher);
+
+        // 2a. The language, before any window exists: the first paint is already in the right one,
+        //     so nothing has to be translated after the user has seen it.
+        Core.Localization.Strings.Current.SetLanguage(_settings.Settings.Language);
 
         // 3. Startup registration, driven by the stored preference.
         ApplyStartupRegistration();
@@ -461,6 +477,51 @@ public partial class App : Application
     /// window would be a second view of one shelf rather than a second shelf, and there is nothing
     /// in it that needs a fresh instance.
     /// </remarks>
+    /// <summary>
+    /// Opens the settings window, or brings the one that exists forward.
+    /// </summary>
+    /// <remarks>
+    /// One window, kept for the life of the process. Closing it hides it, because a settings window
+    /// that is rebuilt every time would rebuild its model too, and the point of the model is that it
+    /// is the settings store's own view.
+    /// </remarks>
+    private void ShowSettings()
+    {
+        if (_settings is null)
+        {
+            return;
+        }
+
+        if (_settingsWindow is null)
+        {
+            _settingsWindow = new SettingsWindow
+            {
+                DataContext = new ViewModels.SettingsViewModel(_settings),
+                DataDirectory = _settings.DataDirectory,
+            };
+
+            // Closing hides rather than destroys, so the same window comes back with the same model.
+            _settingsWindow.Closing += (_, args) =>
+            {
+                args.Cancel = true;
+                _settingsWindow?.Hide();
+            };
+        }
+
+        if (_mixer?.IsVisible == true)
+        {
+            _settingsWindow.Owner = _mixer;
+        }
+        else
+        {
+            _settingsWindow.Owner = null;
+            _settingsWindow.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        }
+
+        _settingsWindow.Show();
+        _settingsWindow.Activate();
+    }
+
     private void ShowSnapshots()
     {
         if (_viewModel is null)

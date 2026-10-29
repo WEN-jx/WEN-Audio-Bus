@@ -1,6 +1,7 @@
 <Window x:Class="WenAudioBus.Views.CompactWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:WenAudioBus.Core.Localization"
         xmlns:controls="clr-namespace:WenAudioBus.Controls"
         Title="WEN Audio Bus"
         AutomationProperties.AutomationId="WenCompactPanel"
@@ -114,7 +115,7 @@
         </TextBlock>
 
         <Grid Grid.Row="2" Margin="0,6,0,0">
-            <TextBlock Text="更多 App 请在完整 Mixer 中查看"
+            <TextBlock Text="{Binding [Compact.MoreInMixer], Source={x:Static loc:Strings.Current}}"
                        FontSize="10.5" Foreground="#FF7A7A7A"
                        HorizontalAlignment="Center" VerticalAlignment="Center"
                        Visibility="{Binding CompactIsTruncated, Converter={StaticResource BoolToVis}}" />
@@ -125,23 +126,30 @@
                     The named snapshots, from the compact panel. Same library as the full mixer's:
                     the rows are the same objects, so a snapshot saved here is the one recalled there.
                 -->
-                <Button Content="输出"
+                <Button Content="{Binding [Compact.Output], Source={x:Static loc:Strings.Current}}"
                         AutomationProperties.AutomationId="WenCompactOutputButton"
                         Style="{StaticResource CompactLinkButton}"
                         Margin="0,0,10,0"
                         Click="OnOutput"
                         ToolTip="输出（主链）：输出压缩器与加在主总线上的插件" />
 
-                <Button Content="快照"
+                <Button Content="{Binding [Compact.Snapshots], Source={x:Static loc:Strings.Current}}"
                         AutomationProperties.AutomationId="WenCompactSnapshotsButton"
                         Style="{StaticResource CompactLinkButton}"
                         Margin="0,0,10,0"
                         Click="OnSnapshots"
                         ToolTip="保存 / 调用命名快照" />
 
+                <Button Content="{Binding [Compact.Settings], Source={x:Static loc:Strings.Current}}"
+                        AutomationProperties.AutomationId="WenCompactSettingsButton"
+                        Style="{StaticResource CompactLinkButton}"
+                        Margin="0,0,10,0"
+                        Click="OnSettings"
+                        ToolTip="{Binding [Compact.Settings], Source={x:Static loc:Strings.Current}}" />
+
                 <Button x:Name="OpenFullMixerButton"
                         Style="{StaticResource CompactLinkButton}"
-                        Content="完整 Mixer"
+                        Content="{Binding [Compact.FullMixer], Source={x:Static loc:Strings.Current}}"
                         Click="OnOpenFullMixer"
                         ToolTip="打开完整 Mixer（显示全部符合规则的应用）" />
             </StackPanel>

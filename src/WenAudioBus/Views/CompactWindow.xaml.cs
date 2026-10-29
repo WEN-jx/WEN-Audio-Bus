@@ -53,5 +53,8 @@ public partial class CompactWindow : Window
     /// <summary>Opens the named snapshot library — the same one the full mixer opens.</summary>
     private void OnSnapshots(object sender, RoutedEventArgs e) => App.RequestSnapshots();
 
+    /// <summary>Settings, from the compact panel: the one place a preference can be changed.</summary>
+    private void OnSettings(object sender, RoutedEventArgs e) => App.RequestSettings();
+
     private void OnOpenFullMixer(object sender, RoutedEventArgs e) => App.RequestFullMixer();
 }
