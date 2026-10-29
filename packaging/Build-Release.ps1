@@ -95,6 +95,15 @@ if ($payloadVersion -ne $Version) {
     Write-Host "ERROR: the payload says $payloadVersion but this script packages $Version." -ForegroundColor Red
     Write-Host '       Bump <Version> in src/WenAudioBus/WenAudioBus.csproj,' -ForegroundColor Red
     Write-Host '       ProductInfo.cs, app.manifest and $Version here together.' -ForegroundColor Red
+
+    # The publish already happened, so the staging folder holds a payload with
+    # no installer in it. Take it away, or a half-built directory is left behind
+    # that looks like a package somebody could run.
+    if (Test-Path -LiteralPath $stage) {
+        Microsoft.PowerShell.Management\Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+        Write-Host "       removed the half-built $stage" -ForegroundColor Red
+    }
+
     exit 1
 }
 
