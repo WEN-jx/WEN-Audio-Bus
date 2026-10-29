@@ -2,6 +2,8 @@ using System.ComponentModel;
 using System.Windows.Media;
 using WenAudioBus.Core.Audio;
 
+using WenAudioBus.Core.Theming;
+
 namespace WenAudioBus.ViewModels;
 
 /// <summary>
@@ -23,8 +25,8 @@ namespace WenAudioBus.ViewModels;
 /// </remarks>
 internal sealed class MasterVolumeViewModel : INotifyPropertyChanged, IMixerDragSink
 {
-    private static readonly Brush EnabledBrush = Freeze("#FFCFCFCF");
-    private static readonly Brush DisabledBrush = Freeze("#FF5C5C5C");
+    private static SolidColorBrush EnabledBrush => PaletteBrushes.For("TextBrush");
+    private static SolidColorBrush DisabledBrush => PaletteBrushes.For("FaintTextBrush");
 
     private readonly MasterVolumeController _controller;
 
@@ -238,10 +240,4 @@ internal sealed class MasterVolumeViewModel : INotifyPropertyChanged, IMixerDrag
 
     private void Raise(string? propertyName) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
 
-    private static Brush Freeze(string hex)
-    {
-        var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
-        brush.Freeze();
-        return brush;
-    }
 }

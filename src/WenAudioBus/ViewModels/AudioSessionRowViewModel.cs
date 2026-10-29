@@ -3,6 +3,8 @@ using System.Runtime.CompilerServices;
 using System.Windows.Media;
 using WenAudioBus.Core.Apps;
 
+using WenAudioBus.Core.Theming;
+
 namespace WenAudioBus.ViewModels;
 
 /// <summary>
@@ -22,8 +24,8 @@ namespace WenAudioBus.ViewModels;
 /// </remarks>
 internal sealed class AudioSessionRowViewModel : INotifyPropertyChanged
 {
-    private static readonly Brush EnabledBrush = Freeze("#FFCFCFCF");
-    private static readonly Brush DisabledBrush = Freeze("#FF6A6A6A");
+    private static SolidColorBrush EnabledBrush => PaletteBrushes.For("TextBrush");
+    private static SolidColorBrush DisabledBrush => PaletteBrushes.For("FaintTextBrush");
 
     private readonly Action<string?, float> _setVolume;
     private readonly Action<string?, bool> _setMute;
@@ -182,11 +184,4 @@ internal sealed class AudioSessionRowViewModel : INotifyPropertyChanged
     }
 
     private void Raise(string? propertyName) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-
-    private static Brush Freeze(string hex)
-    {
-        var brush = new SolidColorBrush((Color)System.Windows.Media.ColorConverter.ConvertFromString(hex));
-        brush.Freeze();
-        return brush;
-    }
 }

@@ -11,11 +11,6 @@
 
     <BooleanToVisibilityConverter x:Key="BoolToVis" />
 
-    <SolidColorBrush x:Key="AccentBrush" Color="#FF6FCF97" />
-    <SolidColorBrush x:Key="RailBrush" Color="#FF2B3038" />
-    <SolidColorBrush x:Key="ThumbBrush" Color="#FFF2F4F6" />
-    <SolidColorBrush x:Key="PanelTextBrush" Color="#FFDCDCDC" />
-    <SolidColorBrush x:Key="MutedTextBrush" Color="#FF5C5C5C" />
 
     <!-- ================= vertical volume slider ================= -->
 
@@ -27,8 +22,8 @@
                 <ControlTemplate TargetType="Thumb">
                     <!-- Transparent background keeps the whole thumb hit-testable. -->
                     <Grid Background="Transparent">
-                        <Ellipse Fill="{StaticResource ThumbBrush}"
-                                 Stroke="{StaticResource AccentBrush}"
+                        <Ellipse Fill="{DynamicResource ThumbBrush}"
+                                 Stroke="{DynamicResource AccentBrush}"
                                  StrokeThickness="2" />
                     </Grid>
                 </ControlTemplate>
@@ -45,7 +40,7 @@
                 <ControlTemplate TargetType="RepeatButton">
                     <Border Width="6" CornerRadius="3"
                             HorizontalAlignment="Center" VerticalAlignment="Stretch"
-                            Background="{StaticResource AccentBrush}" />
+                            Background="{DynamicResource AccentBrush}" />
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -73,7 +68,7 @@
                 <ControlTemplate TargetType="RepeatButton">
                     <Border Height="6" CornerRadius="3"
                             VerticalAlignment="Center"
-                            Background="{StaticResource AccentBrush}" />
+                            Background="{DynamicResource AccentBrush}" />
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -98,12 +93,12 @@
                     <Grid Background="Transparent">
                         <Border Width="6" CornerRadius="3"
                                 HorizontalAlignment="Center" VerticalAlignment="Stretch"
-                                Background="{StaticResource RailBrush}" />
+                                Background="{DynamicResource RecessBrush}" />
 
                         <!-- Unity. Everything above it is WEN's own gain, everything below the
                              Windows session volume. -->
                         <Border Width="16" Height="1" HorizontalAlignment="Center"
-                                VerticalAlignment="Center" Background="#FF55606D" />
+                                VerticalAlignment="Center" Background="{DynamicResource GrooveBrush}" />
 
                         <Track x:Name="PART_Track" Orientation="Vertical"
                                Width="14" HorizontalAlignment="Center">
@@ -138,7 +133,6 @@
         WEN's own gain — the only way past the 100% the operating system caps a session at. The
         master output column keeps the 0-100% form, because the endpoint really is capped at 100%.
     -->
-    <SolidColorBrush x:Key="ConsoleWellBrush" Color="#FF1A1E25" />
 
     <Style x:Key="ConsoleVolumeThumb" TargetType="Thumb">
         <Setter Property="Width" Value="30" />
@@ -147,11 +141,11 @@
             <Setter.Value>
                 <ControlTemplate TargetType="Thumb">
                     <Grid Background="Transparent">
-                        <Border CornerRadius="3" Background="#FFF2F4F6"
-                                BorderBrush="#FF9AA6B6" BorderThickness="1" />
+                        <Border CornerRadius="3" Background="{DynamicResource ThumbBrush}"
+                                BorderBrush="{DynamicResource SubTextBrush}" BorderThickness="1" />
                         <Border Height="2" Margin="4,0" CornerRadius="1"
                                 VerticalAlignment="Center"
-                                Background="{StaticResource AccentBrush}" />
+                                Background="{DynamicResource AccentBrush}" />
                     </Grid>
                 </ControlTemplate>
             </Setter.Value>
@@ -166,7 +160,7 @@
                 <ControlTemplate TargetType="RepeatButton">
                     <Border Width="8" CornerRadius="4"
                             HorizontalAlignment="Center" VerticalAlignment="Stretch"
-                            Background="{StaticResource AccentBrush}" />
+                            Background="{DynamicResource AccentBrush}" />
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -181,7 +175,7 @@
                 <ControlTemplate TargetType="RepeatButton">
                     <Border Width="3" CornerRadius="1.5"
                             HorizontalAlignment="Center" VerticalAlignment="Stretch"
-                            Background="#FF3A4048" />
+                            Background="{DynamicResource StrongEdgeBrush}" />
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -201,7 +195,7 @@
                     <Grid Background="Transparent">
                         <Border Width="8" CornerRadius="4"
                                 HorizontalAlignment="Center" VerticalAlignment="Stretch"
-                                Background="{StaticResource ConsoleWellBrush}" />
+                                Background="{DynamicResource ConsoleBrush}" />
 
                         <Track x:Name="PART_Track" Orientation="Vertical"
                                Width="30" HorizontalAlignment="Center">
@@ -241,12 +235,12 @@
                     <Grid Background="Transparent">
                         <Border Width="8" CornerRadius="4"
                                 HorizontalAlignment="Center" VerticalAlignment="Stretch"
-                                Background="{StaticResource ConsoleWellBrush}" />
+                                Background="{DynamicResource ConsoleBrush}" />
 
                         <!-- Unity. A fader that can boost has to show where neutrality is, or
                              "100%" is only a number in a tooltip. -->
                         <Border Width="20" Height="1" HorizontalAlignment="Center"
-                                VerticalAlignment="Center" Background="#FF55606D" />
+                                VerticalAlignment="Center" Background="{DynamicResource GrooveBrush}" />
 
                         <Track x:Name="PART_Track" Orientation="Vertical"
                                Width="30" HorizontalAlignment="Center">
@@ -291,7 +285,7 @@
                     <Grid Background="Transparent">
                         <Border Height="6" CornerRadius="3"
                                 VerticalAlignment="Center" HorizontalAlignment="Stretch"
-                                Background="{StaticResource RailBrush}" />
+                                Background="{DynamicResource RecessBrush}" />
 
                         <!-- PART_Track is the name the control looks up to turn a
                              pointer position into a value. -->
@@ -322,22 +316,22 @@
         <Setter Property="Height" Value="26" />
         <Setter Property="FontFamily" Value="Segoe MDL2 Assets" />
         <Setter Property="FontSize" Value="14" />
-        <Setter Property="Foreground" Value="#FFCFCFCF" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ToggleButton">
                     <Border x:Name="Chrome" CornerRadius="5"
-                            Background="#FF262A32"
-                            BorderBrush="#FF3A4048" BorderThickness="1">
+                            Background="{DynamicResource RaisedBrush}"
+                            BorderBrush="{DynamicResource StrongEdgeBrush}" BorderThickness="1">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Chrome" Property="Background" Value="#FF4A2A2E" />
-                            <Setter TargetName="Chrome" Property="BorderBrush" Value="#FFB45B5B" />
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource DangerWellBrush}" />
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource DangerStrongBrush}" />
                         </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.4" />
@@ -358,22 +352,22 @@
     <Style x:Key="CompactLinkButton" TargetType="Button">
         <Setter Property="Padding" Value="9,2" />
         <Setter Property="FontSize" Value="10.5" />
-        <Setter Property="Foreground" Value="#FF8E97A6" />
+        <Setter Property="Foreground" Value="{DynamicResource SubTextBrush}" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Focusable" Value="False" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
                     <Border x:Name="Chrome" CornerRadius="4"
-                            Background="#FF262A32"
-                            BorderBrush="#FF3A4048" BorderThickness="1"
+                            Background="{DynamicResource RaisedBrush}"
+                            BorderBrush="{DynamicResource StrongEdgeBrush}" BorderThickness="1"
                             Padding="{TemplateBinding Padding}">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
-                            <Setter Property="Foreground" Value="#FFDCDCDC" />
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -395,15 +389,15 @@
         <Setter Property="Margin" Value="0,0,0,2" />
         <Setter Property="Padding" Value="2,0" />
         <Setter Property="FontSize" Value="8.5" />
-        <Setter Property="Foreground" Value="#FFDCDCDC" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Focusable" Value="False" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
                     <Border x:Name="Chrome" CornerRadius="2"
-                            Background="#FF1E222A"
-                            BorderBrush="#FF323A46" BorderThickness="1"
+                            Background="{DynamicResource RecessBrush}"
+                            BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1"
                             Padding="{TemplateBinding Padding}">
                         <TextBlock Text="{TemplateBinding Content}"
                                    TextTrimming="CharacterEllipsis"
@@ -412,7 +406,7 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -420,10 +414,10 @@
         </Setter>
         <Style.Triggers>
             <DataTrigger Binding="{Binding IsEmpty}" Value="True">
-                <Setter Property="Foreground" Value="#FF6F7A88" />
+                <Setter Property="Foreground" Value="{DynamicResource FaintTextBrush}" />
             </DataTrigger>
             <DataTrigger Binding="{Binding IsOverflow}" Value="True">
-                <Setter Property="Foreground" Value="#FFD9A441" />
+                <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
             </DataTrigger>
         </Style.Triggers>
     </Style>
@@ -452,7 +446,7 @@
             <Grid Grid.Row="0" Width="30" Height="30" HorizontalAlignment="Center">
                 <TextBlock Text="{Binding IconGlyph}"
                            FontFamily="Segoe MDL2 Assets" FontSize="19"
-                           Foreground="#FF8E97A6"
+                           Foreground="{DynamicResource SubTextBrush}"
                            HorizontalAlignment="Center" VerticalAlignment="Center">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock">
@@ -483,7 +477,7 @@
             <TextBlock Grid.Row="1" Margin="0,6,0,0"
                        Text="{Binding DisplayName}"
                        ToolTip="{Binding DisplayName}"
-                       FontSize="10.5" Foreground="{StaticResource PanelTextBrush}"
+                       FontSize="10.5" Foreground="{DynamicResource TextBrush}"
                        TextAlignment="Center" TextTrimming="CharacterEllipsis" />
 
             <TextBlock Grid.Row="2" Margin="0,2,0,4"
@@ -585,12 +579,12 @@
         <Setter Property="Margin" Value="0,1,0,0" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="Background" Value="Transparent" />
-        <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
     </Style>
 
     <DataTemplate x:Key="SessionRowTemplate">
         <Border Margin="0,2,0,2" Padding="3,2" CornerRadius="3"
-                Background="#FF1B2029" BorderBrush="#FF333B46" BorderThickness="1">
+                Background="{DynamicResource RecessBrush}" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
@@ -604,7 +598,7 @@
 
                 <TextBlock Grid.Row="0" Grid.Column="0"
                            Text="{Binding Label}"
-                           FontSize="8" Foreground="#FF8E97A6" />
+                           FontSize="8" Foreground="{DynamicResource SubTextBrush}" />
 
                 <TextBlock Grid.Row="0" Grid.Column="1" Margin="4,0,0,0"
                            Text="{Binding VolumeText}"
@@ -619,7 +613,7 @@
 
                 <TextBlock Grid.Row="2" Grid.ColumnSpan="2"
                            Text="{Binding Note}"
-                           FontSize="7.5" Foreground="#FFD9A441"
+                           FontSize="7.5" Foreground="{DynamicResource WarningBrush}"
                            TextTrimming="CharacterEllipsis"
                            ToolTip="{Binding Note}"
                            Visibility="{Binding HasNote, Converter={StaticResource BoolToVis}}" />

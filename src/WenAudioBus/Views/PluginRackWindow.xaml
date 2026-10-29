@@ -7,7 +7,7 @@
         MinWidth="560" MinHeight="400"
         WindowStartupLocation="CenterScreen"
         ShowInTaskbar="False"
-        Background="#FF1B1E24" Foreground="#FFE3E8EF"
+        Background="{DynamicResource ChromeBrush}" Foreground="{DynamicResource TextBrush}"
         AutomationProperties.AutomationId="WenRackWindow">
 
     <!--
@@ -28,11 +28,11 @@
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0">
-            <TextBlock Text="插件" FontSize="16" FontWeight="SemiBold" Foreground="#FFF0F0F0" />
-            <TextBlock FontSize="10.5" Foreground="#FF8E97A6" Margin="0,3,0,0"
+            <TextBlock Text="插件" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
+            <TextBlock FontSize="10.5" Foreground="{DynamicResource SubTextBrush}" Margin="0,3,0,0"
                        TextTrimming="CharacterEllipsis">
                 <Run Text="正在编辑：" />
-                <Run Text="{Binding SelectedChain.DisplayName, Mode=OneWay}" Foreground="#FFDCDCDC" />
+                <Run Text="{Binding SelectedChain.DisplayName, Mode=OneWay}" Foreground="{DynamicResource TextBrush}" />
                 <Run Text=" 的插件链 · 与完整 Mixer 里是同一条" />
             </TextBlock>
         </StackPanel>

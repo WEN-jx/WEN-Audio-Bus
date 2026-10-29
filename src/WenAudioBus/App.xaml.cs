@@ -222,6 +222,10 @@ public partial class App : Application
         //     so nothing has to be translated after the user has seen it.
         Core.Localization.Strings.Current.SetLanguage(_settings.Settings.Language);
 
+        // 2b. The palette, for the same reason and before the same windows: the first paint is
+        //     already the theme the user chose, so no window is ever shown in the other one first.
+        Core.Theming.ThemeManager.Apply(_settings.Settings.Theme, force: true);
+
         // 3. Startup registration, driven by the stored preference.
         ApplyStartupRegistration();
 

@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using WenAudioBus.Core.Localization;
+using WenAudioBus.Core.Theming;
 
 namespace WenAudioBus.Core.Settings;
 
@@ -81,6 +82,16 @@ internal sealed class WenSettings
     /// "asked for Chinese" stay different answers in the file.
     /// </remarks>
     public AppLanguage Language { get; set; } = AppLanguage.FollowSystem;
+
+    /// <summary>
+    /// Which palette the product draws with, as chosen or not chosen by the user.
+    /// </summary>
+    /// <remarks>
+    /// Stored next to the language and for the same reason: "never asked" is its own answer, and a
+    /// user who has said nothing should follow Windows rather than be pinned to what the product
+    /// happened to look like the first time it ran.
+    /// </remarks>
+    public AppTheme Theme { get; set; } = AppTheme.FollowSystem;
 
     /// <summary>Upper bound on stored applications, purely to keep the file sane.</summary>
     /// <remarks>
@@ -257,6 +268,13 @@ internal sealed class WenSettings
         if (!Enum.IsDefined(Language))
         {
             Language = AppLanguage.FollowSystem;
+        }
+
+        // Same for the theme: a value outside the three that exist would leave the product with no
+        // palette at all, which is worse than the one it was designed around.
+        if (!Enum.IsDefined(Theme))
+        {
+            Theme = AppTheme.FollowSystem;
         }
 
         PreferredOutputDeviceId = SanitizeDeviceId(PreferredOutputDeviceId);

@@ -8,10 +8,6 @@
         file and one merge line: the V1 panel's appearance is not touched by V2 at all.
     -->
 
-    <SolidColorBrush x:Key="RackAccentBrush" Color="#FF6FCF97" />
-    <SolidColorBrush x:Key="RackRailBrush" Color="#FF2B3038" />
-    <SolidColorBrush x:Key="RackSurfaceBrush" Color="#FF262A32" />
-    <SolidColorBrush x:Key="RackEdgeBrush" Color="#FF3A4048" />
 
     <!-- ================= small flat button ================= -->
 
@@ -19,22 +15,22 @@
         <Setter Property="Padding" Value="7,2" />
         <Setter Property="Margin" Value="0,0,4,0" />
         <Setter Property="FontSize" Value="10" />
-        <Setter Property="Foreground" Value="#FFA8B2C0" />
+        <Setter Property="Foreground" Value="{DynamicResource SubTextBrush}" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Focusable" Value="False" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
                     <Border x:Name="Chrome" CornerRadius="4"
-                            Background="{StaticResource RackSurfaceBrush}"
-                            BorderBrush="{StaticResource RackEdgeBrush}" BorderThickness="1"
+                            Background="{DynamicResource RaisedBrush}"
+                            BorderBrush="{DynamicResource StrongEdgeBrush}" BorderThickness="1"
                             Padding="{TemplateBinding Padding}">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{StaticResource RackAccentBrush}" />
-                            <Setter Property="Foreground" Value="#FFDCDCDC" />
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.4" />
@@ -51,26 +47,26 @@
         <Setter Property="Padding" Value="7,2" />
         <Setter Property="Margin" Value="0,0,4,0" />
         <Setter Property="FontSize" Value="10" />
-        <Setter Property="Foreground" Value="#FFA8B2C0" />
+        <Setter Property="Foreground" Value="{DynamicResource SubTextBrush}" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Focusable" Value="False" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ToggleButton">
                     <Border x:Name="Chrome" CornerRadius="4"
-                            Background="{StaticResource RackSurfaceBrush}"
-                            BorderBrush="{StaticResource RackEdgeBrush}" BorderThickness="1"
+                            Background="{DynamicResource RaisedBrush}"
+                            BorderBrush="{DynamicResource StrongEdgeBrush}" BorderThickness="1"
                             Padding="{TemplateBinding Padding}">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Chrome" Property="Background" Value="#FF2E4A3C" />
-                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{StaticResource RackAccentBrush}" />
-                            <Setter Property="Foreground" Value="#FFDCDCDC" />
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AccentWellBrush}" />
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
                         </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{StaticResource RackAccentBrush}" />
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -84,10 +80,10 @@
         <Setter Property="Height" Value="20" />
         <Setter Property="FontSize" Value="10" />
         <Setter Property="Padding" Value="4,1" />
-        <Setter Property="Foreground" Value="#FFDCDCDC" />
-        <Setter Property="CaretBrush" Value="#FFDCDCDC" />
-        <Setter Property="Background" Value="{StaticResource RackSurfaceBrush}" />
-        <Setter Property="BorderBrush" Value="{StaticResource RackEdgeBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        <Setter Property="CaretBrush" Value="{DynamicResource TextBrush}" />
+        <Setter Property="Background" Value="{DynamicResource RaisedBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource StrongEdgeBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
@@ -108,11 +104,11 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Chrome" Property="Background" Value="#FF262A32" />
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource RaisedBrush}" />
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
-                            <Setter TargetName="Chrome" Property="Background" Value="#FF2E4A3C" />
-                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{StaticResource RackAccentBrush}" />
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AccentWellBrush}" />
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -123,7 +119,7 @@
     <Style x:Key="RackChainList" TargetType="ListBox">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="Foreground" Value="#FFDCDCDC" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
         <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
         <Setter Property="ItemContainerStyle" Value="{StaticResource RackChainItem}" />
     </Style>
@@ -140,16 +136,16 @@
     <Style x:Key="RackCombo" TargetType="ComboBox">
         <Setter Property="Height" Value="22" />
         <Setter Property="FontSize" Value="10.5" />
-        <Setter Property="Foreground" Value="#FFDCDCDC" />
-        <Setter Property="Background" Value="{StaticResource RackSurfaceBrush}" />
-        <Setter Property="BorderBrush" Value="{StaticResource RackEdgeBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        <Setter Property="Background" Value="{DynamicResource RaisedBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource StrongEdgeBrush}" />
         <Setter Property="Padding" Value="5,1" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="ItemContainerStyle">
             <Setter.Value>
                 <Style TargetType="ComboBoxItem">
                     <Setter Property="Padding" Value="6,3" />
-                    <Setter Property="Foreground" Value="#FFDCDCDC" />
+                    <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
                     <Setter Property="FontSize" Value="10.5" />
                     <Setter Property="Template">
                         <Setter.Value>
@@ -161,8 +157,8 @@
                                 <ControlTemplate.Triggers>
                                     <Trigger Property="IsHighlighted" Value="True">
                                         <Setter TargetName="Chrome" Property="Background"
-                                                Value="{StaticResource RackAccentBrush}" />
-                                        <Setter Property="Foreground" Value="#FF12161C" />
+                                                Value="{DynamicResource AccentBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource WellBrush}" />
                                     </Trigger>
                                     <Trigger Property="IsEnabled" Value="False">
                                         <Setter Property="Opacity" Value="0.4" />
@@ -184,8 +180,8 @@
                             <ToggleButton.Template>
                                 <ControlTemplate TargetType="ToggleButton">
                                     <Border x:Name="Chrome" CornerRadius="3"
-                                            Background="{StaticResource RackSurfaceBrush}"
-                                            BorderBrush="{StaticResource RackEdgeBrush}"
+                                            Background="{DynamicResource RaisedBrush}"
+                                            BorderBrush="{DynamicResource StrongEdgeBrush}"
                                             BorderThickness="1">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
@@ -196,13 +192,13 @@
                                             <Path Grid.Column="1" HorizontalAlignment="Center"
                                                   VerticalAlignment="Center"
                                                   Data="M 0 0 L 4 4 L 8 0"
-                                                  Stroke="#FF8E97A6" StrokeThickness="1.4" />
+                                                  Stroke="{DynamicResource SubTextBrush}" StrokeThickness="1.4" />
                                         </Grid>
                                     </Border>
                                     <ControlTemplate.Triggers>
                                         <Trigger Property="IsMouseOver" Value="True">
                                             <Setter TargetName="Chrome" Property="BorderBrush"
-                                                    Value="{StaticResource RackAccentBrush}" />
+                                                    Value="{DynamicResource AccentBrush}" />
                                         </Trigger>
                                         <Trigger Property="IsEnabled" Value="False">
                                             <Setter Property="Opacity" Value="0.4" />
@@ -227,8 +223,8 @@
                             <Border MinWidth="{TemplateBinding ActualWidth}"
                                     MaxHeight="{TemplateBinding MaxDropDownHeight}"
                                     CornerRadius="3"
-                                    Background="{StaticResource RackRailBrush}"
-                                    BorderBrush="{StaticResource RackEdgeBrush}"
+                                    Background="{DynamicResource SurfaceAltBrush}"
+                                    BorderBrush="{DynamicResource StrongEdgeBrush}"
                                     BorderThickness="1">
                                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                                     <ItemsPresenter />
@@ -255,7 +251,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="Thumb">
                     <Grid Background="Transparent">
-                        <Ellipse Fill="#FFF2F4F6" Stroke="{StaticResource RackAccentBrush}"
+                        <Ellipse Fill="{DynamicResource ThumbBrush}" Stroke="{DynamicResource AccentBrush}"
                                  StrokeThickness="2" />
                     </Grid>
                 </ControlTemplate>
@@ -279,7 +275,7 @@
                 <ControlTemplate TargetType="Slider">
                     <Grid Background="Transparent">
                         <Border Height="4" CornerRadius="2" VerticalAlignment="Center"
-                                Background="{StaticResource RackRailBrush}" />
+                                Background="{DynamicResource RecessBrush}" />
 
                         <Track x:Name="PART_Track" Orientation="Horizontal"
                                Height="12" VerticalAlignment="Center">
@@ -288,7 +284,7 @@
                                     <RepeatButton.Template>
                                         <ControlTemplate TargetType="RepeatButton">
                                             <Border Height="4" CornerRadius="2" VerticalAlignment="Center"
-                                                    Background="{StaticResource RackAccentBrush}" />
+                                                    Background="{DynamicResource AccentBrush}" />
                                         </ControlTemplate>
                                     </RepeatButton.Template>
                                 </RepeatButton>

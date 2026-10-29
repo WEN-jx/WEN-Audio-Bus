@@ -6,7 +6,7 @@
         MinWidth="460" MinHeight="380"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
-        Background="#FF1B1E24" Foreground="#FFE3E8EF"
+        Background="{DynamicResource ChromeBrush}" Foreground="{DynamicResource TextBrush}"
         AutomationProperties.AutomationId="WenPluginPicker">
 
     <!--
@@ -29,10 +29,10 @@
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0">
-            <TextBlock Text="插插件" FontSize="17" FontWeight="SemiBold" Foreground="#FFF0F0F0" />
-            <TextBlock FontSize="10.5" Foreground="#FF8E97A6" Margin="0,3,0,0">
+            <TextBlock Text="插插件" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
+            <TextBlock FontSize="10.5" Foreground="{DynamicResource SubTextBrush}" Margin="0,3,0,0">
                 <Run Text="插入到：" />
-                <Run Text="{Binding TrackName, Mode=OneWay}" Foreground="#FFDCDCDC" />
+                <Run Text="{Binding TrackName, Mode=OneWay}" Foreground="{DynamicResource TextBrush}" />
                 <Run Text=" 的插件链" />
             </TextBlock>
         </StackPanel>
@@ -46,8 +46,8 @@
             <TextBox x:Name="FilterBox" Grid.Column="0"
                      AutomationProperties.AutomationId="WenPluginPickerFilter"
                      Padding="6,4" FontSize="11"
-                     Background="#FF232830" Foreground="#FFE3E8EF"
-                     BorderBrush="#FF323A46" CaretBrush="#FFE3E8EF"
+                     Background="{DynamicResource SurfaceBrush}" Foreground="{DynamicResource TextBrush}"
+                     BorderBrush="{DynamicResource EdgeBrush}" CaretBrush="{DynamicResource TextBrush}"
                      TextChanged="OnFilterChanged"
                      ToolTip="按插件名或厂商筛选" />
 
@@ -59,7 +59,7 @@
                     ToolTip="读取标准 VST3 文件夹。每个模块在独立进程里读取，坏模块只记为失败，不会影响 WEN" />
         </Grid>
 
-        <TextBlock Grid.Row="2" Margin="0,6,0,0" FontSize="9.5" Foreground="#FF7A8490"
+        <TextBlock Grid.Row="2" Margin="0,6,0,0" FontSize="9.5" Foreground="{DynamicResource MutedTextBrush}"
                    Text="{Binding ScanText}" TextTrimming="CharacterEllipsis"
                    ToolTip="{Binding ScanTooltip}" />
 
@@ -68,7 +68,7 @@
                      AutomationProperties.AutomationId="WenPluginPickerList"
                      ItemsSource="{Binding Items}"
                      SelectedItem="{Binding Selected, Mode=TwoWay}"
-                     Background="#FF1E2229" BorderBrush="#FF2A313A"
+                     Background="{DynamicResource RecessBrush}" BorderBrush="{DynamicResource RaisedBrush}"
                      MouseDoubleClick="OnListDoubleClick"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                 <ListBox.ItemContainerStyle>
@@ -82,8 +82,8 @@
                     <DataTemplate>
                         <StackPanel>
                             <TextBlock Text="{Binding DisplayName}" FontSize="11.5"
-                                       Foreground="#FFE3E8EF" TextTrimming="CharacterEllipsis" />
-                            <TextBlock FontSize="9.5" Foreground="#FF8E97A6"
+                                       Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock FontSize="9.5" Foreground="{DynamicResource SubTextBrush}"
                                        TextTrimming="CharacterEllipsis">
                                 <Run Text="{Binding VendorText, Mode=OneWay}" />
                                 <Run Text="  ·  " />
@@ -95,7 +95,7 @@
             </ListBox>
 
             <TextBlock Text="{Binding EmptyHint}"
-                       Margin="10" FontSize="11" Foreground="#FF7A8490"
+                       Margin="10" FontSize="11" Foreground="{DynamicResource MutedTextBrush}"
                        TextWrapping="Wrap" TextAlignment="Center"
                        VerticalAlignment="Center" IsHitTestVisible="False">
                 <TextBlock.Style>
@@ -111,7 +111,7 @@
             </TextBlock>
         </Grid>
 
-        <TextBlock Grid.Row="4" Margin="0,8,0,0" FontSize="10" Foreground="#FFD9A441"
+        <TextBlock Grid.Row="4" Margin="0,8,0,0" FontSize="10" Foreground="{DynamicResource WarningBrush}"
                    TextWrapping="Wrap" Text="{Binding StatusText}" />
 
         <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
@@ -120,7 +120,7 @@
             <Button Content="插入" IsDefault="True" Padding="20,5" FontSize="11"
                     AutomationProperties.AutomationId="WenPluginPickerInsert"
                     Style="{StaticResource RackMiniButton}"
-                    Foreground="#FF7BD9A2"
+                    Foreground="{DynamicResource AccentBrightBrush}"
                     IsEnabled="{Binding CanInsert}"
                     Click="OnInsert" />
         </StackPanel>

@@ -9,7 +9,7 @@
         Width="1200" Height="700"
         MinWidth="820" MinHeight="560"
         WindowStartupLocation="CenterScreen"
-        Background="#FF1B1E24">
+        Background="{DynamicResource ChromeBrush}">
 
     <!--
         The full mixer, drawn as a console: one column per application, plus the output as a column
@@ -35,12 +35,12 @@
         -->
         <DataTemplate x:Key="OtherAppChipTemplate">
             <Border Margin="0,0,6,0" Padding="7,3" CornerRadius="4"
-                    Background="#FF20242B" BorderBrush="#FF2E353F" BorderThickness="1">
+                    Background="{DynamicResource SurfaceAltBrush}" BorderBrush="{DynamicResource SoftEdgeBrush}" BorderThickness="1">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Text="{Binding Glyph}" Foreground="{Binding StateBrush}"
                                FontSize="9" Margin="0,0,5,0" VerticalAlignment="Center" />
                     <TextBlock Text="{Binding DisplayName}" ToolTip="{Binding DiagnosticText}"
-                               FontSize="10" Foreground="#FF8E97A6" MaxWidth="180"
+                               FontSize="10" Foreground="{DynamicResource SubTextBrush}" MaxWidth="180"
                                VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                     <TextBlock Text="{Binding StateText}" Foreground="{Binding StateBrush}"
                                FontSize="9" Margin="6,0,0,0" VerticalAlignment="Center" />
@@ -57,7 +57,7 @@
         -->
         <DataTemplate x:Key="ConsoleChannelTemplate">
             <Border Width="112" Margin="0,0,8,0" CornerRadius="6"
-                    Background="#FF232830" BorderBrush="#FF323A46" BorderThickness="1"
+                    Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1"
                     Padding="8,8,8,6">
                 <Grid>
                     <Grid.RowDefinitions>
@@ -75,7 +75,7 @@
                     <Grid Grid.Row="0" Width="30" Height="30" HorizontalAlignment="Center">
                         <TextBlock Text="{Binding IconGlyph}"
                                    FontFamily="Segoe MDL2 Assets" FontSize="19"
-                                   Foreground="#FF8E97A6"
+                                   Foreground="{DynamicResource SubTextBrush}"
                                    HorizontalAlignment="Center" VerticalAlignment="Center">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock">
@@ -105,7 +105,7 @@
                     <TextBlock Grid.Row="1" Margin="0,6,0,0"
                                Text="{Binding DisplayName}"
                                ToolTip="{Binding DisplayName}"
-                               FontSize="10.5" Foreground="{StaticResource PanelTextBrush}"
+                               FontSize="10.5" Foreground="{DynamicResource TextBrush}"
                                TextAlignment="Center" TextTrimming="CharacterEllipsis" />
 
                     <!--
@@ -123,12 +123,12 @@
                         </Grid.RowDefinitions>
 
                         <TextBlock Grid.Row="0" Text="音量"
-                                   FontSize="9" Foreground="#FF7A8490" TextAlignment="Center" />
+                                   FontSize="9" Foreground="{DynamicResource MutedTextBrush}" TextAlignment="Center" />
 
                         <!-- A groove, so the filled part of the fader reads as travel. -->
                         <Border Grid.Row="1" Margin="0,3,0,0" CornerRadius="4" Padding="0,6"
                                 HorizontalAlignment="Center"
-                                Background="{StaticResource ConsoleWellBrush}">
+                                Background="{DynamicResource ConsoleBrush}">
                             <controls:ClickSlider Width="46"
                                                   AutomationProperties.AutomationId="WenChannelFader"
                                                   Value="{Binding Fader, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
@@ -158,7 +158,7 @@
                         to be on the strip, not only in a diagnostic view.
                     -->
                     <TextBlock Grid.Row="5" Margin="0,4,0,0" FontSize="8.5"
-                               Foreground="#FFD9A441" TextAlignment="Center"
+                               Foreground="{DynamicResource WarningBrush}" TextAlignment="Center"
                                TextTrimming="CharacterEllipsis"
                                Text="{Binding ControlBadge}"
                                ToolTip="{Binding ControlNote}">
@@ -214,8 +214,8 @@
 
             <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                 <TextBlock Text="{Binding ProductName}"
-                           FontSize="18" FontWeight="SemiBold" Foreground="#FFF0F0F0" />
-                <TextBlock Margin="12,2,0,0" FontSize="10.5" Foreground="#FF7A8490">
+                           FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
+                <TextBlock Margin="12,2,0,0" FontSize="10.5" Foreground="{DynamicResource MutedTextBrush}">
                     <Run Text="{Binding VersionText, Mode=OneWay}" />
                     <Run Text="  ·  " />
                     <Run Text="{Binding StageText, Mode=OneWay}" />
@@ -261,7 +261,7 @@
         <!-- The console, or the rack in its place. -->
         <Grid Grid.Row="1" Margin="0,12,0,0">
             <Border Padding="10" CornerRadius="8"
-                    Background="#FF1E2229" BorderBrush="#FF2A313A" BorderThickness="1">
+                    Background="{DynamicResource RecessBrush}" BorderBrush="{DynamicResource RaisedBrush}" BorderThickness="1">
                 <Border.Style>
                     <Style TargetType="Border">
                         <Setter Property="Visibility" Value="Visible" />
@@ -293,7 +293,7 @@
                         </ScrollViewer>
     
                         <TextBlock Text="当前没有 App 正在输出声音"
-                                   FontSize="12" Foreground="#FF6A6A6A"
+                                   FontSize="12" Foreground="{DynamicResource MutedTextBrush}"
                                    HorizontalAlignment="Center" VerticalAlignment="Center">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock">
@@ -318,10 +318,10 @@
                     -->
                     <!-- A divider, so the output reads as the end of the console and not as another app. -->
                     <Border Grid.Column="1" Width="1" HorizontalAlignment="Left"
-                            Margin="8,4,0,4" Background="#FF333B46" />
+                            Margin="8,4,0,4" Background="{DynamicResource DividerBrush}" />
     
                     <Border Grid.Column="1" Width="184" Margin="20,0,0,0" CornerRadius="6"
-                            Background="#FF212630" BorderBrush="#FF3A4453" BorderThickness="1"
+                            Background="{DynamicResource RecessBrush}" BorderBrush="{DynamicResource HeavyEdgeBrush}" BorderThickness="1"
                             Padding="10">
                         <Grid>
                             <Grid.RowDefinitions>
@@ -336,21 +336,21 @@
                             </Grid.RowDefinitions>
     
                             <StackPanel Grid.Row="0" DataContext="{Binding MasterRow}">
-                                <TextBlock Text="输出" FontSize="10" Foreground="#FF7A8490" />
+                                <TextBlock Text="输出" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" />
     
                                 <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                                     <TextBlock Text="&#xE767;" FontFamily="Segoe MDL2 Assets" FontSize="13"
                                                Foreground="{Binding VolumeBrush}"
                                                VerticalAlignment="Center" Margin="0,0,7,0" />
                                     <TextBlock Text="系统主音量" FontSize="12" FontWeight="SemiBold"
-                                               Foreground="#FFDCDCDC" VerticalAlignment="Center" />
+                                               Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
                                 </StackPanel>
     
                                 <TextBlock Text="{Binding DeviceName}" ToolTip="{Binding DeviceName}"
-                                           FontSize="9.5" Foreground="#FF8E97A6" Margin="0,3,0,0"
+                                           FontSize="9.5" Foreground="{DynamicResource SubTextBrush}" Margin="0,3,0,0"
                                            TextWrapping="Wrap" MaxHeight="28" />
     
-                                <TextBlock Text="{Binding ControlNote}" FontSize="9" Foreground="#FFD9A441"
+                                <TextBlock Text="{Binding ControlNote}" FontSize="9" Foreground="{DynamicResource WarningBrush}"
                                            TextWrapping="Wrap" Margin="0,2,0,0">
                                     <TextBlock.Style>
                                         <Style TargetType="TextBlock">
@@ -371,12 +371,12 @@
                                     <RowDefinition Height="*" />
                                 </Grid.RowDefinitions>
     
-                                <TextBlock Grid.Row="0" Text="音量" FontSize="9" Foreground="#FF7A8490"
+                                <TextBlock Grid.Row="0" Text="音量" FontSize="9" Foreground="{DynamicResource MutedTextBrush}"
                                            TextAlignment="Center" />
     
                                 <Border Grid.Row="1" Margin="0,3,0,0" CornerRadius="4" Padding="0,6"
                                         Width="52" HorizontalAlignment="Center"
-                                        Background="{StaticResource ConsoleWellBrush}">
+                                        Background="{DynamicResource ConsoleBrush}">
                                     <controls:ClickSlider Width="40"
                                                           Value="{Binding Volume, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                           IsEnabled="{Binding VolumeAvailable}"
@@ -415,12 +415,12 @@
                             -->
                             <StackPanel Grid.Row="3" Margin="0,10,0,0"
                                         DataContext="{Binding DataContext.Plugins, ElementName=Root}">
-                                <Border Height="1" Background="#FF323A46" Margin="0,0,0,8" />
+                                <Border Height="1" Background="{DynamicResource EdgeBrush}" Margin="0,0,0,8" />
     
-                                <TextBlock Text="输出压缩" FontSize="10" Foreground="#FF7A8490" />
+                                <TextBlock Text="输出压缩" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" />
     
                                 <TextBlock Text="{Binding OutputModeText}" FontSize="9.5"
-                                           Foreground="#FF6F7A88" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                           Foreground="{DynamicResource FaintTextBrush}" Margin="0,3,0,0" TextWrapping="Wrap" />
     
                                 <WrapPanel Margin="0,5,0,0">
                                     <Button Content="{Binding [Mixer.Close], Source={x:Static loc:Strings.Current}}" Style="{StaticResource RackMiniButton}"
@@ -451,7 +451,7 @@
                                         </Style>
                                     </StackPanel.Style>
     
-                                    <TextBlock Text="强度" FontSize="9.5" Foreground="#FF7A8490" />
+                                    <TextBlock Text="强度" FontSize="9.5" Foreground="{DynamicResource MutedTextBrush}" />
     
                                     <controls:ClickSlider Height="16" Margin="0,2,0,0"
                                                           Style="{StaticResource MasterVolumeSlider}"
@@ -460,12 +460,12 @@
                                                           ToolTip="一个旋钮：同时设定阈值、比率、起始/释放和补偿量" />
     
                                     <TextBlock Text="{Binding ReductionText}" FontSize="9"
-                                               Foreground="#FF8E97A6" Margin="0,2,0,0" />
+                                               Foreground="{DynamicResource SubTextBrush}" Margin="0,2,0,0" />
                                 </StackPanel>
     
                                 <!-- The balance hint, where the output is: this is the thing it offers to fix. -->
                                 <Border Margin="0,8,0,0" Padding="6,5" CornerRadius="4"
-                                        Background="#FF2C2620" BorderBrush="#FF4A3F2A" BorderThickness="1">
+                                        Background="{DynamicResource WarningWellBrush}" BorderBrush="{DynamicResource WarningEdgeBrush}" BorderThickness="1">
                                     <Border.Style>
                                         <Style TargetType="Border">
                                             <Setter Property="Visibility" Value="Collapsed" />
@@ -479,7 +479,7 @@
     
                                     <StackPanel>
                                         <TextBlock Text="{Binding LevelHintText}" FontSize="9"
-                                                   Foreground="#FFD8C8A8" TextWrapping="Wrap" />
+                                                   Foreground="{DynamicResource WarningTextBrush}" TextWrapping="Wrap" />
     
                                         <Button Content="{Binding [Mixer.Balance], Source={x:Static loc:Strings.Current}}" HorizontalAlignment="Left" Margin="0,5,0,0"
                                                 Style="{StaticResource RackMiniButton}"
@@ -488,7 +488,7 @@
                                     </StackPanel>
                                 </Border>
     
-                                <TextBlock Margin="0,6,0,0" FontSize="9" Foreground="#FFE0B47A"
+                                <TextBlock Margin="0,6,0,0" FontSize="9" Foreground="{DynamicResource WarningTextBrush}"
                                            TextWrapping="Wrap"
                                            Text="主链上还有插件。若其中有压缩器，它会和内置压缩器同时工作——请二选一。">
                                     <TextBlock.Style>
@@ -516,12 +516,12 @@
                                 where the decision lives is the honest version of making it.
                             -->
                             <StackPanel Grid.Row="5" Margin="0,10,0,0">
-                                <Border Height="1" Background="#FF323A46" Margin="0,0,0,8" />
+                                <Border Height="1" Background="{DynamicResource EdgeBrush}" Margin="0,0,0,8" />
 
-                                <TextBlock Text="播放设备" FontSize="10" Foreground="#FF7A8490" />
+                                <TextBlock Text="播放设备" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" />
 
                                 <TextBlock Text="{Binding OutputDeviceText}" FontSize="9.5"
-                                           Foreground="#FF6F7A88" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                           Foreground="{DynamicResource FaintTextBrush}" Margin="0,3,0,0" TextWrapping="Wrap" />
 
                                 <ItemsControl Margin="0,6,0,0" MaxHeight="120"
                                               AutomationProperties.AutomationId="WenOutputDevices"
@@ -536,7 +536,7 @@
                                                 </Grid.ColumnDefinitions>
 
                                                 <TextBlock Grid.Column="0" Width="14" FontSize="9"
-                                                           Foreground="#FF6FCF97" TextAlignment="Center">
+                                                           Foreground="{DynamicResource AccentBrush}" TextAlignment="Center">
                                                     <TextBlock.Style>
                                                         <Style TargetType="TextBlock">
                                                             <Setter Property="Text" Value="" />
@@ -554,10 +554,10 @@
                                                            ToolTip="{Binding Name}">
                                                     <TextBlock.Style>
                                                         <Style TargetType="TextBlock">
-                                                            <Setter Property="Foreground" Value="#FF8E97A6" />
+                                                            <Setter Property="Foreground" Value="{DynamicResource SubTextBrush}" />
                                                             <Style.Triggers>
                                                                 <DataTrigger Binding="{Binding IsPresent}" Value="False">
-                                                                    <Setter Property="Foreground" Value="#FF5D6570" />
+                                                                    <Setter Property="Foreground" Value="{DynamicResource FaintTextBrush}" />
                                                                 </DataTrigger>
                                                             </Style.Triggers>
                                                         </Style>
@@ -565,17 +565,17 @@
                                                 </TextBlock>
 
                                                 <TextBlock Grid.Column="2" Margin="4,0,0,0" FontSize="8.5"
-                                                           Foreground="#FF7A6A4A" Text="{Binding Note}" />
+                                                           Foreground="{DynamicResource WarningMutedBrush}" Text="{Binding Note}" />
                                             </Grid>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
 
                                 <Border Margin="0,6,0,0" Padding="6,5" CornerRadius="4"
-                                        Background="#FF2C2620" BorderBrush="#FF4A3F2A" BorderThickness="1"
+                                        Background="{DynamicResource WarningWellBrush}" BorderBrush="{DynamicResource WarningEdgeBrush}" BorderThickness="1"
                                         Visibility="{Binding PreferredIsElsewhere, Converter={StaticResource BoolToVis}}">
                                     <StackPanel>
-                                        <TextBlock FontSize="9" Foreground="#FFD8C8A8" TextWrapping="Wrap">
+                                        <TextBlock FontSize="9" Foreground="{DynamicResource WarningTextBrush}" TextWrapping="Wrap">
                                             <Run Text="上次用的是 " />
                                             <Run Text="{Binding PreferredDeviceText, Mode=OneWay}" />
                                             <Run Text="，Windows 现在在别的设备上。" />
@@ -608,12 +608,12 @@
                                 you need one, not a grid you fill in.
                             -->
                             <StackPanel Grid.Row="6" Margin="0,10,0,0">
-                                <Border Height="1" Background="#FF323A46" Margin="0,0,0,8" />
+                                <Border Height="1" Background="{DynamicResource EdgeBrush}" Margin="0,0,0,8" />
 
-                                <TextBlock Text="输入设备" FontSize="10" Foreground="#FF7A8490" />
+                                <TextBlock Text="输入设备" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" />
 
                                 <TextBlock Text="{Binding InputDevicesText}" FontSize="9.5"
-                                           Foreground="#FF6F7A88" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                           Foreground="{DynamicResource FaintTextBrush}" Margin="0,3,0,0" TextWrapping="Wrap" />
 
                                 <ItemsControl Margin="0,6,0,0" MaxHeight="150"
                                               AutomationProperties.AutomationId="WenInputs"
@@ -636,10 +636,10 @@
                                                            Foreground="{Binding NameBrush}" ToolTip="{Binding Name}" />
 
                                                 <TextBlock Grid.Row="0" Grid.Column="1" Margin="4,0,0,0"
-                                                           FontSize="8.5" Foreground="#FF7A6A4A" Text="{Binding Note}" />
+                                                           FontSize="8.5" Foreground="{DynamicResource WarningMutedBrush}" Text="{Binding Note}" />
 
                                                 <TextBlock Grid.Row="0" Grid.Column="2" Margin="4,0,0,0"
-                                                           FontSize="9" Foreground="#FF8E97A6" Text="{Binding VolumeText}" />
+                                                           FontSize="9" Foreground="{DynamicResource SubTextBrush}" Text="{Binding VolumeText}" />
 
                                                 <controls:ClickSlider Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2"
                                                                       Margin="0,2,0,0"
@@ -658,14 +658,14 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
 
-                                <TextBlock FontSize="9" Foreground="#FF5F6A78" TextWrapping="Wrap" Margin="0,4,0,0"
+                                <TextBlock FontSize="9" Foreground="{DynamicResource FaintTextBrush}" TextWrapping="Wrap" Margin="0,4,0,0"
                                            Text="输入设备只在需要 WEN 处理时才被接管（加了插件、独奏、平衡偏了）。采样率和混音不一致时会被拒绝，并说明两边各是多少。" />
                             </StackPanel>
 
                             <StackPanel Grid.Row="7" Margin="0,10,0,0">
-                                <Border Height="1" Background="#FF323A46" Margin="0,0,0,8" />
+                                <Border Height="1" Background="{DynamicResource EdgeBrush}" Margin="0,0,0,8" />
 
-                                <TextBlock Text="内部 Master" FontSize="10" Foreground="#FF7A8490" />
+                                <TextBlock Text="内部 Master" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" />
 
                                 <Grid Margin="0,3,0,0">
                                     <Grid.ColumnDefinitions>
@@ -678,11 +678,11 @@
                                         <TextBlock.Style>
                                             <Style TargetType="TextBlock">
                                                 <Setter Property="Text" Value="&#xE7BA;" />
-                                                <Setter Property="Foreground" Value="#FF5D6570" />
+                                                <Setter Property="Foreground" Value="{DynamicResource FaintTextBrush}" />
                                                 <Style.Triggers>
                                                     <DataTrigger Binding="{Binding MasterTapPublished}" Value="True">
                                                         <Setter Property="Text" Value="&#xE73E;" />
-                                                        <Setter Property="Foreground" Value="#FF6FCF97" />
+                                                        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
                                                     </DataTrigger>
                                                 </Style.Triggers>
                                             </Style>
@@ -690,12 +690,12 @@
                                     </TextBlock>
 
                                     <TextBlock Grid.Column="1" Margin="4,0,0,0" FontSize="9"
-                                               Foreground="#FF6F7A88" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource FaintTextBrush}" TextWrapping="Wrap"
                                                AutomationProperties.AutomationId="WenMasterTap"
                                                Text="{Binding MasterTapText}" />
                                 </Grid>
 
-                                <TextBlock FontSize="9" Foreground="#FF5F6A78" TextWrapping="Wrap" Margin="0,4,0,0"
+                                <TextBlock FontSize="9" Foreground="{DynamicResource FaintTextBrush}" TextWrapping="Wrap" Margin="0,4,0,0"
                                            Text="OBS 里用「应用程序音频捕获」选中 WEN 自己的进程，拿到的就是这段 Master，不需要虚拟线缆。要在进程内读样本，用上面这块共享内存（协议 v1）。" />
                             </StackPanel>
                         </Grid>
@@ -730,7 +730,7 @@
             </Grid.ColumnDefinitions>
 
             <TextBlock Grid.Column="0" Text="其他已发现的应用（无近期音频活动）"
-                       FontSize="10" Foreground="#FF6A6A6A" VerticalAlignment="Center"
+                       FontSize="10" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center"
                        Margin="0,0,10,0" />
 
             <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Auto"
@@ -748,15 +748,15 @@
 
         <!-- Diagnostics: folded away, because a console is not a log. -->
         <Border Grid.Row="3" Margin="0,8,0,0" Padding="10,8" CornerRadius="6"
-                Background="#FF20252C" BorderBrush="#FF2C333C" BorderThickness="1"
+                Background="{DynamicResource SurfaceAltBrush}" BorderBrush="{DynamicResource SoftEdgeBrush}" BorderThickness="1"
                 Visibility="{Binding IsChecked, ElementName=DiagnosticsToggle, Converter={StaticResource BoolToVis}}">
             <TextBlock Text="{Binding DiagnosticsText}"
-                       FontSize="10.5" Foreground="#FF7A8490"
+                       FontSize="10.5" Foreground="{DynamicResource MutedTextBrush}"
                        TextWrapping="Wrap" LineHeight="16" />
         </Border>
 
         <TextBlock Grid.Row="4" Margin="0,8,0,0"
                    Text="关闭窗口只是隐藏；WEN 仍在后台运行，请从托盘图标退出。"
-                   FontSize="10.5" Foreground="#FF6A6A6A" />
+                   FontSize="10.5" Foreground="{DynamicResource MutedTextBrush}" />
     </Grid>
 </Window>

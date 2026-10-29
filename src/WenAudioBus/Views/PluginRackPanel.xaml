@@ -36,9 +36,9 @@
                 </Grid.ColumnDefinitions>
 
                 <StackPanel Grid.Column="0">
-                    <TextBlock Text="{Binding DisplayName}" FontSize="11.5" Foreground="#FFDCDCDC"
+                    <TextBlock Text="{Binding DisplayName}" FontSize="11.5" Foreground="{DynamicResource TextBrush}"
                                TextTrimming="CharacterEllipsis" />
-                    <TextBlock Text="{Binding DetailText}" FontSize="9.5" Foreground="#FF6F7A88"
+                    <TextBlock Text="{Binding DetailText}" FontSize="9.5" Foreground="{DynamicResource FaintTextBrush}"
                                TextTrimming="CharacterEllipsis" Margin="0,1,0,0" />
                 </StackPanel>
 
@@ -76,7 +76,7 @@
                 </Grid.ColumnDefinitions>
 
                 <TextBlock Grid.Column="0" Text="{Binding Title}" FontSize="10"
-                           Foreground="#FF9AA3B0" TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource SubTextBrush}" TextTrimming="CharacterEllipsis"
                            VerticalAlignment="Center" ToolTip="{Binding Title}" />
 
                 <Slider Grid.Column="1" Style="{StaticResource RackParameterSlider}"
@@ -84,7 +84,7 @@
                         Value="{Binding Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
 
                 <TextBlock Grid.Column="2" Text="{Binding DisplayValue}" FontSize="10"
-                           Foreground="#FF8E97A6" TextAlignment="Right"
+                           Foreground="{DynamicResource SubTextBrush}" TextAlignment="Right"
                            VerticalAlignment="Center" />
             </Grid>
         </DataTemplate>
@@ -92,7 +92,7 @@
         <!-- One plugin on the selected chain. -->
         <DataTemplate x:Key="RackPluginTemplate">
             <Border Margin="0,0,0,6" Padding="8,6" CornerRadius="5"
-                    Background="#FF232830" BorderBrush="#FF323A46" BorderThickness="1">
+                    Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1">
                 <StackPanel>
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -101,17 +101,17 @@
                         </Grid.ColumnDefinitions>
 
                         <TextBlock Grid.Column="0" Text="{Binding Name}" FontSize="11.5"
-                                   FontWeight="SemiBold" Foreground="#FFDCDCDC"
+                                   FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"
                                    TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" />
 
                         <TextBlock Grid.Column="1" Text="{Binding StateText}" FontSize="10"
-                                   Foreground="#FF6FCF97" Margin="8,0,0,0" />
+                                   Foreground="{DynamicResource AccentBrush}" Margin="8,0,0,0" />
                     </Grid>
 
-                    <TextBlock Text="{Binding LatencyText}" FontSize="9.5" Foreground="#FF7A8490"
+                    <TextBlock Text="{Binding LatencyText}" FontSize="9.5" Foreground="{DynamicResource MutedTextBrush}"
                                Margin="0,2,0,0" />
 
-                    <TextBlock Text="{Binding StatusText}" FontSize="9.5" Foreground="#FFD08A5A"
+                    <TextBlock Text="{Binding StatusText}" FontSize="9.5" Foreground="{DynamicResource WarningBrush}"
                                Margin="0,2,0,0" TextWrapping="Wrap">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">
@@ -156,15 +156,15 @@
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
 
-                        <TextBlock Grid.Column="0" Text="延迟修正" FontSize="9.5" Foreground="#FF7A8490"
+                        <TextBlock Grid.Column="0" Text="延迟修正" FontSize="9.5" Foreground="{DynamicResource MutedTextBrush}"
                                    VerticalAlignment="Center" Margin="0,0,6,0" />
                         <TextBox Grid.Column="1" Style="{StaticResource RackNumberBox}"
                                  Text="{Binding LatencyOverrideText, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
                                  ToolTip="毫秒；留空表示不修正" />
-                        <TextBlock Grid.Column="2" Text="ms" FontSize="9.5" Foreground="#FF7A8490"
+                        <TextBlock Grid.Column="2" Text="ms" FontSize="9.5" Foreground="{DynamicResource MutedTextBrush}"
                                    VerticalAlignment="Center" Margin="4,0,0,0" />
                         <TextBlock Grid.Column="3" Text="{Binding LatencySourceText}" FontSize="9.5"
-                                   Foreground="#FF5F6874" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource FaintTextBrush}" VerticalAlignment="Center"
                                    Margin="8,0,0,0" TextTrimming="CharacterEllipsis" />
                     </Grid>
 
@@ -184,7 +184,7 @@
                         <ItemsControl ItemsSource="{Binding Parameters}"
                                       ItemTemplate="{StaticResource RackParameterTemplate}" />
 
-                        <TextBlock Text="{Binding NoParametersText}" FontSize="9.5" Foreground="#FF6A6A6A">
+                        <TextBlock Text="{Binding NoParametersText}" FontSize="9.5" Foreground="{DynamicResource MutedTextBrush}">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock">
                                     <Setter Property="Visibility" Value="Collapsed" />
@@ -202,7 +202,7 @@
         </DataTemplate>
     </UserControl.Resources>
 
-    <Border Background="#FF1F242B" BorderBrush="#FF323A46" BorderThickness="1"
+    <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1"
             CornerRadius="6" Padding="10">
         <Grid>
             <Grid.RowDefinitions>
@@ -222,10 +222,10 @@
                 </Grid.ColumnDefinitions>
 
                 <TextBlock Grid.Column="0" Text="插件链" FontSize="13" FontWeight="SemiBold"
-                           Foreground="#FFCFCFCF" VerticalAlignment="Center" />
+                           Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
 
                 <TextBlock Grid.Column="1" Text="{Binding ScanText}" FontSize="9.5"
-                           Foreground="#FF6F7A88" Margin="10,0,10,0"
+                           Foreground="{DynamicResource FaintTextBrush}" Margin="10,0,10,0"
                            ToolTip="{Binding ScanTooltip}"
                            VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
 
@@ -269,10 +269,10 @@
                         </Grid.ColumnDefinitions>
 
                         <TextBlock Grid.Column="0" Text="音源输入" FontSize="11" FontWeight="SemiBold"
-                                   Foreground="#FF9AA3B0" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource SubTextBrush}" VerticalAlignment="Center"
                                    AutomationProperties.AutomationId="WenRackSourceHeader" />
 
-                        <TextBlock Grid.Column="1" FontSize="9.5" Foreground="#FF5F6874"
+                        <TextBlock Grid.Column="1" FontSize="9.5" Foreground="{DynamicResource FaintTextBrush}"
                                    Margin="6,0,0,0" VerticalAlignment="Center"
                                    HorizontalAlignment="Right">
                             <Run Text="{Binding SourceCount, Mode=OneWay}" />
@@ -280,7 +280,7 @@
                         </TextBlock>
                     </Grid>
 
-                    <Border Grid.Row="1" Background="#FF1B1E24" CornerRadius="4" Padding="2">
+                    <Border Grid.Row="1" Background="{DynamicResource ChromeBrush}" CornerRadius="4" Padding="2">
                         <ListBox ItemsSource="{Binding Chains}"
                                  SelectedItem="{Binding SelectedChain, Mode=TwoWay}"
                                  ItemTemplate="{StaticResource RackChainTemplate}"
@@ -301,7 +301,7 @@
                     <GridSplitter.Template>
                         <ControlTemplate TargetType="GridSplitter">
                             <Border Background="Transparent" Padding="2,0,2,0">
-                                <Border Background="#FF333B46" Width="1"
+                                <Border Background="{DynamicResource DividerBrush}" Width="1"
                                         HorizontalAlignment="Center" CornerRadius="0.5" />
                             </Border>
                         </ControlTemplate>
@@ -326,9 +326,9 @@
 
                         <StackPanel Grid.Column="0">
                             <TextBlock Text="{Binding SelectedChainTitle}" FontSize="12"
-                                       FontWeight="SemiBold" Foreground="#FFDCDCDC"
+                                       FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"
                                        TextTrimming="CharacterEllipsis" />
-                            <TextBlock FontSize="9.5" Foreground="#FF7A8490" Margin="0,1,0,0"
+                            <TextBlock FontSize="9.5" Foreground="{DynamicResource MutedTextBrush}" Margin="0,1,0,0"
                                        TextTrimming="CharacterEllipsis">
                                 <Run Text="{Binding SelectedChain.Chain.TotalLatencyText, Mode=OneWay}" />
                                 <Run Text="  ·  " />
@@ -338,10 +338,10 @@
 
                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
                             <TextBlock Text="{Binding AlignmentText}" FontSize="9.5"
-                                       Foreground="#FF6F7A88" TextAlignment="Right"
+                                       Foreground="{DynamicResource FaintTextBrush}" TextAlignment="Right"
                                        TextTrimming="CharacterEllipsis" MaxWidth="220" />
                             <TextBlock Text="{Binding GraphText}" FontSize="9.5"
-                                       Foreground="#FF5F6874" TextAlignment="Right"
+                                       Foreground="{DynamicResource FaintTextBrush}" TextAlignment="Right"
                                        TextTrimming="CharacterEllipsis" MaxWidth="220" />
                         </StackPanel>
                     </Grid>
@@ -363,7 +363,7 @@
                         compressor plugin on the chain must never both process the same signal.
                     -->
                     <Border Grid.Row="2" Margin="0,8,0,0" Padding="8,6" CornerRadius="5"
-                            Background="#FF232830" BorderBrush="#FF323A46" BorderThickness="1">
+                            Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1">
                         <Border.Style>
                             <Style TargetType="Border">
                                 <Setter Property="Visibility" Value="Collapsed" />
@@ -383,11 +383,11 @@
                                 </Grid.ColumnDefinitions>
 
                                 <TextBlock Grid.Column="0" Text="输出压缩" FontSize="11.5"
-                                           FontWeight="SemiBold" Foreground="#FFDCDCDC"
+                                           FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"
                                            VerticalAlignment="Center" />
 
                                 <TextBlock Grid.Column="1" Text="{Binding OutputModeText}" FontSize="9.5"
-                                           Foreground="#FF6F7A88" Margin="8,0,0,0"
+                                           Foreground="{DynamicResource FaintTextBrush}" Margin="8,0,0,0"
                                            VerticalAlignment="Center" TextWrapping="Wrap" />
                             </Grid>
 
@@ -409,7 +409,7 @@
                                 nothing at all.
                             -->
                             <Border Margin="0,6,0,0" Padding="6,4" CornerRadius="4"
-                                    Background="#FF2C2620" BorderBrush="#FF4A3F2A" BorderThickness="1">
+                                    Background="{DynamicResource WarningWellBrush}" BorderBrush="{DynamicResource WarningEdgeBrush}" BorderThickness="1">
                                 <Border.Style>
                                     <Style TargetType="Border">
                                         <Setter Property="Visibility" Value="Collapsed" />
@@ -423,7 +423,7 @@
 
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="{Binding LevelHintText}" FontSize="9.5"
-                                               Foreground="#FFD8C8A8" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource WarningTextBrush}" VerticalAlignment="Center"
                                                TextWrapping="Wrap" MaxWidth="230" />
                                     <Button Content="一键平衡" Style="{StaticResource RackMiniButton}"
                                             Margin="8,0,0,0" Click="OnApplyLevelHint"
@@ -471,7 +471,7 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
 
-                                    <TextBlock Grid.Column="0" Text="强度" FontSize="9.5" Foreground="#FF7A8490"
+                                    <TextBlock Grid.Column="0" Text="强度" FontSize="9.5" Foreground="{DynamicResource MutedTextBrush}"
                                                VerticalAlignment="Center" />
 
                                     <controls:ClickSlider Grid.Column="1" Height="18"
@@ -481,7 +481,7 @@
                                                           ToolTip="一个旋钮：同时设定阈值、比率、起始/释放和补偿量" />
 
                                     <TextBlock Grid.Column="2" Text="{Binding ReductionText}" FontSize="9.5"
-                                               Foreground="#FF8E97A6" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource SubTextBrush}" VerticalAlignment="Center"
                                                Margin="8,0,0,0" />
                                 </Grid>
 
@@ -490,7 +490,7 @@
                                     also holds plugins. WEN says what it sees rather than reaching in and
                                     rewriting the user's chain.
                                 -->
-                                <TextBlock Margin="0,4,0,0" FontSize="9.5" Foreground="#FFE0B47A"
+                                <TextBlock Margin="0,4,0,0" FontSize="9.5" Foreground="{DynamicResource WarningTextBrush}"
                                            TextWrapping="Wrap"
                                            Text="主链上还有插件。若其中有压缩器，它会和内置压缩器同时工作——请二选一。">
                                     <TextBlock.Style>
@@ -512,14 +512,14 @@
                                         <ColumnDefinition Width="52" />
                                     </Grid.ColumnDefinitions>
 
-                                    <TextBlock Grid.Column="0" Text="阈值" FontSize="9.5" Foreground="#FF7A8490"
+                                    <TextBlock Grid.Column="0" Text="阈值" FontSize="9.5" Foreground="{DynamicResource MutedTextBrush}"
                                                VerticalAlignment="Center" />
                                     <Slider Grid.Column="1" Style="{StaticResource RackParameterSlider}"
                                             Minimum="-60" Maximum="0"
                                             Value="{Binding ThresholdDb, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                             ToolTip="超过这个电平就开始压。越接近 0，压得越早。" />
                                     <TextBlock Grid.Column="2" Text="{Binding ThresholdDb, StringFormat={}{0:0} dB}"
-                                               FontSize="9.5" Foreground="#FF8E97A6"
+                                               FontSize="9.5" Foreground="{DynamicResource SubTextBrush}"
                                                TextAlignment="Right" VerticalAlignment="Center" />
                                 </Grid>
 
@@ -530,14 +530,14 @@
                                         <ColumnDefinition Width="52" />
                                     </Grid.ColumnDefinitions>
 
-                                    <TextBlock Grid.Column="0" Text="比率" FontSize="9.5" Foreground="#FF7A8490"
+                                    <TextBlock Grid.Column="0" Text="比率" FontSize="9.5" Foreground="{DynamicResource MutedTextBrush}"
                                                VerticalAlignment="Center" />
                                     <Slider Grid.Column="1" Style="{StaticResource RackParameterSlider}"
                                             Minimum="1" Maximum="20"
                                             Value="{Binding Ratio, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                             ToolTip="超过阈值后压多少：1 等于不压，越大越狠。" />
                                     <TextBlock Grid.Column="2" Text="{Binding Ratio, StringFormat={}{0:0.0}:1}"
-                                               FontSize="9.5" Foreground="#FF8E97A6"
+                                               FontSize="9.5" Foreground="{DynamicResource SubTextBrush}"
                                                TextAlignment="Right" VerticalAlignment="Center" />
                                 </Grid>
 
@@ -548,14 +548,14 @@
                                         <ColumnDefinition Width="52" />
                                     </Grid.ColumnDefinitions>
 
-                                    <TextBlock Grid.Column="0" Text="补偿" FontSize="9.5" Foreground="#FF7A8490"
+                                    <TextBlock Grid.Column="0" Text="补偿" FontSize="9.5" Foreground="{DynamicResource MutedTextBrush}"
                                                VerticalAlignment="Center" />
                                     <Slider Grid.Column="1" Style="{StaticResource RackParameterSlider}"
                                             Minimum="0" Maximum="24"
                                             Value="{Binding MakeupDb, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                             ToolTip="压完整体抬回来多少，避免只是变小声。" />
                                     <TextBlock Grid.Column="2" Text="{Binding MakeupDb, StringFormat={}{0:0.0} dB}"
-                                               FontSize="9.5" Foreground="#FF8E97A6"
+                                               FontSize="9.5" Foreground="{DynamicResource SubTextBrush}"
                                                TextAlignment="Right" VerticalAlignment="Center" />
                                 </Grid>
                             </StackPanel>
@@ -591,7 +591,7 @@
                                           ItemTemplate="{StaticResource RackPluginTemplate}" />
 
                             <TextBlock Text="{Binding SelectedChain.Chain.EmptyText}" FontSize="10"
-                                       Foreground="#FF6A6A6A" Margin="0,4,0,0">
+                                       Foreground="{DynamicResource MutedTextBrush}" Margin="0,4,0,0">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock">
                                         <Setter Property="Visibility" Value="Collapsed" />
@@ -614,13 +614,13 @@
                 The refusals are named here so an incomplete chain is visible, not silent.
             -->
             <TextBlock Grid.Row="1" Text="{Binding SnapshotProblemsText}" FontSize="9.5"
-                       Foreground="#FFD9A441" Margin="0,6,0,0" TextWrapping="Wrap"
+                       Foreground="{DynamicResource WarningBrush}" Margin="0,6,0,0" TextWrapping="Wrap"
                        ToolTip="{Binding SnapshotProblemsText}"
                        Visibility="{Binding HasSnapshotProblems, Converter={StaticResource BoolToVis}}" />
 
             <!-- Status: load failures, refusals, restore results. -->
             <TextBlock Grid.Row="3" Text="{Binding StatusText}" FontSize="9.5"
-                       Foreground="#FFD08A5A" Margin="0,8,0,0" TextWrapping="Wrap">
+                       Foreground="{DynamicResource WarningBrush}" Margin="0,8,0,0" TextWrapping="Wrap">
                 <TextBlock.Style>
                     <Style TargetType="TextBlock">
                         <Setter Property="Visibility" Value="Visible" />
@@ -642,7 +642,7 @@
                 creates, so the plugin still runs in its own process.
             -->
             <Border x:Name="EditorPane" Grid.Row="1" Margin="0,10,0,0" Visibility="Collapsed"
-                    Background="#FF171A20" BorderBrush="#FF2A313A" BorderThickness="1"
+                    Background="{DynamicResource WellBrush}" BorderBrush="{DynamicResource RaisedBrush}" BorderThickness="1"
                     CornerRadius="4">
                 <Grid>
                     <Grid.RowDefinitions>
@@ -657,7 +657,7 @@
                         </Grid.ColumnDefinitions>
 
                         <TextBlock x:Name="EditorTitle" Grid.Column="0" FontSize="11.5"
-                                   Foreground="#FFDCDCDC" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"
                                    TextTrimming="CharacterEllipsis" />
 
                         <StackPanel Grid.Column="1" Orientation="Horizontal">
@@ -670,7 +670,7 @@
                     </Grid>
 
                     <Border x:Name="EditorSurface" Grid.Row="1" Margin="8,0,8,8"
-                            Background="#FF12151A" ClipToBounds="True" />
+                            Background="{DynamicResource WellBrush}" ClipToBounds="True" />
                 </Grid>
             </Border>
         </Grid>

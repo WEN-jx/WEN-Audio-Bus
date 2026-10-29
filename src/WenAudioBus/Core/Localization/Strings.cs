@@ -120,7 +120,15 @@ public sealed class Strings : INotifyPropertyChanged
         ["Settings.Language.Note"] = new(
             "切换后立即生效，不需要重启。",
             "Takes effect immediately; no restart."),
+        ["Settings.Theme"] = new("外观", "Look"),
+        ["Settings.Theme.System"] = new("跟随系统", "Follow Windows"),
+        ["Settings.Theme.Dark"] = new("深色", "Dark"),
+        ["Settings.Theme.Light"] = new("浅色", "Light"),
+        ["Settings.Theme.Note"] = new(
+            "只改颜色，不改大小和位置，正在处理的声音不会中断。",
+            "Changes colours only, not sizes or positions, and does not interrupt what is playing."),
         ["Settings.Startup"] = new("开机时启动", "Start with Windows"),
+        ["Settings.Startup.Failed"] = new("没能修改开机启动项", "Could not change the startup entry"),
         ["Settings.Startup.Note"] = new(
             "关闭后 WEN 不会随 Windows 启动，但仍可从开始菜单打开。",
             "When off, WEN does not start with Windows but can still be opened from the Start menu."),

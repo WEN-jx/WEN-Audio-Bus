@@ -2,6 +2,8 @@ using System.ComponentModel;
 using System.Windows.Media;
 using WenAudioBus.Core.Audio;
 
+using WenAudioBus.Core.Theming;
+
 namespace WenAudioBus.ViewModels;
 
 /// <summary>
@@ -28,8 +30,8 @@ namespace WenAudioBus.ViewModels;
 /// </remarks>
 internal sealed class InputChannelViewModel : INotifyPropertyChanged
 {
-    private static readonly Brush PresentBrush = Freeze("#FFDCDCDC");
-    private static readonly Brush GoneBrush = Freeze("#FF6A6A6A");
+    private static SolidColorBrush PresentBrush => PaletteBrushes.For("TextBrush");
+    private static SolidColorBrush GoneBrush => PaletteBrushes.For("FaintTextBrush");
 
     private float _volume = 1f;
     private bool _mute;
@@ -195,10 +197,4 @@ internal sealed class InputChannelViewModel : INotifyPropertyChanged
     private void Raise(string? propertyName)
         => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
 
-    private static Brush Freeze(string hex)
-    {
-        var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
-        brush.Freeze();
-        return brush;
-    }
 }

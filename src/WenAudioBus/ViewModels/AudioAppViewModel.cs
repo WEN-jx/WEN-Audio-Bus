@@ -6,6 +6,8 @@ using WenAudioBus.Core.Apps;
 using WenAudioBus.Core.Dsp.Stages;
 using WenAudioBus.Platform;
 
+using WenAudioBus.Core.Theming;
+
 namespace WenAudioBus.ViewModels;
 
 /// <summary>
@@ -28,14 +30,14 @@ namespace WenAudioBus.ViewModels;
 /// </remarks>
 internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
 {
-    private static readonly Brush PlayingBrush = Freeze("#FF6FCF97");
-    private static readonly Brush InactiveBrush = Freeze("#FFD9A441");
-    private static readonly Brush IdleBrush = Freeze("#FF8A8A8A");
-    private static readonly Brush ExitedBrush = Freeze("#FF5C5C5C");
-    private static readonly Brush EnabledBrush = Freeze("#FFCFCFCF");
-    private static readonly Brush DisabledBrush = Freeze("#FF5C5C5C");
-    private static readonly Brush ChainOnBrush = Freeze("#FF6FCF97");
-    private static readonly Brush ChainOffBrush = Freeze("#FF7A8490");
+    private static SolidColorBrush PlayingBrush => PaletteBrushes.For("AccentBrush");
+    private static SolidColorBrush InactiveBrush => PaletteBrushes.For("WarningBrush");
+    private static SolidColorBrush IdleBrush => PaletteBrushes.For("MutedTextBrush");
+    private static SolidColorBrush ExitedBrush => PaletteBrushes.For("FaintTextBrush");
+    private static SolidColorBrush EnabledBrush => PaletteBrushes.For("TextBrush");
+    private static SolidColorBrush DisabledBrush => PaletteBrushes.For("FaintTextBrush");
+    private static SolidColorBrush ChainOnBrush => PaletteBrushes.For("AccentBrush");
+    private static SolidColorBrush ChainOffBrush => PaletteBrushes.For("MutedTextBrush");
 
     private readonly Action<string?, float> _setVolume;
     private readonly Action<string?, bool> _setMute;
@@ -1126,10 +1128,4 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
         Raise(nameof(FaderAvailable));
     }
 
-    private static Brush Freeze(string hex)
-    {
-        var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
-        brush.Freeze();
-        return brush;
-    }
 }

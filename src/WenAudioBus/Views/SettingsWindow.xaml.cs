@@ -26,6 +26,30 @@ public partial class SettingsWindow : Window
         // a switch every row has to be asked again - including the one that was just selected.
         LanguageBox.Items.Refresh();
         LanguageBox.SelectedItem = (DataContext as ViewModels.SettingsViewModel)?.SelectedLanguage;
+
+        // The look list names itself in the same table, so it changes with the language too. It is
+        // checked for null because selecting a language while the window is still being built can
+        // reach this handler before the second list exists.
+        if (ThemeBox is null)
+        {
+            return;
+        }
+
+        ThemeBox.Items.Refresh();
+        ThemeBox.SelectedItem = (DataContext as ViewModels.SettingsViewModel)?.SelectedTheme;
+    }
+
+    private void OnThemeChanged(object sender, SelectionChangedEventArgs e)
+    {
+        // The palette has already been swapped by the model. Refreshing the list is only so the
+        // selection stays on the row the user clicked while the rows redraw in the new colours.
+        if (LanguageBox is not null)
+        {
+            LanguageBox.Items.Refresh();
+        }
+
+        ThemeBox.Items.Refresh();
+        ThemeBox.SelectedItem = (DataContext as ViewModels.SettingsViewModel)?.SelectedTheme;
     }
 
     private void OnOpenFolder(object sender, RoutedEventArgs e)
