@@ -123,8 +123,45 @@
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
 
-                        <TextBlock Grid.Row="0" Text="{Binding [Label.Volume], Source={x:Static loc:Strings.Current}}"
-                                   FontSize="9" Foreground="{DynamicResource MutedTextBrush}" TextAlignment="Center" />
+                        <!--
+                            V3-12: the one mark that answers "I added a plugin and nothing
+                            happened". CaptureActive is true only while WEN carries this
+                            application's audio; when it is false the fader is the Windows
+                            session volume and the chain is not in the path, so the plugin
+                            genuinely cannot change what is heard. Saying so on the strip is
+                            the difference between a bug report and a diagnosis.
+
+                            The two pills share the slot because they cannot both be true: an
+                            application is either carried or it is not. Same height, same place,
+                            so the fader never moves because a mark appeared.
+                        -->
+                        <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Center">
+                            <TextBlock Text="{Binding [Label.Volume], Source={x:Static loc:Strings.Current}}"
+                                       FontSize="9" Foreground="{DynamicResource MutedTextBrush}"
+                                       VerticalAlignment="Center" />
+
+                            <Border Margin="4,0,0,0" CornerRadius="6" Padding="4,0"
+                                    VerticalAlignment="Center"
+                                    Background="{DynamicResource AccentWellBrush}"
+                                    BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1"
+                                    ToolTip="{Binding [Tip.Processing], Source={x:Static loc:Strings.Current}}"
+                                    Visibility="{Binding CaptureActive, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="{Binding [Badge.Processing], Source={x:Static loc:Strings.Current}}"
+                                           FontSize="7.5" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource AccentBrightBrush}" />
+                            </Border>
+
+                            <Border Margin="4,0,0,0" CornerRadius="6" Padding="4,0"
+                                    VerticalAlignment="Center"
+                                    Background="{DynamicResource ConsoleBrush}"
+                                    BorderBrush="{DynamicResource WarningBrush}" BorderThickness="1"
+                                    ToolTip="{Binding ChainNote}"
+                                    Visibility="{Binding ChainInactive, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="{Binding [Badge.NotCarried], Source={x:Static loc:Strings.Current}}"
+                                           FontSize="7.5" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource WarningBrush}" />
+                            </Border>
+                        </StackPanel>
 
                         <!-- A groove, so the filled part of the fader reads as travel. -->
                         <Border Grid.Row="1" Margin="0,3,0,0" CornerRadius="4" Padding="0,6"

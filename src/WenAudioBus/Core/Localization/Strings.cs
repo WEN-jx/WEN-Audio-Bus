@@ -213,6 +213,24 @@ public sealed class Strings : INotifyPropertyChanged
         ["Label.Volume"] = new(
             "音量",
             "Volume"),
+        ["Badge.Processing"] = new(
+            "WEN 处理中",
+            "WEN is processing this"),
+        ["Badge.NotCarried"] = new(
+            "插件未生效",
+            "plugin not in path"),
+        ["Tip.NotCarried"] = new(
+            "这个应用上挂着插件，但 WEN 没能把它接过来，所以插件此刻不在声音的通路上：你听到的还是 Windows 原样放出来的声音。"
+            + "常见原因是它用独占模式打开了声卡、它播的设备不是当前的默认设备，或者 Windows 没有把这个应用的音量交出来",
+            "This application has plugins on it, but WEN could not take it over, so the chain is not "
+            + "in the audio path: what you hear is still Windows playing it untouched. The usual "
+            + "causes are the application holding the device in exclusive mode, playing to a device "
+            + "that is not the current default, or a session whose volume Windows does not hand out"),
+        ["Tip.Processing"] = new(
+            "WEN 已经把这个应用的声音接过来：原声被压到听不见，你听到的是过完插件链之后的结果。没有这个标记，说明还没接过来，插件不会改变你听到的声音",
+            "WEN has taken this application's audio over: the original is lowered out of hearing and "
+            + "what you hear has been through the plugin chain. Without this mark it has not been "
+            + "taken over, and plugins will not change what you hear"),
         ["Label.SystemVolume"] = new(
             "系统主音量",
             "System volume"),

@@ -72,6 +72,7 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
     private bool _volumeAvailable;
     private bool _isMixerEligible;
     private string _controlNote = string.Empty;
+    private string _chainNote = string.Empty;
     private string _controlBadge = string.Empty;
     private float _volume = 1f;
 
@@ -385,6 +386,37 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
     }
 
     public bool HasControlNote => _controlNote.Length > 0;
+
+    /// <summary>
+    /// Why this application's chain is not in the audio path, when it has one and is not.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A chain that is loaded but not carried is the failure the user reports as "the plugin does
+    /// nothing": the rack opens, the controls move, and the sound is untouched because Windows is
+    /// still playing the application straight to the device. There is no way to tell that from a
+    /// broken plugin by listening, so the reason has to be on the strip.
+    /// </para>
+    /// <para>
+    /// Empty when there is nothing to explain: no chain, or a chain that is being carried. Set by
+    /// the mixer after each pass, because that is the only place that knows which applications it
+    /// asked for and which ones it got.
+    /// </para>
+    /// </remarks>
+    public string ChainNote
+    {
+        get => _chainNote;
+        internal set
+        {
+            if (Set(ref _chainNote, value))
+            {
+                Raise(nameof(ChainInactive));
+            }
+        }
+    }
+
+    /// <summary>True when a loaded chain is not in the path.</summary>
+    public bool ChainInactive => _chainNote.Length > 0;
 
     public Brush VolumeBrush => _volumeAvailable ? EnabledBrush : DisabledBrush;
 

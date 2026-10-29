@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Data;
 using WenAudioBus.Controls;
 using WenAudioBus.Core.Theming;
 
@@ -33,6 +34,7 @@ internal static class V3WindowChecks
         yield return EveryTemplateCanBeExpanded();
         yield return EveryWindowCanBeShown();
         yield return FaderStandsAndLiesDown();
+        yield return ChannelSaysWhetherItIsCarried();
         yield return NoTemplateLooksForwardToItsOwnFile();
     }
 
@@ -283,6 +285,205 @@ internal static class V3WindowChecks
             : CaseVerdict.Fail(string.Join("; ", problems), evidence);
     }
 
+    /// <summary>
+    /// The strip has to say whether the plugin chain is in the path at all.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Why this exists.</b> The product can be running, the plugin can be loaded, the rack can
+    /// show its controls, and the sound can still be untouched — because the application was never
+    /// taken over and Windows is still playing it straight to the device. From the outside that is
+    /// indistinguishable from a broken plugin, and it is the report this check answers: "I inserted
+    /// it and nothing happened".
+    /// </para>
+    /// <para>
+    /// <b>What it does instead.</b> It expands the compact channel template, finds the element whose
+    /// visibility is bound to <c>CaptureActive</c>, and reads it three ways: silent when nothing is
+    /// carried, visible when something is, and carrying the sentence that explains the difference.
+    /// A mark that is always visible would be worse than none - it would claim processing that is
+    /// not happening.
+    /// </para>
+    /// </remarks>
+    private static TestCase ChannelSaysWhetherItIsCarried() => new(
+        "V3-U-RUN-005",
+        "A channel says whether WEN carries its audio, and says so when a chain is out of the path",
+        CaseKind.Runtime,
+        "The theme dictionaries are loaded and the channel template can be expanded.",
+        "Expand the channel template, find the elements bound to CaptureActive and to ChainInactive, "
+        + "and read each one's visibility with its own flag off and then on, plus its tooltip.",
+        "The carried mark is Collapsed until the application is carried and Visible once it is, with "
+        + "the sentence about the chain on it. The not-carried mark is Collapsed when there is nothing "
+        + "to explain and Visible when a loaded chain is out of the path, carrying the reason. Without "
+        + "the second one a chain that is not in the path is indistinguishable from a broken plugin.",
+        ctx =>
+        {
+            try
+            {
+                return MeasureCarriedMark(ctx);
+            }
+            catch (Exception ex)
+            {
+                return CaseVerdict.Fail($"{ex.GetType().Name}: {ex.Message}");
+            }
+        });
+
+    private static CaseVerdict MeasureCarriedMark(VerifyContext ctx)
+    {
+        ProductTheme.Ensure();
+
+        DataTemplate? channel = null;
+
+        foreach (var dictionary in ProductTheme.Dictionaries)
+        {
+            if (dictionary["MixerChannelTemplate"] is DataTemplate found)
+            {
+                channel = found;
+                break;
+            }
+        }
+
+        if (channel is null)
+        {
+            return CaseVerdict.Fail("MixerChannelTemplate is not in either theme dictionary");
+        }
+
+        // The row goes on the template's root, the way the list does it: a strip inherits the
+        // application it shows, and bindings attach on the pass that follows.
+        var root = channel.LoadContent() as FrameworkElement;
+        if (root is null)
+        {
+            return CaseVerdict.Fail("the channel template's content is not an element");
+        }
+
+        var carriedMark = FindBoundTo(root, "CaptureActive");
+        var dormantMark = FindBoundTo(root, "ChainInactive");
+
+        if (carriedMark is null || dormantMark is null)
+        {
+            return CaseVerdict.Fail(
+                "the channel template is missing a mark: "
+                + $"capture={(carriedMark is null ? "absent" : "present")}, "
+                + $"chain={(dormantMark is null ? "absent" : "present")}");
+        }
+
+        var row = new ChainRowStub();
+        root.DataContext = row;
+        Pump();
+
+        var problems = new List<string>();
+        var evidence = new List<string>();
+
+        // Nothing carried, nothing to explain: neither light is on.
+        var quietCarried = carriedMark.Visibility;
+        var quietChain = dormantMark.Visibility;
+
+        // Carried: the green light, with the sentence about the chain.
+        row.CaptureActive = true;
+        Pump();
+        var carried = carriedMark.Visibility;
+
+        // A chain loaded and out of the path: the amber light carries the reason instead.
+        row.CaptureActive = false;
+        const string reason = "the session volume is not writable";
+        row.ChainNote = reason;
+        Pump();
+        var refused = dormantMark.Visibility;
+        var reasonTip = dormantMark.ToolTip as string ?? string.Empty;
+
+        var carriedTip = carriedMark.ToolTip as string ?? string.Empty;
+        var expectedTip = WenAudioBus.Core.Localization.Strings.Current["Tip.Processing"];
+
+        evidence.Add($"idle: capture {quietCarried}, chain {quietChain}");
+        evidence.Add($"carried: {carried}, tooltip {carriedTip.Length} chars");
+        evidence.Add($"out of the path: {refused}, tooltip \"{reasonTip}\"");
+
+        if (quietCarried != Visibility.Collapsed)
+        {
+            problems.Add($"with nothing carried the light is {quietCarried}, not Collapsed");
+        }
+
+        if (quietChain != Visibility.Collapsed)
+        {
+            problems.Add($"with nothing loaded the amber light is {quietChain}, not Collapsed");
+        }
+
+        if (carried != Visibility.Visible)
+        {
+            problems.Add($"with the channel carried the light is {carried}, not Visible");
+        }
+
+        if (!string.Equals(carriedTip, expectedTip, StringComparison.Ordinal))
+        {
+            problems.Add("the carried light's tooltip is not the processing sentence");
+        }
+
+        if (refused != Visibility.Visible)
+        {
+            problems.Add($"with a chain out of the path the amber light is {refused}, not Visible");
+        }
+
+        if (!string.Equals(reasonTip, reason, StringComparison.Ordinal))
+        {
+            problems.Add("the amber light does not carry the reason as its tooltip");
+        }
+
+        // The full mixer draws its own strip rather than using the theme's template, so its marks
+        // cannot be reached by expanding the dictionary; the source is checked for them instead.
+        var mixer = Path.Combine(ctx.ProductProjectDirectory, "Views", "MixerWindow.xaml");
+        var mixerSource = File.Exists(mixer) ? File.ReadAllText(mixer) : string.Empty;
+        var mixerSaysBoth = mixerSource.Contains("CaptureActive", StringComparison.Ordinal)
+                            && mixerSource.Contains("ChainInactive", StringComparison.Ordinal)
+                            && mixerSource.Contains("Badge.Processing", StringComparison.Ordinal)
+                            && mixerSource.Contains("Badge.NotCarried", StringComparison.Ordinal);
+
+        evidence.Add($"full mixer names both: {mixerSaysBoth}");
+
+        if (!mixerSaysBoth)
+        {
+            problems.Add("the full mixer's own strip does not carry both marks");
+        }
+
+        var text = string.Join(" || ", evidence);
+        ctx.WriteEvidence("v3-u-run-005-carried-mark.txt", text);
+
+        return problems.Count == 0
+            ? CaseVerdict.Pass("each light follows its own state and carries its own sentence", text)
+            : CaseVerdict.Fail(string.Join("; ", problems), text);
+    }
+
+    /// <summary>Lets the binding engine finish the work it queued for the data pass.</summary>
+    private static void Pump()
+        => System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(
+            static () => { },
+            System.Windows.Threading.DispatcherPriority.DataBind);
+
+    /// <summary>Finds the first element whose visibility is bound to the named path.</summary>
+    private static FrameworkElement? FindBoundTo(DependencyObject? node, string path)
+    {
+        if (node is null)
+        {
+            return null;
+        }
+
+        if (node is FrameworkElement element
+            && BindingOperations.GetBinding(element, UIElement.VisibilityProperty) is { } binding
+            && string.Equals(binding.Path?.Path, path, StringComparison.Ordinal))
+        {
+            return element;
+        }
+
+        foreach (var child in LogicalTreeHelper.GetChildren(node))
+        {
+            if (child is DependencyObject childNode
+                && FindBoundTo(childNode, path) is { } hit)
+            {
+                return hit;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>Finds a named element inside a template's expanded content.</summary>
     private static DependencyObject? FindByAutomationId(DependencyObject? node, string id)
     {
@@ -385,4 +586,55 @@ internal static class V3WindowChecks
             ? CaseVerdict.Pass($"{windows.Length} window(s) opened and closed: {evidence}", evidence)
             : CaseVerdict.Fail(string.Join(" | ", problems), evidence);
     }
+
+/// <summary>
+/// A row that only has to be carryable, so the binding that watches it can be read.
+/// </summary>
+/// <remarks>
+/// Public on purpose: WPF's binding engine reflects over the property's declaring type, and a
+/// property on a non-public type silently falls back to the default value - which here would be
+/// "visible", i.e. a false pass for the one thing this check exists to refuse.
+/// </remarks>
+public sealed class ChainRowStub : System.ComponentModel.INotifyPropertyChanged
+{
+    private bool _captureActive;
+    private string _chainNote = string.Empty;
+
+    public bool CaptureActive
+    {
+        get => _captureActive;
+        set
+        {
+            if (_captureActive == value)
+            {
+                return;
+            }
+
+            _captureActive = value;
+            Raise(nameof(CaptureActive));
+        }
+    }
+
+    public string ChainNote
+    {
+        get => _chainNote;
+        set
+        {
+            if (_chainNote == value)
+            {
+                return;
+            }
+
+            _chainNote = value;
+            Raise(nameof(ChainNote));
+            Raise(nameof(ChainInactive));
+        }
+    }
+
+    public bool ChainInactive => _chainNote.Length > 0;
+
+    public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+
+    private void Raise(string name) => PropertyChanged?.Invoke(this, new(name));
+}
 }

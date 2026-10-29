@@ -4,6 +4,7 @@ using System.Windows.Threading;
 using WenAudioBus.Core;
 using WenAudioBus.Core.Apps;
 using WenAudioBus.Core.Audio;
+using WenAudioBus.Core.Localization;
 using WenAudioBus.Core.Settings;
 
 namespace WenAudioBus.ViewModels;
@@ -1168,9 +1169,6 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
 
                 // A chain is what makes an application worth carrying; a fader past unity is the
                 // other reason, because Windows cannot go past 100% and WEN's gain only exists in
-                // the graph.
-                // A chain is what makes an application worth carrying; a fader past unity is the
-                // other reason, because Windows cannot go past 100% and WEN's gain only exists in
                 // the graph. V3-2 adds the two that have no Windows equivalent at all: a stereo
                 // balance and a solo, both of which live in the sum.
                 if (!row.WantsWen)
@@ -1254,7 +1252,15 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
 
             foreach (var row in _rows.Values)
             {
-                row.CaptureActive = _carried.Contains(row.Key);
+                bool carried = _carried.Contains(row.Key);
+                row.CaptureActive = carried;
+
+                // A chain that was asked for and not delivered is the one thing the user cannot
+                // hear the difference of: the rack is full, the sound is untouched. The strip says
+                // so instead of leaving them to guess.
+                row.ChainNote = carried || !wanted.Contains(row.Key)
+                    ? string.Empty
+                    : Strings.Current["Tip.NotCarried"];
             }
 
             if (active.Count == 0)
@@ -1267,7 +1273,6 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
             }
 
             Raise(nameof(DiagnosticsText));
-        Raise(nameof(MasterTapText));
             Raise(nameof(MasterTapText));
         }
         finally

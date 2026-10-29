@@ -571,6 +571,36 @@
                         </Style>
                     </Image.Style>
                 </Image>
+
+                <!--
+                    V3-12: whether WEN is actually carrying this application's audio.
+
+                    Seventy pixels cannot hold the words the full mixer puts beside the fader, so
+                    the same fact is a lamp on the icon's corner - a console's convention for
+                    "this channel is live". It is drawn over the icon, so it costs no layout, and
+                    the tooltip carries the sentence. Without it, a plugin that does not change
+                    what is heard looks like a broken plugin rather than an application that was
+                    never taken over.
+                -->
+                <Ellipse Width="9" Height="9"
+                         HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                         Fill="{DynamicResource AccentBrightBrush}"
+                         Stroke="{DynamicResource SurfaceBrush}" StrokeThickness="1.5"
+                         ToolTip="{Binding [Tip.Processing], Source={x:Static loc:Strings.Current}}"
+                         Visibility="{Binding CaptureActive, Converter={StaticResource BoolToVis}}" />
+
+                <!--
+                    The other half of the same lamp: a chain is loaded and is not in the path, so
+                    the light is amber rather than green and the tooltip is the whole sentence.
+                    The two never show at once - an application is carried or it is not - so they
+                    can share the corner without ever reading as two states at the same time.
+                -->
+                <Ellipse Width="9" Height="9"
+                         HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                         Fill="{DynamicResource WarningBrush}"
+                         Stroke="{DynamicResource SurfaceBrush}" StrokeThickness="1.5"
+                         ToolTip="{Binding ChainNote}"
+                         Visibility="{Binding ChainInactive, Converter={StaticResource BoolToVis}}" />
             </Grid>
 
             <!-- Single line, ellipsised, full name in the tooltip. -->
