@@ -351,6 +351,33 @@ public sealed class Strings : INotifyPropertyChanged
         ["Tip.Mute"] = new(
             "静音 / 取消静音",
             "Mute or unmute"),
+        ["Tip.Cancel"] = new(
+            "放弃这次选择，什么都不改",
+            "Abandon this choice and change nothing"),
+        ["Tip.InsertPlugin"] = new(
+            "把选中的插件放到刚才点到的那个空位上",
+            "Put the selected plugin into the empty slot that was clicked"),
+        ["Tip.AddToChain"] = new(
+            "把选中的插件加到当前这条链的末尾",
+            "Append the selected plugin to the end of the current chain"),
+        ["Tip.OpenDataFolder"] = new(
+            "在文件管理器里打开 WEN 存放设置和快照的文件夹",
+            "Open the folder where WEN keeps its settings and snapshots, in the file manager"),
+        ["Tip.CloseSettings"] = new(
+            "关闭设置。改过的东西已经存下了",
+            "Close settings. Anything changed here is already saved"),
+        ["Tip.SnapshotPick"] = new(
+            "直接选一个命名快照，选中即应用。要改名、换图标、删除或保存新的，用旁边的快照按钮",
+            "Pick a named snapshot and it is applied at once. Use the snapshot button beside it to "
+            + "rename one, change its icon, delete one, or save a new one"),
+        ["Tip.Solo"] = new(
+            "独奏：只留下打了 S 的通道。只对接入 WEN 的通道有效，打上就会把它接进来",
+            "Solo: keep only the channels marked S. It applies to channels WEN is processing, and "
+            + "switching it on brings this one in"),
+        ["Tip.StereoBalance"] = new(
+            "立体声平衡。这是平衡不是声像：只压低一侧，另一侧不动，不会把立体声合成单声道。会为此把该应用接入 WEN 的处理",
+            "Stereo balance. Balance, not pan: it lowers one side and leaves the other alone, so "
+            + "it never folds stereo into mono. Moving it brings the application into WEN's processing"),
         ["Tip.Diagnostics"] = new(
             "显示 / 隐藏诊断信息",
             "Show or hide diagnostics"),

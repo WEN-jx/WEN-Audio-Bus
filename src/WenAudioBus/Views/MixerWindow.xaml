@@ -69,6 +69,7 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
                     <!-- Icon, with a glyph stand-in when the shell could not supply one. -->
@@ -129,17 +130,32 @@
                         <Border Grid.Row="1" Margin="0,3,0,0" CornerRadius="4" Padding="0,6"
                                 HorizontalAlignment="Center"
                                 Background="{DynamicResource ConsoleBrush}">
-                            <controls:ClickSlider Width="46"
-                                                  AutomationProperties.AutomationId="WenChannelFader"
+                            <controls:ClickSlider AutomationProperties.AutomationId="WenChannelFader"
                                                   Value="{Binding Fader, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                   IsEnabled="{Binding FaderAvailable}"
                                                   ToolTip="{Binding [Tip.Fader], Source={x:Static loc:Strings.Current}}">
                                 <controls:ClickSlider.Style>
                                     <Style TargetType="controls:ClickSlider"
                                            BasedOn="{StaticResource ConsoleFaderSlider}">
+                                        <Setter Property="Width" Value="46" />
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding FaderAvailable}" Value="False">
                                                 <Setter Property="Opacity" Value="0.22" />
+                                            </DataTrigger>
+
+                                            <!--
+                                                V3-11: a strip too short for a standing fader
+                                                lays it down. The width goes with it, because a
+                                                fader on its side wants the strip's width rather
+                                                than a column of its own.
+                                            -->
+                                            <DataTrigger Binding="{Binding RelativeSource={RelativeSource Self}, Path=(controls:FaderLayout.Horizontal)}"
+                                                         Value="True">
+                                                <Setter Property="Orientation" Value="Horizontal" />
+                                                <Setter Property="Width" Value="NaN" />
+                                                <Setter Property="Height" Value="22" />
+                                                <Setter Property="Template"
+                                                        Value="{StaticResource ConsoleHorizontalFaderTemplate}" />
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
@@ -153,11 +169,42 @@
                                TextAlignment="Center" />
 
                     <!--
+                        V3-11: balance lives here and not on the compact strip.
+
+                        It is a slider and a reading, and the compact panel's seventy pixels
+                        cannot hold a fader, a slider and a number without crowding all three.
+                        This is also where it belongs by convention: next to the fader, and
+                        above the mute, in the order a console puts them.
+                    -->
+                    <Grid Grid.Row="5" Margin="0,4,0,0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <Slider Grid.Row="0" Height="12" Margin="2,0"
+                                AutomationProperties.AutomationId="WenChannelBalance"
+                                Minimum="-1" Maximum="1"
+                                SmallChange="0.02" LargeChange="0.1"
+                                TickFrequency="0.5" TickPlacement="BottomRight"
+                                IsSnapToTickEnabled="False"
+                                Value="{Binding Balance, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                IsEnabled="{Binding BalanceAvailable}"
+                                Foreground="{Binding BalanceBrush}"
+                                ToolTip="{Binding [Tip.StereoBalance], Source={x:Static loc:Strings.Current}}" />
+
+                        <TextBlock Grid.Row="1" Margin="0,1,0,0"
+                                   Text="{Binding BalanceText, Mode=OneWay}"
+                                   FontSize="8.5" Foreground="{Binding BalanceBrush}"
+                                   HorizontalAlignment="Center" />
+                    </Grid>
+
+                    <!--
                         Why a fader cannot be moved, when it cannot. A fader that is drawn but
                         does nothing is the one outcome worse than a disabled one: the reason has
                         to be on the strip, not only in a diagnostic view.
                     -->
-                    <TextBlock Grid.Row="5" Margin="0,4,0,0" FontSize="8.5"
+                    <TextBlock Grid.Row="6" Margin="0,4,0,0" FontSize="8.5"
                                Foreground="{DynamicResource WarningBrush}" TextAlignment="Center"
                                TextTrimming="CharacterEllipsis"
                                Text="{Binding ControlBadge}"
@@ -174,7 +221,7 @@
                         </TextBlock.Style>
                     </TextBlock>
 
-                    <ToggleButton Grid.Row="6" Margin="0,6,0,0" HorizontalAlignment="Center"
+                    <ToggleButton Grid.Row="7" Margin="0,6,0,0" HorizontalAlignment="Center"
                                   Style="{StaticResource MixerMuteButton}"
                                   IsChecked="{Binding Mute, Mode=TwoWay}"
                                   IsEnabled="{Binding VolumeAvailable}"
@@ -187,7 +234,7 @@
                         to mean "not controllable"; the track's fader now writes all of them and
                         each row can still be set on its own.
                     -->
-                    <ItemsControl Grid.Row="7" Margin="0,5,0,0"
+                    <ItemsControl Grid.Row="8" Margin="0,5,0,0"
                                   ItemsSource="{Binding SessionRows}"
                                   ItemTemplate="{DynamicResource SessionRowTemplate}"
                                   Visibility="{Binding HasSessionRows, Converter={StaticResource BoolToVis}}" />
@@ -238,9 +285,22 @@
                               ToolTip="{Binding [Tip.Chain], Source={x:Static loc:Strings.Current}}" />
 
                 <!--
-                    Named snapshots. The settings already remember whatever the mixer was when the
-                    process ended; these are the ones the user names and calls on purpose.
+                    Named snapshots, chosen in one action.
+
+                    The settings already remember whatever the mixer was when the process ended;
+                    these are the ones the user names and calls on purpose. V3-11: recalling one
+                    used to mean opening a window, picking a row and pressing recall. The list is
+                    here now, and picking from it recalls it - the window is left for the parts
+                    that are worth a window, which are naming, renaming, icons and deleting.
                 -->
+                <ComboBox Margin="6,0,0,0" Width="136"
+                          AutomationProperties.AutomationId="WenMixerSnapshotPicker"
+                          Style="{StaticResource RackCombo}"
+                          ItemsSource="{Binding Snapshots.Items}"
+                          DisplayMemberPath="Name"
+                          SelectionChanged="OnSnapshotPicked"
+                          ToolTip="{Binding [Tip.SnapshotPick], Source={x:Static loc:Strings.Current}}" />
+
                 <Button Content="{Binding [Mixer.Snapshots], Source={x:Static loc:Strings.Current}}"
                         Margin="6,0,0,0"
                         AutomationProperties.AutomationId="WenMixerSnapshotsButton"
@@ -281,7 +341,9 @@
     
                     <!-- The channel columns: as many as the applications, scrolling sideways. -->
                     <Grid Grid.Column="0">
-                        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                        <ScrollViewer x:Name="ChannelScroll"
+                                      HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
+                                      SizeChanged="OnChannelAreaSizeChanged">
                             <ItemsControl ItemsSource="{Binding MixerChannels}"
                                           ItemTemplate="{StaticResource ConsoleChannelTemplate}">
                                 <ItemsControl.ItemsPanel>

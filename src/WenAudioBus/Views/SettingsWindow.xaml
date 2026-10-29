@@ -110,6 +110,7 @@
 
                 <Button Grid.Column="1" Margin="8,0,0,0" Padding="10,3"
                         Content="{Binding [Settings.OpenFolder], Source={x:Static loc:Strings.Current}}"
+                        ToolTip="{Binding [Tip.OpenDataFolder], Source={x:Static loc:Strings.Current}}"
                         Click="OnOpenFolder" />
             </Grid>
 
@@ -120,6 +121,7 @@
 
         <Button Grid.Row="6" HorizontalAlignment="Right" Padding="16,5"
                 Click="OnClose"
+                ToolTip="{Binding [Tip.CloseSettings], Source={x:Static loc:Strings.Current}}"
                 Content="{Binding [Settings.Close], Source={x:Static loc:Strings.Current}}" />
     </Grid>
 </Window>

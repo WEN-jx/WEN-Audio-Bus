@@ -1,5 +1,6 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:loc="clr-namespace:WenAudioBus.Core.Localization"
                     xmlns:controls="clr-namespace:WenAudioBus.Controls"
                     xmlns:views="clr-namespace:WenAudioBus.Views">
 
@@ -262,6 +263,105 @@
         </Setter>
     </Style>
 
+    <!-- ================= the same faders, laid on their side ================= -->
+    <!--
+        V3-11: a channel strip that is too short for a standing fader lays it down.
+
+        A standing fader needs height, and the height a channel can have is whatever the
+        window leaves it. Below a certain height the fader is not short, it is useless:
+        forty pixels of travel cannot express 0-200%, and a control the user cannot
+        aim is worse than a control that reads differently. So the fader turns on its
+        side, where the strip has width to spare and the travel stays long.
+
+        The two forms are the same control with the same range and the same rules -
+        only the axis differs - because two controls that can drift apart eventually do.
+    -->
+
+    <ControlTemplate x:Key="HorizontalFaderTemplate" TargetType="controls:ClickSlider">
+        <Grid Background="Transparent">
+            <Border Height="6" CornerRadius="3"
+                    VerticalAlignment="Center" HorizontalAlignment="Stretch"
+                    Background="{DynamicResource RecessBrush}" />
+
+            <!-- Unity, at the middle of the travel: below it the Windows session
+                 volume, above it WEN's own gain. -->
+            <Border Width="1" Height="16" VerticalAlignment="Center"
+                    HorizontalAlignment="Center"
+                    Background="{DynamicResource GrooveBrush}" />
+
+            <Track x:Name="PART_Track" Orientation="Horizontal"
+                   Height="14" VerticalAlignment="Center">
+                <Track.DecreaseRepeatButton>
+                    <RepeatButton Style="{StaticResource MixerSliderFillHorizontal}"
+                                  Command="Slider.DecreaseLarge" />
+                </Track.DecreaseRepeatButton>
+                <Track.Thumb>
+                    <Thumb Style="{StaticResource MixerSliderThumb}" />
+                </Track.Thumb>
+                <Track.IncreaseRepeatButton>
+                    <RepeatButton Style="{StaticResource MixerSliderRail}"
+                                  Command="Slider.IncreaseLarge" />
+                </Track.IncreaseRepeatButton>
+            </Track>
+        </Grid>
+    </ControlTemplate>
+
+    <!-- The console fader's horizontal parts: a filled groove and an empty one. -->
+    <Style x:Key="ConsoleVolumeFillHorizontal" TargetType="RepeatButton">
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RepeatButton">
+                    <Border Height="8" CornerRadius="4"
+                            VerticalAlignment="Center" HorizontalAlignment="Stretch"
+                            Background="{DynamicResource AccentBrush}" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="ConsoleRailHorizontal" TargetType="RepeatButton">
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RepeatButton">
+                    <Border Height="3" CornerRadius="1.5"
+                            VerticalAlignment="Center" HorizontalAlignment="Stretch"
+                            Background="{DynamicResource StrongEdgeBrush}" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <ControlTemplate x:Key="ConsoleHorizontalFaderTemplate" TargetType="controls:ClickSlider">
+        <Grid Background="Transparent">
+            <Border Height="8" CornerRadius="4"
+                    VerticalAlignment="Center" HorizontalAlignment="Stretch"
+                    Background="{DynamicResource ConsoleBrush}" />
+
+            <Border Width="1" Height="20" VerticalAlignment="Center"
+                    HorizontalAlignment="Center"
+                    Background="{DynamicResource GrooveBrush}" />
+
+            <Track x:Name="PART_Track" Orientation="Horizontal"
+                   Height="18" VerticalAlignment="Center">
+                <Track.DecreaseRepeatButton>
+                    <RepeatButton Style="{StaticResource ConsoleVolumeFillHorizontal}"
+                                  Command="Slider.DecreaseLarge" />
+                </Track.DecreaseRepeatButton>
+                <Track.Thumb>
+                    <Thumb Style="{StaticResource ConsoleVolumeThumb}" />
+                </Track.Thumb>
+                <Track.IncreaseRepeatButton>
+                    <RepeatButton Style="{StaticResource ConsoleRailHorizontal}"
+                                  Command="Slider.IncreaseLarge" />
+                </Track.IncreaseRepeatButton>
+            </Track>
+        </Grid>
+    </ControlTemplate>
+
     <!-- ================= horizontal master volume slider ================= -->
 
     <!--
@@ -436,7 +536,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
-                <RowDefinition Height="92" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
@@ -488,59 +588,55 @@
             <!-- The channel's insert cells: empty ones take the next plugin, filled ones open it. -->
             <views:InsertSlotStrip Grid.Row="3" Margin="0,0,0,2" />
 
+            <!--
+                V3-11: the fader stands when the strip has height for it and lies down when it
+                does not. The row is Auto, so the height comes from the fader itself and the two
+                forms cannot disagree about how much room they need.
+            -->
             <controls:ClickSlider Grid.Row="4"
                                   AutomationProperties.AutomationId="WenChannelFader"
-                                  Style="{StaticResource VerticalFaderSlider}"
                                   Value="{Binding Fader, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                   IsEnabled="{Binding FaderAvailable}"
-                                  ToolTip="一条通道只有一个推子：100% = 0 dB（中间刻线）。100% 以内是 Windows 音量，超过的是 WEN 自己的增益（最多 200% / +6 dB）" />
+                                  ToolTip="{Binding [Tip.Fader], Source={x:Static loc:Strings.Current}}">
+                <controls:ClickSlider.Style>
+                    <Style TargetType="controls:ClickSlider"
+                           BasedOn="{StaticResource VerticalFaderSlider}">
+                        <Setter Property="Height" Value="92" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding RelativeSource={RelativeSource Self}, Path=(controls:FaderLayout.Horizontal)}"
+                                         Value="True">
+                                <Setter Property="Orientation" Value="Horizontal" />
+                                <Setter Property="Height" Value="20" />
+                                <Setter Property="Template"
+                                        Value="{StaticResource HorizontalFaderTemplate}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </controls:ClickSlider.Style>
+            </controls:ClickSlider>
 
             <!--
-                V3-2: balance and solo, the two controls that have no equivalent in Windows.
+                Solo, one of the two controls that have no equivalent in Windows.
 
-                Both live in WEN's sum, so both are also a reason for the application to be carried:
-                moving either one on a channel WEN is not processing yet brings it into the mix
-                instead of doing nothing. The tooltip says so, because "I moved it and nothing
-                happened" is the failure this product is not allowed to have.
+                It lives in WEN's sum, so it is also a reason for the application to be carried:
+                switching it on a channel WEN is not processing yet brings that channel into the
+                mix instead of doing nothing. The tooltip says so, because "I pressed it and
+                nothing happened" is the failure this product is not allowed to have.
+
+                V3-11: the balance slider that used to sit beside this button is gone from the
+                compact strip. Two sliders and a fader in seventy pixels is a crowd, and the
+                compact panel is the one place that has to stay readable at a glance. Balance
+                moved to the full mixer, which has the height for it.
             -->
-            <Grid Grid.Row="5" Margin="0,5,0,0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-
-                <Grid Grid.Column="0">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-
-                    <Slider Grid.Row="0" Height="12" Margin="0,0,2,0"
-                            AutomationProperties.AutomationId="WenChannelBalance"
-                            Minimum="-1" Maximum="1"
-                            SmallChange="0.02" LargeChange="0.1"
-                            TickFrequency="0.5" TickPlacement="BottomRight"
-                            IsSnapToTickEnabled="False"
-                            Value="{Binding Balance, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                            IsEnabled="{Binding BalanceAvailable}"
-                            Foreground="{Binding BalanceBrush}"
-                            ToolTip="立体声平衡。这是平衡不是声像：只压低一侧，另一侧不动，不会把立体声合成单声道。会为此把该应用接入 WEN 的处理" />
-
-                    <TextBlock Grid.Row="1" Margin="0,1,0,0"
-                               Text="{Binding BalanceText, Mode=OneWay}"
-                               FontSize="8.5" Foreground="{Binding BalanceBrush}"
-                               HorizontalAlignment="Center" />
-                </Grid>
-
-                <ToggleButton Grid.Column="1" Margin="3,0,0,0" Padding="4,2"
-                              AutomationProperties.AutomationId="WenChannelSolo"
-                              Content="S"
-                              FontSize="10" FontWeight="SemiBold"
-                              IsChecked="{Binding Solo, Mode=TwoWay}"
-                              IsEnabled="{Binding SoloAvailable}"
-                              Foreground="{Binding BalanceBrush}"
-                              ToolTip="独奏：只留下打了 S 的通道。只对接入 WEN 的通道有效，打上就会把它接进来" />
-            </Grid>
+            <ToggleButton Grid.Row="5" Margin="0,5,0,0" Padding="6,2"
+                          HorizontalAlignment="Center"
+                          AutomationProperties.AutomationId="WenChannelSolo"
+                          Content="S"
+                          FontSize="10" FontWeight="SemiBold"
+                          IsChecked="{Binding Solo, Mode=TwoWay}"
+                          IsEnabled="{Binding SoloAvailable}"
+                          Foreground="{Binding BalanceBrush}"
+                          ToolTip="{Binding [Tip.Solo], Source={x:Static loc:Strings.Current}}" />
 
             <ToggleButton Grid.Row="6" Margin="0,6,0,0"
                           Style="{StaticResource MixerMuteButton}"

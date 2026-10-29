@@ -86,11 +86,13 @@
             </Grid>
         </Border>
 
-        <ItemsControl Grid.Row="1" Margin="0,10,0,0"
+        <ItemsControl x:Name="ChannelStrip"
+                      Grid.Row="1" Margin="0,10,0,0"
                       ItemsSource="{Binding CompactChannels}"
                       ItemTemplate="{StaticResource MixerChannelTemplate}"
                       HorizontalAlignment="Center"
-                      VerticalAlignment="Center">
+                      VerticalAlignment="Center"
+                      SizeChanged="OnChannelAreaSizeChanged">
             <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>
                     <StackPanel Orientation="Horizontal" />
@@ -132,6 +134,20 @@
                         Margin="0,0,10,0"
                         Click="OnOutput"
                         ToolTip="{Binding [Tip.Output], Source={x:Static loc:Strings.Current}}" />
+
+                <!--
+                    V3-11: the named snapshots, picked in one action instead of three.
+                    Recalling one used to mean opening a window, choosing a row and pressing
+                    recall. The list sits here now; the button beside it opens the library for
+                    naming, renaming, icons and deleting, which are the parts that want a window.
+                -->
+                <ComboBox Width="120" Margin="0,0,10,0"
+                          AutomationProperties.AutomationId="WenCompactSnapshotPicker"
+                          Style="{StaticResource RackCombo}"
+                          ItemsSource="{Binding Snapshots.Items}"
+                          DisplayMemberPath="Name"
+                          SelectionChanged="OnSnapshotPicked"
+                          ToolTip="{Binding [Tip.SnapshotPick], Source={x:Static loc:Strings.Current}}" />
 
                 <Button Content="{Binding [Compact.Snapshots], Source={x:Static loc:Strings.Current}}"
                         AutomationProperties.AutomationId="WenCompactSnapshotsButton"

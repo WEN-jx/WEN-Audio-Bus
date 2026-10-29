@@ -1,5 +1,7 @@
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Controls;
+using WenAudioBus.Controls;
 using WenAudioBus.Core.Dsp;
 using WenAudioBus.ViewModels;
 
@@ -21,12 +23,82 @@ namespace WenAudioBus.Views;
 /// </remarks>
 public partial class MixerWindow : Window
 {
+    /// <summary>
+    /// What one channel strip needs besides its fader.
+    /// </summary>
+    /// <remarks>
+    /// Larger than the compact panel's, because this strip carries a balance slider and a line
+    /// saying why a fader cannot be moved. See the note on the same constant in
+    /// <see cref="CompactWindow"/>: it is a constant rather than a measurement, and only ever
+    /// compared against a threshold.
+    /// </remarks>
+    private const double ChannelOverhead = 195.0;
+
+    /// <summary>Guards <see cref="OnSnapshotPicked"/> against the selection reset it performs.</summary>
+    private bool _snapshotPicking;
+
     public MixerWindow() => InitializeComponent();
 
     private MixerViewModel? Model => DataContext as MixerViewModel;
 
+    /// <summary>
+    /// Decides whether the channel faders stand or lie down, from the height the console has.
+    /// </summary>
+    /// <remarks>
+    /// The console scrolls sideways and never downwards, so a strip taller than this area is not
+    /// scrolled into view — it is cut off. That is the case this switch exists for. The area's
+    /// height comes from the window, not from the strips, so the answer cannot flip back and
+    /// forth once it is given.
+    /// </remarks>
+    private void OnChannelAreaSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (ChannelScroll is null)
+        {
+            return;
+        }
+
+        FaderLayout.Update(this, ChannelScroll.ActualHeight - ChannelOverhead);
+    }
+
     /// <summary>Opens the named snapshot library. The library is the mixer's own.</summary>
     private void OnSnapshots(object sender, RoutedEventArgs e) => App.RequestSnapshots();
+
+    /// <summary>
+    /// Recalls the snapshot the user just picked from the list beside the button.
+    /// </summary>
+    /// <remarks>
+    /// The selection is dropped again afterwards, so the same snapshot can be picked twice - which
+    /// is a real thing to want, because the whole point of recalling one is to undo whatever has
+    /// been changed since. Dropping it raises this handler a second time, hence the guard.
+    /// </remarks>
+    private void OnSnapshotPicked(object sender, SelectionChangedEventArgs e)
+    {
+        if (_snapshotPicking)
+        {
+            return;
+        }
+
+        if (sender is not ComboBox picker || Model?.Snapshots is not { } library)
+        {
+            return;
+        }
+
+        if (picker.SelectedItem is not MixerSnapshotItemViewModel item)
+        {
+            return;
+        }
+
+        _snapshotPicking = true;
+        try
+        {
+            library.Recall(item.Id);
+            picker.SelectedIndex = -1;
+        }
+        finally
+        {
+            _snapshotPicking = false;
+        }
+    }
 
     /// <summary>Settings, from the mixer's own header.</summary>
     private void OnSettings(object sender, RoutedEventArgs e) => App.RequestSettings();

@@ -582,6 +582,7 @@
                         <Button Grid.Column="1" Content="{Binding [Ctl.AddToChain], Source={x:Static loc:Strings.Current}}" Margin="6,0,0,0"
                                 AutomationProperties.AutomationId="WenPluginAdd"
                                 Style="{StaticResource RackMiniButton}"
+                                ToolTip="{Binding [Tip.AddToChain], Source={x:Static loc:Strings.Current}}"
                                 IsEnabled="{Binding CanAdd}" Click="OnAddPlugin" />
                     </Grid>
 

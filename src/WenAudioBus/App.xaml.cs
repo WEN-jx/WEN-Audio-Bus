@@ -236,6 +236,11 @@ public partial class App : Application
         //     already the theme the user chose, so no window is ever shown in the other one first.
         Core.Theming.ThemeManager.Apply(_settings.Settings.Theme, force: true);
 
+        // 2c. Tooltips, before any window exists. The delay is applied as each element loads, so
+        //     a window created before this ran would keep the system's much shorter default and
+        //     the two halves of the product would feel like different programs.
+        Controls.ToolTipDelay.Register();
+
         // 3. Startup registration, driven by the stored preference.
         ApplyStartupRegistration();
 
