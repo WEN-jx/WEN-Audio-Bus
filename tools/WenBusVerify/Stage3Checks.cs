@@ -576,6 +576,16 @@ internal static class Stage3Checks
 
     private static CaseVerdict ResidentThroughHideAndExit(VerifyContext ctx)
     {
+        // WEN is a resident tray program and only one may run. If one is already up, the copy
+        // started here hands the request to it and exits at once, so there is nothing to watch -
+        // which is the product behaving correctly, not a defect in it. Say so instead of failing.
+        if (ProductProcess.SomeoneElseIsResident())
+        {
+            return CaseVerdict.Blocked(
+                "another WEN instance is already resident, so a second copy cannot be observed; "
+                + "exit the running WEN and run this case again");
+        }
+
         using var copy = ProductProcess.Launch(ctx, out var failure);
         if (copy is null)
         {

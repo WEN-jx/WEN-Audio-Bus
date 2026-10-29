@@ -1395,6 +1395,13 @@ internal static class Stage6Checks
 
     private static CaseVerdict ResidentInstanceIdle(VerifyContext ctx)
     {
+        if (ProductProcess.SomeoneElseIsResident())
+        {
+            return CaseVerdict.Blocked(
+                "another WEN instance is already resident, so a second copy cannot be sampled; "
+                + "exit the running WEN and run this case again");
+        }
+
         using var copy = ProductProcess.Launch(ctx, out var failure);
         if (copy is null)
         {
@@ -1459,6 +1466,13 @@ internal static class Stage6Checks
         // A tone first: idle, the product keeps no audio thread and loads no real-time library,
         // which is the point of being idle. With something playing it has a session to carry, and
         // the capture path it opens is the one being judged here.
+        if (ProductProcess.SomeoneElseIsResident())
+        {
+            return CaseVerdict.Blocked(
+                "another WEN instance is already resident, so a second copy cannot be inspected; "
+                + "exit the running WEN and run this case again");
+        }
+
         using var tone = ToneSource.Start(ctx, 45, out var toneFailure);
         if (tone is null)
         {

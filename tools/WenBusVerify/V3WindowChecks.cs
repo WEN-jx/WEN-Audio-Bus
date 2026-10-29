@@ -1,5 +1,8 @@
 using System.Text.RegularExpressions;
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using WenAudioBus.Controls;
 using WenAudioBus.Core.Theming;
 
 namespace WenBusVerify;
@@ -29,6 +32,7 @@ internal static class V3WindowChecks
     {
         yield return EveryTemplateCanBeExpanded();
         yield return EveryWindowCanBeShown();
+        yield return FaderStandsAndLiesDown();
         yield return NoTemplateLooksForwardToItsOwnFile();
     }
 
@@ -173,6 +177,138 @@ internal static class V3WindowChecks
                 ? CaseVerdict.Pass($"{files} file(s), {uses} static use(s), none looking forward")
                 : CaseVerdict.Fail(string.Join("; ", problems.Take(6)), evidence);
         });
+
+    private static TestCase FaderStandsAndLiesDown() => new(
+        "V3-U-RUN-004",
+        "A fader stands when the strip has height for it and lies down when it does not",
+        CaseKind.Runtime,
+        "The theme dictionaries are loaded and the channel template can be expanded.",
+        "Expand the channel template, find the fader by its automation id, and read its orientation "
+        + "and its template with the layout flag off and then on.",
+        "Off gives a vertical fader with the upright template; on gives a horizontal one with the "
+        + "template laid on its side, and the height changes with it. A flag that moves nothing is a "
+        + "switch wired to nothing, and the strip it is meant to rescue stays cramped.",
+        ctx =>
+        {
+            try
+            {
+                return MeasureFaderForms(ctx);
+            }
+            catch (Exception ex)
+            {
+                return CaseVerdict.Fail($"{ex.GetType().Name}: {ex.Message}");
+            }
+        });
+
+    private static CaseVerdict MeasureFaderForms(VerifyContext ctx)
+    {
+        ProductTheme.Ensure();
+
+        DataTemplate? channel = null;
+        ResourceDictionary? home = null;
+
+        foreach (var dictionary in ProductTheme.Dictionaries)
+        {
+            if (dictionary["MixerChannelTemplate"] is DataTemplate found)
+            {
+                channel = found;
+                home = dictionary;
+                break;
+            }
+        }
+
+        if (channel is null || home is null)
+        {
+            return CaseVerdict.Fail("MixerChannelTemplate is not in either theme dictionary");
+        }
+
+        if (home["HorizontalFaderTemplate"] is not ControlTemplate laidDown)
+        {
+            return CaseVerdict.Fail("HorizontalFaderTemplate is missing from the theme");
+        }
+
+        var root = channel.LoadContent();
+        var fader = FindByAutomationId(root, "WenChannelFader") as ClickSlider;
+
+        if (fader is null)
+        {
+            return CaseVerdict.Fail("the channel template has no fader with that automation id");
+        }
+
+        // Force the template to be applied, so what is read is what would be drawn.
+        fader.ApplyTemplate();
+        fader.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+
+        FaderLayout.SetHorizontal(fader, false);
+        var standing = fader.Orientation;
+        var standingHeight = fader.Height;
+
+        FaderLayout.SetHorizontal(fader, true);
+        fader.ApplyTemplate();
+        var lying = fader.Orientation;
+        var lyingHeight = fader.Height;
+        var usingLaidTemplate = ReferenceEquals(fader.Template, laidDown);
+
+        var evidence = $"flag off: {standing}, height {standingHeight:0.#} || "
+                       + $"flag on: {lying}, height {lyingHeight:0.#}, "
+                       + $"horizontal template applied: {usingLaidTemplate}";
+
+        var problems = new List<string>();
+        if (standing != Orientation.Vertical)
+        {
+            problems.Add($"with the flag off the fader is {standing}, not Vertical");
+        }
+
+        if (lying != Orientation.Horizontal)
+        {
+            problems.Add($"with the flag on the fader is {lying}, not Horizontal");
+        }
+
+        if (!usingLaidTemplate)
+        {
+            problems.Add("with the flag on the fader still carries the upright template");
+        }
+
+        if (!(lyingHeight < standingHeight))
+        {
+            problems.Add($"the lying fader is not shorter ({lyingHeight:0.#} vs {standingHeight:0.#})");
+        }
+
+        ctx.WriteEvidence("v3-u-run-004-fader-forms.txt", evidence);
+        return problems.Count == 0
+            ? CaseVerdict.Pass(
+                $"upright: {standing} at {standingHeight:0.#}px; laid down: {lying} at "
+                + $"{lyingHeight:0.#}px with its own template",
+                evidence)
+            : CaseVerdict.Fail(string.Join("; ", problems), evidence);
+    }
+
+    /// <summary>Finds a named element inside a template's expanded content.</summary>
+    private static DependencyObject? FindByAutomationId(DependencyObject? node, string id)
+    {
+        if (node is null)
+        {
+            return null;
+        }
+
+        if (AutomationProperties.GetAutomationId(node) == id)
+        {
+            return node;
+        }
+
+        foreach (var child in LogicalTreeHelper.GetChildren(node))
+        {
+            if (child is DependencyObject element)
+            {
+                if (FindByAutomationId(element, id) is { } hit)
+                {
+                    return hit;
+                }
+            }
+        }
+
+        return null;
+    }
 
     private static TestCase EveryWindowCanBeShown() => new(
         "V3-U-RUN-003",

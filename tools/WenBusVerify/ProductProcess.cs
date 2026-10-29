@@ -61,6 +61,34 @@ internal sealed class ProductProcess : IDisposable
     }
 
     /// <summary>
+    /// True when some copy of the product already owns the single-instance mutex.
+    /// </summary>
+    /// <remarks>
+    /// WEN is a resident tray program, so this is not an error: someone may simply be using it,
+    /// which is the product working as intended. It matters because every case here starts its own
+    /// copy, and a second copy hands the request to the first and exits immediately - so the copy
+    /// the harness is watching is gone before it can be observed. Reporting that as a product
+    /// failure would be wrong, and reporting it as a pass would be worse; these cases have to say
+    /// they cannot run while another instance is up.
+    /// </remarks>
+    public static bool SomeoneElseIsResident()
+    {
+        try
+        {
+            using var handle = EventWaitHandle.OpenExisting(PrimarySignalName);
+            return true;
+        }
+        catch (WaitHandleCannotBeOpenedException)
+        {
+            return false;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Starts a copy and waits until it owns the single-instance mutex, which is the moment it is
     /// resident and every later observation is meaningful.
     /// </summary>
