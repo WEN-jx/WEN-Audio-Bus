@@ -32,6 +32,9 @@
         Closing this window only hides it; WEN keeps running in the tray.
     -->
     <Window.Resources>
+        <!-- Every scroller in this window: the console's, the inputs', the output's. -->
+        <Style TargetType="ScrollBar" BasedOn="{StaticResource ConsoleScrollBar}" />
+
         <!--
             An identity WEN knows about but is not showing as a channel. Kept, read-only, so nothing
             the product has discovered becomes invisible. Drawn as a chip: the console has no strip
@@ -53,39 +56,45 @@
         </DataTemplate>
 
         <!--
-            One strip.
+            One console column, shaped the way V2 shaped it: icon, name, insert cells, a standing
+            fader down the middle with its reading under it, the two letters, the balance, and the
+            sessions. Narrow on purpose - several applications side by side is how a mix is read,
+            and a column that says one application's whole story top to bottom is how a console
+            has always done it (docs/Product Constitution.md §4.3).
 
-            It lives here rather than in the shared theme because the insert line is a button with a
-            handler, and a handler needs a code-behind: the compact panel's channel template stays in
-            the theme untouched, which is also what keeps V1 exactly as it was.
+            This was turned into a horizontal row in 3.0.3 to win length for the fader and lost
+            the thing the column was for: rows stack, columns compare. It is a column again.
+
+            It lives here rather than in the shared theme because the insert line is a button with
+            a handler, and a handler needs a code-behind: the compact panel's channel template
+            stays in the theme.
         -->
         <DataTemplate x:Key="ConsoleChannelTemplate">
-            <Border Margin="0,0,0,6" CornerRadius="6" Padding="8,5,8,5"
-                    Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1">
+            <Border Width="112" Margin="0,0,8,0" CornerRadius="6"
+                    Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1"
+                    Padding="8,8,8,6">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
-
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" MinWidth="90" />
-                        <ColumnDefinition Width="2.2*" MinWidth="120" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
 
                     <!--
                         Icon, with a glyph stand-in when the shell could not supply one, and the two
                         state lamps on its corner: green while WEN carries this application's audio,
-                        amber when a chain is loaded and is not in the path. The tooltip is the
-                        whole sentence, because a strip has no room for it.
+                        amber when a chain is loaded and is not in the path. The tooltip is the whole
+                        sentence, because a column has no room for it.
                     -->
-                    <Grid Grid.Column="0" Width="26" Height="26" Margin="0,0,8,0" VerticalAlignment="Center">
+                    <Grid Grid.Row="0" Width="30" Height="30" HorizontalAlignment="Center">
                         <TextBlock Text="{Binding IconGlyph}"
-                                   FontFamily="Segoe MDL2 Assets" FontSize="17"
+                                   FontFamily="Segoe MDL2 Assets" FontSize="19"
                                    Foreground="{DynamicResource SubTextBrush}"
                                    HorizontalAlignment="Center" VerticalAlignment="Center">
                             <TextBlock.Style>
@@ -100,7 +109,7 @@
                             </TextBlock.Style>
                         </TextBlock>
 
-                        <Image Source="{Binding Icon}" Width="24" Height="24" Stretch="Uniform">
+                        <Image Source="{Binding Icon}" Width="28" Height="28" Stretch="Uniform">
                             <Image.Style>
                                 <Style TargetType="Image">
                                     <Style.Triggers>
@@ -112,14 +121,14 @@
                             </Image.Style>
                         </Image>
 
-                        <Ellipse Width="8" Height="8"
+                        <Ellipse Width="9" Height="9"
                                  HorizontalAlignment="Right" VerticalAlignment="Bottom"
                                  Fill="{DynamicResource AccentBrightBrush}"
                                  Stroke="{DynamicResource SurfaceBrush}" StrokeThickness="1.5"
                                  ToolTip="{Binding [Tip.Processing], Source={x:Static loc:Strings.Current}}"
                                  Visibility="{Binding CaptureActive, Converter={StaticResource BoolToVis}}" />
 
-                        <Ellipse Width="8" Height="8"
+                        <Ellipse Width="9" Height="9"
                                  HorizontalAlignment="Right" VerticalAlignment="Bottom"
                                  Fill="{DynamicResource WarningBrush}"
                                  Stroke="{DynamicResource SurfaceBrush}" StrokeThickness="1.5"
@@ -127,73 +136,85 @@
                                  Visibility="{Binding ChainInactive, Converter={StaticResource BoolToVis}}" />
                     </Grid>
 
-                    <!-- What this is. The rest of the strip is what it is doing. -->
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0">
-                        <TextBlock Text="{Binding DisplayName}"
-                                   ToolTip="{Binding DisplayName}"
-                                   FontSize="11.5" Foreground="{DynamicResource TextBrush}"
-                                   TextTrimming="CharacterEllipsis" />
-
-                        <TextBlock Margin="0,1,0,0" Text="{Binding FaderText}"
-                                   FontSize="9" Foreground="{Binding VolumeBrush}" />
-                    </StackPanel>
+                    <TextBlock Grid.Row="1" Margin="0,6,0,0"
+                               Text="{Binding DisplayName}"
+                               ToolTip="{Binding DisplayName}"
+                               FontSize="10.5" Foreground="{DynamicResource TextBrush}"
+                               TextAlignment="Center" TextTrimming="CharacterEllipsis" />
 
                     <!--
-                        The fader, lying along the strip: 0-200%, 100% = 0 dB at the marked middle of
-                        the travel. A row has the width for a long throw, which is exactly what the
-                        column never had.
+                        The channel's insert cells, where a DAW puts them: under the track, above the
+                        fader. An empty cell is where the next plugin goes; a filled one opens that
+                        plugin's window. The chain itself is still the rack's.
                     -->
-                    <Border Grid.Column="2" Margin="0,0,10,0" Padding="0,3" CornerRadius="4"
-                            VerticalAlignment="Center" Background="{DynamicResource ConsoleBrush}">
-                        <controls:ClickSlider AutomationProperties.AutomationId="WenChannelFader"
-                                              Orientation="Horizontal"
-                                              Height="22"
-                                              Template="{StaticResource ConsoleHorizontalFaderTemplate}"
-                                              Value="{Binding Fader, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                              IsEnabled="{Binding FaderAvailable}"
-                                              ToolTip="{Binding [Tip.Fader], Source={x:Static loc:Strings.Current}}">
-                            <controls:ClickSlider.Style>
-                                <Style TargetType="controls:ClickSlider"
-                                       BasedOn="{StaticResource ConsoleFaderSlider}">
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding FaderAvailable}" Value="False">
-                                            <Setter Property="Opacity" Value="0.22" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </controls:ClickSlider.Style>
-                        </controls:ClickSlider>
-                    </Border>
+                    <views:InsertSlotStrip Grid.Row="2" Margin="0,6,0,0" />
 
-                    <!-- Whether the chain is in the path: the one fact a plugin user has to know. -->
-                    <StackPanel Grid.Column="3" VerticalAlignment="Center" Margin="0,0,8,0">
-                        <Border CornerRadius="6" Padding="4,0" HorizontalAlignment="Left"
-                                Background="{DynamicResource AccentWellBrush}"
-                                BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1"
-                                ToolTip="{Binding [Tip.Processing], Source={x:Static loc:Strings.Current}}"
-                                Visibility="{Binding CaptureActive, Converter={StaticResource BoolToVis}}">
-                            <TextBlock Text="{Binding [Badge.Processing], Source={x:Static loc:Strings.Current}}"
-                                       FontSize="7.5" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource AccentBrightBrush}" />
-                        </Border>
+                    <!-- One fader per channel: 0-200%, 100% = 0 dB at the marked middle. -->
+                    <Grid Grid.Row="3" Margin="0,6,0,0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
 
-                        <Border CornerRadius="6" Padding="4,0" HorizontalAlignment="Left"
-                                Background="{DynamicResource ConsoleBrush}"
-                                BorderBrush="{DynamicResource WarningBrush}" BorderThickness="1"
-                                ToolTip="{Binding ChainNote}"
-                                Visibility="{Binding ChainInactive, Converter={StaticResource BoolToVis}}">
-                            <TextBlock Text="{Binding [Badge.NotCarried], Source={x:Static loc:Strings.Current}}"
-                                       FontSize="7.5" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource WarningBrush}" />
+                        <TextBlock Grid.Row="0" Text="{Binding [Label.Volume], Source={x:Static loc:Strings.Current}}"
+                                   FontSize="9" Foreground="{DynamicResource MutedTextBrush}" TextAlignment="Center" />
+
+                        <!-- A groove, so the filled part of the fader reads as travel. -->
+                        <Border Grid.Row="1" Margin="0,3,0,0" CornerRadius="4" Padding="0,6"
+                                HorizontalAlignment="Center"
+                                Background="{DynamicResource ConsoleBrush}">
+                            <controls:ClickSlider Width="46"
+                                                  AutomationProperties.AutomationId="WenChannelFader"
+                                                  Value="{Binding Fader, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                  IsEnabled="{Binding FaderAvailable}"
+                                                  ToolTip="{Binding [Tip.Fader], Source={x:Static loc:Strings.Current}}">
+                                <controls:ClickSlider.Style>
+                                    <Style TargetType="controls:ClickSlider"
+                                           BasedOn="{StaticResource ConsoleFaderSlider}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding FaderAvailable}" Value="False">
+                                                <Setter Property="Opacity" Value="0.22" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </controls:ClickSlider.Style>
+                            </controls:ClickSlider>
                         </Border>
-                    </StackPanel>
+                    </Grid>
+
+                    <TextBlock Grid.Row="4" Margin="0,4,0,0" Text="{Binding FaderText}"
+                               FontSize="10.5" Foreground="{Binding VolumeBrush}"
+                               TextAlignment="Center" />
 
                     <!--
-                        S and M, the console's two letters. Both are switches WEN owns - nothing in
-                        Windows singles a strip out or silences it inside a mix - and both are
-                        reasons for a track to be carried.
+                        Why a fader cannot be moved, when it cannot. A fader that is drawn but does
+                        nothing is worse than a disabled one: the reason has to be on the strip, not
+                        only in a diagnostic view.
                     -->
-                    <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Grid.Row="5" Margin="0,2,0,0" Height="14" FontSize="8.5"
+                               VerticalAlignment="Top"
+                               TextTrimming="CharacterEllipsis"
+                               Text="{Binding ControlBadge}"
+                               ToolTip="{Binding ControlNote}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasControlBadge}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+
+                    <!--
+                        S and M side by side, as letters. Nothing in Windows singles a strip out or
+                        silences it inside a mix, so both are switches WEN owns, and either one is a
+                        reason for the track to be carried.
+                    -->
+                    <StackPanel Grid.Row="6" Margin="0,6,0,0"
+                                Orientation="Horizontal" HorizontalAlignment="Center">
                         <ToggleButton Style="{StaticResource MixerSoloButton}" Margin="0,0,5,0"
                                       AutomationProperties.AutomationId="WenChannelSolo"
                                       Content="S"
@@ -210,88 +231,59 @@
                     </StackPanel>
 
                     <!--
-                        Everything that is not used on every pass, behind one chevron: the insert
-                        cells, the balance, the per-session rows and the reason a fader cannot move.
-                        A strip that showed all of it at once was a wall of small type; the fader
-                        and the two switches are what a mix is actually done with, so they are what
-                        is on the strip until someone asks for the rest.
+                        Balance stays where the height is: in the column, under the letters, with its
+                        reading under the slider so "which side" is one look. It is drawn with the
+                        same rail-and-thumb as a fader rather than the stock slider, which is a light
+                        grey control that belongs to no palette in this product.
                     -->
-                    <ToggleButton Grid.Column="5" x:Name="DetailToggle" Margin="6,0,0,0"
-                                  Style="{StaticResource ChannelDetailToggle}"
-                                  AutomationProperties.AutomationId="WenChannelDetails"
-                                  ToolTip="{Binding [Tip.ChannelDetails], Source={x:Static loc:Strings.Current}}" />
+                    <Grid Grid.Row="7" Margin="0,8,0,0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
 
-                    <Grid Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="6" Margin="34,6,0,2"
-                          Visibility="{Binding IsChecked, ElementName=DetailToggle, Converter={StaticResource BoolToVis}}">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="150" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
+                        <controls:ClickSlider Grid.Row="0" Height="16"
+                                              AutomationProperties.AutomationId="WenChannelBalance"
+                                              Orientation="Horizontal"
+                                              Minimum="-1" Maximum="1"
+                                              SmallChange="0.02" LargeChange="0.1"
+                                              Template="{StaticResource HorizontalFaderTemplate}"
+                                              Value="{Binding Balance, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                              IsEnabled="{Binding BalanceAvailable}"
+                                              ToolTip="{Binding [Tip.StereoBalance], Source={x:Static loc:Strings.Current}}" />
 
-                        <StackPanel Grid.Column="0" Margin="0,0,14,0">
-                            <!-- The channel's insert cells: empty ones take the next plugin, filled ones open it. -->
-                            <views:InsertSlotStrip />
-
-                            <TextBlock Margin="0,3,0,0" FontSize="8" TextTrimming="CharacterEllipsis"
-                                       Foreground="{DynamicResource WarningBrush}"
-                                       Text="{Binding ControlBadge}"
-                                       ToolTip="{Binding ControlNote}">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="Visibility" Value="Collapsed" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding HasControlBadge}" Value="True">
-                                                <Setter Property="Visibility" Value="Visible" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                        </StackPanel>
-
-                        <StackPanel Grid.Column="1">
-                            <!-- Balance: a slider and a reading, next to the fader, where a console puts it. -->
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-
-                                <TextBlock Grid.Column="0" Text="{Binding [Tip.StereoBalance], Source={x:Static loc:Strings.Current}}"
-                                           FontSize="8" Foreground="{DynamicResource MutedTextBrush}"
-                                           VerticalAlignment="Center" Margin="0,0,8,0" TextTrimming="CharacterEllipsis"
-                                           MaxWidth="90" />
-
-                                <Slider Grid.Column="1" Height="12" MaxWidth="220" HorizontalAlignment="Left" Width="200"
-                                        AutomationProperties.AutomationId="WenChannelBalance"
-                                        Minimum="-1" Maximum="1"
-                                        SmallChange="0.02" LargeChange="0.1"
-                                        TickFrequency="0.5" TickPlacement="BottomRight"
-                                        IsSnapToTickEnabled="False"
-                                        Value="{Binding Balance, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                        IsEnabled="{Binding BalanceAvailable}"
-                                        Foreground="{Binding BalanceBrush}"
-                                        ToolTip="{Binding [Tip.StereoBalance], Source={x:Static loc:Strings.Current}}" />
-
-                                <TextBlock Grid.Column="2" Margin="8,0,0,0" Text="{Binding BalanceText, Mode=OneWay}"
-                                           FontSize="9" Foreground="{Binding BalanceBrush}" VerticalAlignment="Center" />
-                            </Grid>
-
-                            <!--
-                                V3-1: the sessions under this track, one row each.
-                                Several sessions used to mean "not controllable"; the track's fader now
-                                writes all of them and each row can still be set on its own.
-                            -->
-                            <ItemsControl Margin="0,6,0,0"
-                                          ItemsSource="{Binding SessionRows}"
-                                          ItemTemplate="{DynamicResource SessionRowTemplate}"
-                                          Visibility="{Binding HasSessionRows, Converter={StaticResource BoolToVis}}" />
-                        </StackPanel>
+                        <TextBlock Grid.Row="1" Margin="0,2,0,0" Text="{Binding BalanceText, Mode=OneWay}"
+                                   FontSize="8.5" Foreground="{Binding BalanceBrush}" TextAlignment="Center" />
                     </Grid>
+
+                    <!--
+                        V3-1: the sessions under this track, one row each. Several sessions used to
+                        mean "not controllable"; the track's fader now writes all of them and each
+                        row can still be set on its own.
+                    -->
+                    <!--
+                        Fixed height, whether or not this application has sessions. The fader
+                        above is the flexible row, so a column with three session rows and a
+                        column with none ended up with faders of different lengths - and faders
+                        that do not line up cannot be compared.
+                    -->
+                    <!--
+                        A fixed slot for the sessions, whether or not this application has any.
+
+                        The fader above is the only flexible row, so a column with three session
+                        rows and a column with none gave faders of different lengths - and faders
+                        that do not line up cannot be compared. Three fit here; the strip's own
+                        fader writes all of them anyway.
+                    -->
+                    <Border Grid.Row="8" Margin="0,4,0,0" Height="80" VerticalAlignment="Top">
+                        <ItemsControl ItemsSource="{Binding SessionRows}"
+                                      ItemTemplate="{DynamicResource SessionRowTemplate}"
+                                      Visibility="{Binding HasSessionRows, Converter={StaticResource BoolToVis}}" />
+                    </Border>
                 </Grid>
             </Border>
         </DataTemplate>
+
     </Window.Resources>
 
     <Grid x:Name="Root" Margin="14">
@@ -466,19 +458,31 @@
                                                                Text="{Binding Name}" TextTrimming="CharacterEllipsis"
                                                                Foreground="{Binding NameBrush}" ToolTip="{Binding Name}" />
 
+                                                    <!--
+                                                        A standing fader, like every other fader in the
+                                                        window. It was lying down here because a device
+                                                        row was one line tall; a row is not, and a
+                                                        horizontal slider beside a column of vertical ones
+                                                        reads as a different kind of control.
+                                                    -->
                                                     <Grid Grid.Row="1" Margin="0,2,0,0">
                                                         <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="*" />
                                                             <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="*" />
                                                         </Grid.ColumnDefinitions>
 
-                                                        <controls:ClickSlider Grid.Column="0"
-                                                                              Style="{StaticResource MasterVolumeSlider}"
-                                                                              IsEnabled="{Binding IsPresent}"
-                                                                              Value="{Binding Volume, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                                              ToolTip="{Binding [Tip.InputLevel], Source={x:Static loc:Strings.Current}}" />
+                                                        <Border Grid.Column="0" CornerRadius="4" Padding="3,4"
+                                                                Background="{DynamicResource ConsoleBrush}">
+                                                            <controls:ClickSlider Width="28" Height="54"
+                                                                                  Style="{StaticResource VerticalFaderSlider}"
+                                                                                  Minimum="0" Maximum="1"
+                                                                                  IsEnabled="{Binding IsPresent}"
+                                                                                  Value="{Binding Volume, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                                  ToolTip="{Binding [Tip.InputLevel], Source={x:Static loc:Strings.Current}}" />
+                                                        </Border>
 
-                                                        <ToggleButton Grid.Column="1" Margin="3,0,0,0"
+                                                        <ToggleButton Grid.Column="1" Margin="5,0,0,0"
+                                                                      HorizontalAlignment="Left" VerticalAlignment="Top"
                                                                       Style="{StaticResource MixerLetterButton}"
                                                                       Content="M"
                                                                       IsChecked="{Binding Mute, Mode=TwoWay}"
@@ -513,14 +517,20 @@
                             </Grid>
                         </Border>
 
+                        <!--
+                            The console: one column per application, side by side, scrolling
+                            sideways when there are more than fit. Columns are how a mix is read -
+                            a fader next to the fader it is being balanced against - which is what
+                            the row layout of 3.0.3 threw away.
+                        -->
                         <Grid Grid.Column="1">
                             <ScrollViewer x:Name="ChannelScroll"
-                                          HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                                          HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                                 <ItemsControl ItemsSource="{Binding MixerChannels}"
                                               ItemTemplate="{StaticResource ConsoleChannelTemplate}">
                                     <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
-                                            <StackPanel Orientation="Vertical" />
+                                            <StackPanel Orientation="Horizontal" />
                                         </ItemsPanelTemplate>
                                     </ItemsControl.ItemsPanel>
                                 </ItemsControl>

@@ -429,12 +429,18 @@ internal static class V3WindowChecks
 
         // The full mixer draws its own strip rather than using the theme's template, so its marks
         // cannot be reached by expanding the dictionary; the source is checked for them instead.
+        //
+        // A strip is a hundred and twelve pixels wide, so it says both states the way a console
+        // does: a lamp on the icon's corner, green while WEN carries the application and amber when
+        // a loaded chain is out of the path, each with the sentence on its tooltip. What the check
+        // insists on is that both states are drawn and both sentences are attached - not that they
+        // are drawn as the worded pills the row layout used, which no longer fits a column.
         var mixer = Path.Combine(ctx.ProductProjectDirectory, "Views", "MixerWindow.xaml");
         var mixerSource = File.Exists(mixer) ? File.ReadAllText(mixer) : string.Empty;
         var mixerSaysBoth = mixerSource.Contains("CaptureActive", StringComparison.Ordinal)
                             && mixerSource.Contains("ChainInactive", StringComparison.Ordinal)
-                            && mixerSource.Contains("Badge.Processing", StringComparison.Ordinal)
-                            && mixerSource.Contains("Badge.NotCarried", StringComparison.Ordinal);
+                            && mixerSource.Contains("Tip.Processing", StringComparison.Ordinal)
+                            && mixerSource.Contains("ChainNote", StringComparison.Ordinal);
 
         evidence.Add($"full mixer names both: {mixerSaysBoth}");
 

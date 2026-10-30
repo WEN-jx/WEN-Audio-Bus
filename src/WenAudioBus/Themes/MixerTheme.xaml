@@ -12,6 +12,82 @@
 
     <BooleanToVisibilityConverter x:Key="BoolToVis" />
 
+    <!--
+        The scrollbar the console uses.
+
+        The stock one is seventeen pixels of light grey with two arrow buttons, which on this
+        surface reads as a piece of another program: the channel area scrolls sideways as soon as
+        there are more applications than fit, so it is not a rare sight. This one is a ten-pixel
+        rail with a quiet thumb and no arrows; it brightens under the pointer and is otherwise a
+        line, which is all a scrollbar has to be.
+    -->
+    <Style x:Key="ConsoleScrollPage" TargetType="RepeatButton">
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RepeatButton">
+                    <Border Background="Transparent" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="ConsoleScrollThumb" TargetType="Thumb">
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Thumb">
+                    <Border x:Name="Bar" CornerRadius="3" Margin="2"
+                            Background="{DynamicResource GrooveBrush}" />
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bar" Property="Background" Value="{DynamicResource StrongEdgeBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <ControlTemplate x:Key="ConsoleScrollBarTemplate" TargetType="ScrollBar">
+        <Grid Background="Transparent">
+            <Track x:Name="PART_Track" IsDirectionReversed="True">
+                <Track.DecreaseRepeatButton>
+                    <RepeatButton x:Name="Less" Style="{StaticResource ConsoleScrollPage}"
+                                  Command="{x:Static ScrollBar.PageUpCommand}" />
+                </Track.DecreaseRepeatButton>
+                <Track.Thumb>
+                    <Thumb Style="{StaticResource ConsoleScrollThumb}" />
+                </Track.Thumb>
+                <Track.IncreaseRepeatButton>
+                    <RepeatButton x:Name="More" Style="{StaticResource ConsoleScrollPage}"
+                                  Command="{x:Static ScrollBar.PageDownCommand}" />
+                </Track.IncreaseRepeatButton>
+            </Track>
+        </Grid>
+        <ControlTemplate.Triggers>
+            <Trigger Property="Orientation" Value="Horizontal">
+                <Setter TargetName="PART_Track" Property="Orientation" Value="Horizontal" />
+                <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False" />
+                <Setter TargetName="Less" Property="Command" Value="{x:Static ScrollBar.PageLeftCommand}" />
+                <Setter TargetName="More" Property="Command" Value="{x:Static ScrollBar.PageRightCommand}" />
+            </Trigger>
+        </ControlTemplate.Triggers>
+    </ControlTemplate>
+
+    <Style x:Key="ConsoleScrollBar" TargetType="ScrollBar">
+        <Setter Property="Width" Value="10" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Template" Value="{StaticResource ConsoleScrollBarTemplate}" />
+        <Style.Triggers>
+            <Trigger Property="Orientation" Value="Horizontal">
+                <Setter Property="Width" Value="Auto" />
+                <Setter Property="Height" Value="10" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
 
     <!-- ================= vertical volume slider ================= -->
 
@@ -564,13 +640,12 @@
     <!-- ================= disclosure toggles ================= -->
 
     <!--
-        The chevron at the end of a strip, and the one on a section header.
+        The chevron on a section header.
 
-        Both exist for the same reason: a strip and a column have more on them than anyone needs at
-        every glance. The fader, the two switches and the name are what a mix is done with; the
-        insert cells, the balance, the per-session rows and the reasons a control is unavailable are
-        read once in a while. Kept on the surface they made a wall of small type, so they are behind
-        a mark that says there is more — and pressing it is the whole interaction.
+        It exists because a column has more on it than anyone needs at every glance: the output
+        compressor and the internal master are read once in a while, and left on the surface they
+        made a wall of small type. The channels themselves are columns again, with everything in
+        them visible, so this mark is only used by the two output sections.
     -->
     <Style x:Key="ChannelDetailToggle" TargetType="ToggleButton">
         <Setter Property="Width" Value="18" />
@@ -733,6 +808,7 @@
     <!--
         Icon -> name -> reading -> insert cells -> fader -> mute, which is the order the compact mixer
         is specified around, with the cells where a DAW puts them: under the track, above its fader.
+
         The width is fixed so that six channels always fit the compact panel without it growing.
     -->
     <DataTemplate x:Key="MixerChannelTemplate">
@@ -912,15 +988,24 @@
         <Setter Property="Maximum" Value="1" />
         <Setter Property="SmallChange" Value="0.01" />
         <Setter Property="LargeChange" Value="0.05" />
-        <Setter Property="Height" Value="14" />
-        <Setter Property="Margin" Value="0,1,0,0" />
+        <Setter Property="Height" Value="10" />
+        <Setter Property="Margin" Value="0" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
     </Style>
 
+    <!--
+        The sessions under one application, drawn small.
+
+        These are the least important thing on a strip and there can be three of them: an
+        application that plays to several endpoints gets one session per endpoint, each with
+        its own number and its own slider. Left at the size of a control they pushed the fader
+        up to a stub, which is the one thing on a strip that has to keep its length. They are a
+        footnote now - the strip's own fader writes all of them anyway.
+    -->
     <DataTemplate x:Key="SessionRowTemplate">
-        <Border Margin="0,2,0,2" Padding="3,2" CornerRadius="3"
+        <Border Margin="0,1,0,1" Padding="2,1" CornerRadius="3"
                 Background="{DynamicResource RecessBrush}" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1">
             <Grid>
                 <Grid.RowDefinitions>
@@ -935,11 +1020,11 @@
 
                 <TextBlock Grid.Row="0" Grid.Column="0"
                            Text="{Binding Label}"
-                           FontSize="8" Foreground="{DynamicResource SubTextBrush}" />
+                           FontSize="7.5" Foreground="{DynamicResource SubTextBrush}" />
 
                 <TextBlock Grid.Row="0" Grid.Column="1" Margin="4,0,0,0"
                            Text="{Binding VolumeText}"
-                           FontSize="8" Foreground="{Binding VolumeBrush}" />
+                           FontSize="7.5" Foreground="{Binding VolumeBrush}" />
 
                 <Slider Grid.Row="1" Grid.ColumnSpan="2"
                         Style="{StaticResource MiniSessionSlider}"
