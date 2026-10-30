@@ -459,30 +459,33 @@
                                                                Foreground="{Binding NameBrush}" ToolTip="{Binding Name}" />
 
                                                     <!--
-                                                        A standing fader, like every other fader in the
-                                                        window. It was lying down here because a device
-                                                        row was one line tall; a row is not, and a
-                                                        horizontal slider beside a column of vertical ones
-                                                        reads as a different kind of control.
+                                                        Lying down, and staying that way.
+
+                                                        The user asked for this one three times: an input
+                                                        fader is horizontal. The standing form was borrowed
+                                                        from the channel strips, but a strip is a column
+                                                        that grows downward and a device row is not - the
+                                                        row is wide, the travel is short, and standing the
+                                                        fader up cost 54px of height for 12px of travel.
+                                                        The channel faders are untouched: they are still
+                                                        vertical, because they are columns.
                                                     -->
-                                                    <Grid Grid.Row="1" Margin="0,2,0,0">
+                                                    <Grid Grid.Row="1" Margin="0,3,0,0">
                                                         <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="Auto" />
                                                             <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
                                                         </Grid.ColumnDefinitions>
 
-                                                        <Border Grid.Column="0" CornerRadius="4" Padding="3,4"
-                                                                Background="{DynamicResource ConsoleBrush}">
-                                                            <controls:ClickSlider Width="28" Height="54"
-                                                                                  Style="{StaticResource VerticalFaderSlider}"
-                                                                                  Minimum="0" Maximum="1"
-                                                                                  IsEnabled="{Binding IsPresent}"
-                                                                                  Value="{Binding Volume, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                                                  ToolTip="{Binding [Tip.InputLevel], Source={x:Static loc:Strings.Current}}" />
-                                                        </Border>
+                                                        <controls:ClickSlider Grid.Column="0"
+                                                                              Style="{StaticResource InputFaderSlider}"
+                                                                              Minimum="0" Maximum="1"
+                                                                              VerticalAlignment="Center"
+                                                                              IsEnabled="{Binding IsPresent}"
+                                                                              Value="{Binding Volume, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                              ToolTip="{Binding [Tip.InputLevel], Source={x:Static loc:Strings.Current}}" />
 
-                                                        <ToggleButton Grid.Column="1" Margin="5,0,0,0"
-                                                                      HorizontalAlignment="Left" VerticalAlignment="Top"
+                                                        <ToggleButton Grid.Column="1" Margin="6,0,0,0"
+                                                                      VerticalAlignment="Center"
                                                                       Style="{StaticResource MixerLetterButton}"
                                                                       Content="M"
                                                                       IsChecked="{Binding Mute, Mode=TwoWay}"

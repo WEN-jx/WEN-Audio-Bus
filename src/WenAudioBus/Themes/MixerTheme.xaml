@@ -382,6 +382,23 @@
         </Grid>
     </ControlTemplate>
 
+    <!--
+        The input fader, lying down.
+
+        Same control, same range, same one-fader rule as the standing form - only the axis
+        differs. An input row is wide and short by nature: a device name, a level, a
+        waveform. Standing the fader up in it bought 12px of travel for 54px of height, and
+        a microphone started reading as a channel strip. It is not one: it is a level on the
+        way in, not a channel on the way out, and it is the one place in the window where
+        the row has width to spare and no height to waste.
+    -->
+    <Style x:Key="InputFaderSlider" TargetType="controls:ClickSlider"
+           BasedOn="{StaticResource VerticalFaderSlider}">
+        <Setter Property="Orientation" Value="Horizontal" />
+        <Setter Property="Height" Value="18" />
+        <Setter Property="Template" Value="{StaticResource HorizontalFaderTemplate}" />
+    </Style>
+
     <!-- The console fader's horizontal parts: a filled groove and an empty one. -->
     <Style x:Key="ConsoleVolumeFillHorizontal" TargetType="RepeatButton">
         <Setter Property="Focusable" Value="False" />
@@ -635,6 +652,21 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+    </Style>
+
+    <!--
+        The same mark, at the size the compact panel can afford.
+
+        The panel is where snapshots are actually pressed, and the row under the channels
+        has the room, so the marks are larger there than on the mixer's strip. An icon you
+        have to aim at is a menu item; this is supposed to be a picture you hit.
+    -->
+    <Style x:Key="CompactSnapshotChipButton" TargetType="Button"
+           BasedOn="{StaticResource SnapshotChipButton}">
+        <Setter Property="Width" Value="46" />
+        <Setter Property="Height" Value="34" />
+        <Setter Property="FontSize" Value="18" />
+        <Setter Property="Margin" Value="0,0,6,0" />
     </Style>
 
     <!-- ================= disclosure toggles ================= -->

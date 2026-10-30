@@ -117,38 +117,54 @@
         </TextBlock>
 
         <!--
-            The named snapshots, as their own marks.
+            The named snapshots, in a box of their own.
 
             This was a drop-down: press it, look down a list, pick a row, and only then did the
-            mixer move — three gestures to undo whatever has changed since. A snapshot is a state
-            the user wants back, and the panel is the surface they actually use, so each one is now
-            a picture that is already there and one press recalls it. The 快照 button beside them
-            still opens the library, which is where naming, re-iconing and deleting live.
-        -->
-        <StackPanel Grid.Row="2" Margin="0,6,0,0" Orientation="Horizontal"
-                    HorizontalAlignment="Right"
-                    Visibility="{Binding Snapshots.HasItems, Converter={StaticResource BoolToVis}}">
-            <TextBlock Text="{Binding [Mixer.Snapshots], Source={x:Static loc:Strings.Current}}"
-                       FontSize="10" Foreground="{DynamicResource MutedTextBrush}"
-                       VerticalAlignment="Center" Margin="0,0,8,0" />
+            mixer move. Then it became a thin row of 32x24 marks squeezed against the right edge,
+            which is a menu pretending not to be one. A snapshot is a state the user wants back,
+            and this panel is the surface they use, so the marks now sit in their own bordered
+            box: bigger targets, laid out across the full width, already there, one press to
+            recall. Nothing to open first.
 
-            <ItemsControl AutomationProperties.AutomationId="WenCompactSnapshotChips"
-                          ItemsSource="{Binding Snapshots.Items}">
-                <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <WrapPanel Orientation="Horizontal" />
-                    </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <Button Style="{StaticResource SnapshotChipButton}"
-                                Content="{Binding Icon}"
-                                ToolTip="{Binding Name}"
-                                Click="OnSnapshotChip" />
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-        </StackPanel>
+            The 快照 link in the last row is not this - it opens the library, which is the only
+            place naming, re-iconing and deleting live. Recalling never goes through it.
+        -->
+        <Border Grid.Row="2" Margin="0,8,0,0" Padding="10,7" CornerRadius="6"
+                Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1"
+                Visibility="{Binding Snapshots.HasItems, Converter={StaticResource BoolToVis}}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <TextBlock Grid.Column="0"
+                           Text="{Binding [Mixer.Snapshots], Source={x:Static loc:Strings.Current}}"
+                           FontSize="10" Foreground="{DynamicResource MutedTextBrush}"
+                           VerticalAlignment="Center" Margin="0,0,10,0" />
+
+                <ScrollViewer Grid.Column="1" MaxHeight="92"
+                              VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <ItemsControl AutomationProperties.AutomationId="WenCompactSnapshotChips"
+                                  ItemsSource="{Binding Snapshots.Items}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Style="{StaticResource CompactSnapshotChipButton}"
+                                        Content="{Binding Icon}"
+                                        ToolTip="{Binding Name}"
+                                        Click="OnSnapshotChip" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </Grid>
+        </Border>
 
         <!--
             The last row: one sentence on the left, the ways out on the right.
