@@ -134,6 +134,22 @@ internal static class AppIconProvider
         try
         {
             result = FromWindowCore(processId);
+
+            // Some products split the thing that plays sound from the thing that has a window: the
+            // session belongs to a service or a stub, and the window - the one carrying the mark -
+            // belongs to its sibling in the same install. Asking the family is cheaper than
+            // shipping a table of product names that would be wrong by next year.
+            if (result is null)
+            {
+                foreach (var sibling in Siblings(processId))
+                {
+                    result = FromWindowCore(sibling);
+                    if (result is not null)
+                    {
+                        break;
+                    }
+                }
+            }
         }
         catch (Exception)
         {
@@ -147,6 +163,87 @@ internal static class AppIconProvider
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Processes that look like the same product as this one, from their executable names.
+    /// </summary>
+    /// <remarks>
+    /// "LeagueClient" and "LeagueClientUx" are one client; "RiotClientServices" and "RiotClientUx"
+    /// likewise. Eight characters of common stem is long enough to mean a product and short enough
+    /// to survive a suffix, and the length guard keeps a short name from matching half a shortcut.
+    /// </remarks>
+    private static List<int> Siblings(int processId)
+    {
+        var siblings = new List<int>();
+        string? name;
+
+        try
+        {
+            using var process = System.Diagnostics.Process.GetProcessById(processId);
+            name = process.ProcessName;
+        }
+        catch (Exception)
+        {
+            return siblings;
+        }
+
+        if (string.IsNullOrEmpty(name) || name.Length < 8)
+        {
+            return siblings;
+        }
+
+        try
+        {
+            foreach (var candidate in System.Diagnostics.Process.GetProcesses())
+            {
+                try
+                {
+                    if (candidate.Id == processId)
+                    {
+                        continue;
+                    }
+
+                    var other = candidate.ProcessName;
+                    if (other.Length < 8 || Math.Abs(other.Length - name.Length) > 8)
+                    {
+                        continue;
+                    }
+
+                    if (CommonPrefix(name, other) >= 8)
+                    {
+                        siblings.Add(candidate.Id);
+                    }
+                }
+                catch (Exception)
+                {
+                    // A process that left between the enumeration and this line.
+                }
+                finally
+                {
+                    candidate.Dispose();
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // Enumeration itself can fail; a missing icon is still only a missing icon.
+        }
+
+        return siblings;
+    }
+
+    private static int CommonPrefix(string left, string right)
+    {
+        var limit = Math.Min(left.Length, right.Length);
+        var index = 0;
+
+        while (index < limit && char.ToLowerInvariant(left[index]) == char.ToLowerInvariant(right[index]))
+        {
+            index++;
+        }
+
+        return index;
     }
 
     private static ImageSource? FromWindowCore(int processId)
