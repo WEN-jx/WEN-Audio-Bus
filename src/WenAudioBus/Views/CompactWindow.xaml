@@ -24,7 +24,26 @@
 
         Closing this window only hides it; WEN keeps running in the tray.
     -->
-    <Grid Margin="12,10,12,10">
+    <Grid>
+        <!--
+            The frame's backing plane.
+
+            Only visible when the window runs as the desktop frame: the window itself is then
+            transparent, so this rounded plane is the only thing between the cards and the
+            wallpaper. It is deliberately not fully opaque - a widget that paints a solid
+            rectangle over the desktop is a window, and the point of the frame is that it is not
+            one. What it is not doing is tinting the cards: they sit above it at full opacity, so
+            the text stays crisp while the gaps let the desktop through.
+
+            It also carries the drag: a frameless window has no title bar, so the empty areas of
+            the plane are where a pointer press means "move me".
+        -->
+        <Border x:Name="FrameBack" CornerRadius="10" Opacity="0.88"
+                Background="{DynamicResource ChromeBrush}"
+                Visibility="Collapsed"
+                MouseLeftButtonDown="OnFrameDrag" />
+
+        <Grid x:Name="Body" Margin="12,10,12,10">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -246,6 +265,7 @@
                         Click="OnOpenFullMixer"
                         ToolTip="{Binding [Tip.OpenMixer], Source={x:Static loc:Strings.Current}}" />
             </StackPanel>
+        </Grid>
         </Grid>
     </Grid>
 </Window>

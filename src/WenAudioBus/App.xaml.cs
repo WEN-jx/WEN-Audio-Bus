@@ -49,6 +49,8 @@ public partial class App : Application
     private ContextMenu? _trayMenu;
     private MenuItem? _startupMenuItem;
     private CompactWindow? _compact;
+    private CompactWindow? _frame;
+    private MenuItem? _frameMenuItem;
     private MixerWindow? _mixer;
     private PluginRackWindow? _rackWindow;
     private MixerSnapshotWindow? _snapshotWindow;
@@ -273,6 +275,16 @@ public partial class App : Application
         _mixer.LocationChanged += (_, _) => CaptureMixerGeometry();
         _mixer.SizeChanged += (_, _) => CaptureMixerGeometry();
 
+        // The frame floats above the desktop, but never above the mixer: a widget pinned on top of
+        // the window the user just opened to work in is in the way, not convenient.
+        _mixer.IsVisibleChanged += (_, _) =>
+        {
+            if (_frame is not null)
+            {
+                _frame.Topmost = !_mixer.IsVisible;
+            }
+        };
+
         // 5. Tray.
         _tray = new TrayIcon(ProductInfo.Name);
         _tray.PointerDown += CancelPendingCompactHide;
@@ -307,6 +319,13 @@ public partial class App : Application
         // Start quiet: WEN is resident in the notification area and shows nothing
         // until the tray asks for the panel. A sign-in launch must not put a
         // window on screen, even if the full mixer was the last thing used.
+
+        // The frame is the one exception, and it is not really one: it is furniture the user put on
+        // the desktop, so it comes back where it was left. Nothing appears unless it was asked for.
+        if (_frame is null && _settings?.Settings.CompactFrameEnabled == true)
+        {
+            ToggleFrame();
+        }
     }
 
     // -----------------------------------------------------------------
@@ -453,6 +472,89 @@ public partial class App : Application
     {
         _compactHideTimer?.Stop();
         _compact?.Hide();
+    }
+
+    // -----------------------------------------------------------------
+    // Desktop frame
+    // -----------------------------------------------------------------
+
+    /// <summary>
+    /// Turns the desktop frame on or off, and remembers the answer.
+    /// </summary>
+    /// <remarks>
+    /// A second window over the same view model, not a second panel: the frame has to stay put
+    /// while the tray panel comes and goes, and a window cannot be in two places at once. Created
+    /// on first use so a user who never asks for it never pays for it.
+    /// </remarks>
+    private void ToggleFrame()
+    {
+        EnsureFrame();
+
+        if (_frame is null)
+        {
+            return;
+        }
+
+        if (_frame.IsVisible)
+        {
+            _frame.Hide();
+        }
+        else
+        {
+            _frame.Show();
+        }
+
+        // Shown without activating: the frame is a surface to glance at, and taking the focus out
+        // of whatever the user was typing in would make it a nuisance the first time it appeared.
+        _settings?.NoteCompactFrameEnabled(_frame.IsVisible);
+
+        if (_frameMenuItem is not null)
+        {
+            _frameMenuItem.IsChecked = _frame.IsVisible;
+        }
+    }
+
+    private void EnsureFrame()
+    {
+        if (_frame is not null || _viewModel is null)
+        {
+            return;
+        }
+
+        _frame = new CompactWindow { DataContext = _viewModel };
+        _frame.UseFrameChrome();
+
+        // The frame remembers where it was left, but only if the last position still overlaps a
+        // working area - an unplugged monitor must not strand it off-screen.
+        if (_settings?.Settings.CompactFrame is { } saved)
+        {
+            _frame.WindowStartupLocation = WindowStartupLocation.Manual;
+            WindowPlacement.TryApplyPhysicalRect(_frame, saved.X, saved.Y, saved.Width, saved.Height);
+        }
+
+        _frame.LocationChanged += (_, _) => CaptureFrameGeometry();
+        _frame.SizeChanged += (_, _) => CaptureFrameGeometry();
+    }
+
+    private void CaptureFrameGeometry()
+    {
+        if (_frame is null || _settings is null || !_frame.IsVisible)
+        {
+            return;
+        }
+
+        if (!WindowPlacement.TryCapturePhysicalRect(_frame, out var x, out var y, out var width, out var height))
+        {
+            return;
+        }
+
+        _settings.NoteCompactFrame(new WindowGeometry
+        {
+            X = x,
+            Y = y,
+            Width = width,
+            Height = height,
+        });
     }
 
     // -----------------------------------------------------------------
@@ -771,6 +873,19 @@ public partial class App : Application
 
         menu.Items.Add(MenuItem("打开 WEN Audio Bus", ShowCompact));
         menu.Items.Add(MenuItem("打开完整 Mixer", ShowMixer));
+
+        // The frame: the panel, parked on the desktop, so reaching the mixer does not start with
+        // finding the tray icon. Checkable, because it is a thing that is either there or not.
+        _frameMenuItem = new MenuItem
+        {
+            Header = "桌面小框",
+            IsCheckable = true,
+            IsChecked = _frame?.IsVisible == true,
+        };
+
+        _frameMenuItem.Click += (_, _) => ToggleFrame();
+
+        menu.Items.Add(_frameMenuItem);
         menu.Items.Add(new Separator());
 
         _startupMenuItem = new MenuItem

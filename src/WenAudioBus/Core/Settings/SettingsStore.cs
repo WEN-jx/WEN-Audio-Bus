@@ -402,6 +402,40 @@ internal sealed class SettingsStore : IDisposable
         MarkDirty();
     }
 
+    /// <summary>Remembers where the desktop frame was left, so it comes back there.</summary>
+    public void NoteCompactFrame(WindowGeometry geometry)
+    {
+        if (_disposed || !Settings.CanSave)
+        {
+            return;
+        }
+
+        var current = Settings.CompactFrame;
+        if (current is not null
+            && current.X == geometry.X
+            && current.Y == geometry.Y
+            && current.Width == geometry.Width
+            && current.Height == geometry.Height)
+        {
+            return;
+        }
+
+        Settings.CompactFrame = geometry;
+        MarkDirty();
+    }
+
+    /// <summary>Remembers whether the desktop frame is wanted, so the next launch agrees.</summary>
+    public void NoteCompactFrameEnabled(bool enabled)
+    {
+        if (_disposed || !Settings.CanSave || Settings.CompactFrameEnabled == enabled)
+        {
+            return;
+        }
+
+        Settings.CompactFrameEnabled = enabled;
+        MarkDirty();
+    }
+
     /// <summary>Marks the store dirty and (re)arms the coalescing write.</summary>
     private void MarkDirty()
     {

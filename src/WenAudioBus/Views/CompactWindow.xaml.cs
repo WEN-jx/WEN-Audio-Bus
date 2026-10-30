@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using WenAudioBus.Controls;
 using WenAudioBus.ViewModels;
 
@@ -53,7 +54,51 @@ public partial class CompactWindow : Window
     private void OnOutput(object sender, RoutedEventArgs e) =>
         App.RequestChainPlugins(PluginRackViewModel.MasterKey);
 
-    /// <summary>Opens the named snapshot library — the same one the full mixer opens.</summary>
+    /// <summary>
+    /// The desktop frame: the same panel, with no window around it.
+    /// </summary>
+    /// <remarks>
+    /// The frame and the tray panel are one window class on purpose - they show the same view
+    /// model, so they can never drift apart - but they are two windows, because they have
+    /// different jobs. The panel appears on a tray click and goes away when the pointer leaves;
+    /// the frame stays where it was put, so reaching for the mixer does not mean finding the tray
+    /// first.
+    ///
+    /// Transparent, because a frame that paints a solid rectangle is just a window with the title
+    /// bar filed off. Dragged by its empty areas, because a window without a title bar has nowhere
+    /// else to be grabbed.
+    /// </remarks>
+    public void UseFrameChrome()
+    {
+        WindowStyle = WindowStyle.None;
+        AllowsTransparency = true;
+        Background = Brushes.Transparent;
+        ResizeMode = ResizeMode.NoResize;
+        ShowInTaskbar = false;
+        ShowActivated = false;
+        Topmost = true;
+        FrameBack.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>Moves the frame. Only the empty parts of the plane reach this.</summary>
+    private void OnFrameDrag(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Left || e.ButtonState != MouseButtonState.Pressed)
+        {
+            return;
+        }
+
+        // DragMove throws when the button comes up before the drag loop starts, which a fast click
+        // does often enough to be worth swallowing rather than turning into a crash report.
+        try
+        {
+            DragMove();
+        }
+        catch (InvalidOperationException)
+        {
+        }
+    }
+
     /// <summary>
     /// The snapshot shelf: the box itself, pressed where there is no mark under the pointer.
     /// </summary>

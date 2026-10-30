@@ -113,6 +113,19 @@ internal sealed class WenSettings
     /// <summary>Last full-mixer rectangle, in physical pixels. Null until it has been used.</summary>
     public WindowGeometry? FullWindow { get; set; }
 
+    /// <summary>Last desktop-frame rectangle, in physical pixels. Null until it has been moved.</summary>
+    public WindowGeometry? CompactFrame { get; set; }
+
+    /// <summary>
+    /// Whether the desktop frame is up.
+    /// </summary>
+    /// <remarks>
+    /// Opt-in: the frame is furniture on somebody's desktop, and nothing in the product may put
+    /// furniture there without being asked. Once asked, the answer is remembered - that is the
+    /// whole reason it exists, so that opening the mixer does not mean finding the tray first.
+    /// </remarks>
+    public bool CompactFrameEnabled { get; set; }
+
     /// <summary>When the file was last written, for diagnostics.</summary>
     public DateTime? SavedUtc { get; set; }
 
