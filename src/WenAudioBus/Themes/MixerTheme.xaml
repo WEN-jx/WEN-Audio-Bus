@@ -1010,6 +1010,95 @@
     </DataTemplate>
 
     <!--
+        One application, as the desktop frame draws it.
+
+        The same channel, carrying only what a widget is allowed to carry: the mark, the name, the
+        fader and the two switches. No level readout (the fader's position is the reading), no
+        insert cell (a widget is not where plugin chains are built), no session rows.
+
+        It is a second template rather than a trimmed copy of the first because the two are not the
+        same object at different sizes. A panel is read: it explains what it is showing. A frame is
+        glanced at: it has to answer "how loud is this application" from across a room, and every
+        element that is not that answer is a reason not to look at it.
+    -->
+    <DataTemplate x:Key="FrameChannelTemplate">
+        <Grid Width="58" Margin="4,0,4,0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="26" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <Grid Grid.Row="0" Width="26" Height="26" HorizontalAlignment="Center">
+                <TextBlock Text="{Binding IconGlyph}"
+                           FontFamily="Segoe MDL2 Assets" FontSize="16"
+                           Foreground="{DynamicResource SubTextBrush}"
+                           HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding HasIcon}" Value="False">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+
+                <Image Source="{Binding Icon}" Width="24" Height="24" Stretch="Uniform">
+                    <Image.Style>
+                        <Style TargetType="Image">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding HasIcon}" Value="False">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Image.Style>
+                </Image>
+
+                <!-- The same lamp as the panel's: green while WEN carries this application. -->
+                <Ellipse Width="8" Height="8"
+                         HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                         Fill="{DynamicResource AccentBrightBrush}"
+                         Stroke="{DynamicResource SurfaceBrush}" StrokeThickness="1.5"
+                         ToolTip="{Binding [Tip.Processing], Source={x:Static loc:Strings.Current}}"
+                         Visibility="{Binding CaptureActive, Converter={StaticResource BoolToVis}}" />
+            </Grid>
+
+            <TextBlock Grid.Row="1" Margin="0,5,0,0"
+                       Text="{Binding DisplayName}"
+                       ToolTip="{Binding DisplayName}"
+                       FontSize="9.5" Foreground="{DynamicResource TextBrush}"
+                       TextAlignment="Center" TextTrimming="CharacterEllipsis" />
+
+            <controls:ClickSlider Grid.Row="2" Margin="0,6,0,0" Height="84"
+                                  AutomationProperties.AutomationId="WenChannelFader"
+                                  Style="{StaticResource VerticalFaderSlider}"
+                                  Value="{Binding Fader, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                  IsEnabled="{Binding FaderAvailable}"
+                                  ToolTip="{Binding [Tip.Fader], Source={x:Static loc:Strings.Current}}" />
+
+            <StackPanel Grid.Row="3" Margin="0,6,0,0"
+                        Orientation="Horizontal" HorizontalAlignment="Center">
+                <ToggleButton Style="{StaticResource MixerSoloButton}" Margin="0,0,3,0"
+                              Content="S"
+                              IsChecked="{Binding Solo, Mode=TwoWay}"
+                              IsEnabled="{Binding SoloAvailable}"
+                              ToolTip="{Binding [Tip.Solo], Source={x:Static loc:Strings.Current}}" />
+
+                <ToggleButton Style="{StaticResource MixerLetterButton}"
+                              Content="M"
+                              IsChecked="{Binding Mute, Mode=TwoWay}"
+                              IsEnabled="{Binding VolumeAvailable}"
+                              ToolTip="{Binding [Tip.Mute], Source={x:Static loc:Strings.Current}}" />
+            </StackPanel>
+        </Grid>
+    </DataTemplate>
+
+    <!--
         One session under an application track. Deliberately small: it appears only when there
         is more than one, and the track's own fader stays the one that moves the whole
         application. A row that cannot be written is still drawn, with the reason under it,

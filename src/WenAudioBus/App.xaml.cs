@@ -521,13 +521,13 @@ public partial class App : Application
             return;
         }
 
-        var saved = _settings?.Settings.CompactFrame;
+        var savedValue = _settings?.Settings.CompactFrame;
 
         _frame = new CompactWindow { DataContext = _viewModel };
 
         // A remembered rectangle is the user's own answer to "how big"; fitting the content on
         // every start would overwrite it with ours.
-        _frame.UseFrameChrome(saved is not null);
+        _frame.UseFrameChrome(savedValue is not null);
         _frame.SetFrameOpacity(
             _settings?.Settings.CompactFrameOpacity ?? WenSettings.DefaultCompactFrameOpacity);
 
@@ -536,10 +536,10 @@ public partial class App : Application
 
         // The frame remembers where it was left, but only if the last position still overlaps a
         // working area - an unplugged monitor must not strand it off-screen.
-        if (saved is not null)
+        if (savedValue is not null)
         {
             _frame.WindowStartupLocation = WindowStartupLocation.Manual;
-            WindowPlacement.TryApplyPhysicalRect(_frame, saved.X, saved.Y, saved.Width, saved.Height);
+            WindowPlacement.TryApplyPhysicalRect(_frame, savedValue.X, savedValue.Y, savedValue.Width, savedValue.Height);
         }
         else
         {
@@ -551,6 +551,10 @@ public partial class App : Application
             _frame.Left = Math.Max(area.Left, area.Right - _frame.Width - 24);
             _frame.Top = Math.Max(area.Top, area.Bottom - _frame.Height - 24);
         }
+
+        // A remembered size belongs to the channels that were playing when it was chosen; today's
+        // may not fit across, and opening with a scroll nobody asked for is worse than being wider.
+        _frame.EnsureFitsChannels();
 
         _frame.LocationChanged += (_, _) => CaptureFrameGeometry();
         _frame.SizeChanged += (_, _) => CaptureFrameGeometry();

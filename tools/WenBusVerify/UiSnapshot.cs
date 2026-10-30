@@ -41,6 +41,21 @@ internal static class UiSnapshot
         return File.Exists(outputPath) ? 0 : 1;
     }
 
+    /// <summary>
+    /// The desktop frame, built the way the composition root builds it.
+    /// </summary>
+    /// <remarks>
+    /// It is a second window over the same view model with no chrome of its own, so rendering it
+    /// means asking for that form first - otherwise this would draw the tray panel and call it the
+    /// frame.
+    /// </remarks>
+    private static WenAudioBus.Views.CompactWindow BuildFrame()
+    {
+        var frame = new WenAudioBus.Views.CompactWindow();
+        frame.UseFrameChrome(restoreSize: false);
+        return frame;
+    }
+
     private static void Capture(string outputPath, int width, int height, string kind, double scale)
     {
         var dispatcher = Dispatcher.CurrentDispatcher;
@@ -58,9 +73,17 @@ internal static class UiSnapshot
                 var model = new MixerViewModel(dispatcher, store);
                 model.Start();
 
-                window = kind.Equals("compact", StringComparison.OrdinalIgnoreCase)
-                    ? new WenAudioBus.Views.CompactWindow()
-                    : new WenAudioBus.Views.MixerWindow();
+                window = kind.ToLowerInvariant() switch
+                {
+                    "compact" => new WenAudioBus.Views.CompactWindow(),
+                    "frame" => BuildFrame(),
+                    "settings" => new WenAudioBus.Views.SettingsWindow
+                    {
+                        DataContext = new WenAudioBus.ViewModels.SettingsViewModel(store),
+                        DataDirectory = store.DataDirectory,
+                    },
+                    _ => new WenAudioBus.Views.MixerWindow(),
+                };
                 if (width > 0)
                 {
                     window.Width = width;
@@ -74,7 +97,20 @@ internal static class UiSnapshot
                 window.Left = -32000;
                 window.Top = -32000;
                 window.ShowInTaskbar = false;
-                window.DataContext = model;
+
+                // Settings has a model of its own; handing it the mixer's would leave every field on
+                // the page blank and the page looking broken rather than unbound.
+                if (!kind.Equals("settings", StringComparison.OrdinalIgnoreCase))
+                {
+                    window.DataContext = model;
+                }
+
+                // The frame sizes itself from its channels, so it has to be asked after the model
+                // is attached - the same order the composition root uses.
+                if (window is WenAudioBus.Views.CompactWindow frame && kind.Equals("frame", StringComparison.OrdinalIgnoreCase))
+                {
+                    frame.EnsureFitsChannels();
+                }
 
                 window.Show();
 

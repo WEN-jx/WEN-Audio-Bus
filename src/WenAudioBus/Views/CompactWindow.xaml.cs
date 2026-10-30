@@ -139,11 +139,16 @@ public partial class CompactWindow : Window
         SnapshotShelf.Visibility = Visibility.Collapsed;
         FooterRow.Visibility = Visibility.Collapsed;
 
+        // The frame's own strip: mark, name, fader, switches. The panel's reading of the same
+        // channel - level, insert cell - is what the frame exists to leave out.
+        ChannelStrip.ItemTemplate = (DataTemplate)FindResource("FrameChannelTemplate");
+        ChannelScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden;
+
         // A frameless window has no title bar to grab, so the rim of the plane is the handle.
         Body.Margin = new Thickness(16, 14, 16, 14);
 
         MinWidth = 210;
-        MinHeight = 150;
+        MinHeight = 205;
 
         if (!restoreSize)
         {
@@ -158,16 +163,52 @@ public partial class CompactWindow : Window
     /// Sizes the frame to the channels it is showing.
     /// </summary>
     /// <remarks>
-    /// The width is the strips' own arithmetic - each is a seventy-pixel column with six pixels of
-    /// margin either side - plus the rim, so the default frame has no empty space to trim by hand.
-    /// The height is the tall form of a strip: icon, name, level, insert cell, fader, switches.
+    /// Wide enough for every channel in one row - six is the panel's limit - because a frame whose
+    /// content has already wrapped is a frame that opens with a scroll it did not need. A strip is
+    /// its fifty-eight pixels plus four of margin either side; the rest is the rim.
     /// </remarks>
     public void FitToChannels()
     {
         var count = (DataContext as MixerViewModel)?.CompactChannels.Count ?? 0;
 
-        Width = 32 + (Math.Max(1, count) * 82);
-        Height = 262;
+        Width = FrameWidthFor(count);
+        Height = 212;
+    }
+
+    /// <summary>
+    /// The width that shows <paramref name="count"/> strips across.
+    /// </summary>
+    /// <remarks>
+    /// A strip is fifty-eight pixels and four of margin either side; the rest is the rim plus a
+    /// couple of pixels of slack, because a strip that lands one pixel over the edge wraps to the
+    /// next row and hides every channel after it.
+    /// </remarks>
+    private static double FrameWidthFor(int count) => 36 + (Math.Max(1, count) * 66);
+
+    /// <summary>
+    /// Widens a restored frame so its channels fit across, and never narrows it.
+    /// </summary>
+    /// <remarks>
+    /// The remembered rectangle is the user's, but it was remembered against whatever was playing
+    /// at the time. Opening at that size with more channels than it can hold means opening with a
+    /// scroll, which is a state nobody chose. The height is left alone because a narrow frame may
+    /// deliberately be tall - that is the shape somebody wanted.
+    /// </remarks>
+    public void EnsureFitsChannels()
+    {
+        var count = (DataContext as MixerViewModel)?.CompactChannels.Count ?? 0;
+        var needed = FrameWidthFor(count);
+
+        if (Width < needed)
+        {
+            Width = needed;
+        }
+
+        // Short enough and the switches under each fader sit on the rounded edge, half cut off.
+        if (Height < 205)
+        {
+            Height = 212;
+        }
     }
 
     /// <summary>
