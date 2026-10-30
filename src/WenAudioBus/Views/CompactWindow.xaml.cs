@@ -1,9 +1,12 @@
 using System.ComponentModel;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using WenAudioBus.Controls;
+using WenAudioBus.Core.Settings;
 using WenAudioBus.ViewModels;
 
 namespace WenAudioBus.Views;
@@ -26,7 +29,40 @@ namespace WenAudioBus.Views;
 /// </remarks>
 public partial class CompactWindow : Window
 {
+    private const int WmNcHitTest = 0x0084;
+    private const int HtLeft = 10;
+    private const int HtRight = 11;
+    private const int HtTop = 12;
+    private const int HtTopLeft = 13;
+    private const int HtTopRight = 14;
+    private const int HtBottom = 15;
+    private const int HtBottomLeft = 16;
+    private const int HtBottomRight = 17;
+
+    /// <summary>How close to an edge a press has to be before it means "resize".</summary>
+    private const double ResizeBorder = 6;
+
+    private bool _frameMode;
+    private HwndSource? _source;
+
     public CompactWindow() => InitializeComponent();
+
+    /// <summary>
+    /// Raised when the frame's backing plane is made more or less solid, so the composition root
+    /// can write it down. The window does not own the settings store.
+    /// </summary>
+    public event EventHandler<double>? FrameOpacityChanged;
+
+    /// <summary>Raised when the frame's own menu asks for the frame to go away.</summary>
+    public event EventHandler? FrameCloseRequested;
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+
+        _source = (HwndSource?)PresentationSource.FromVisual(this);
+        _source?.AddHook(WindowProc);
+    }
 
     protected override void OnClosing(CancelEventArgs e)
     {
@@ -58,27 +94,216 @@ public partial class CompactWindow : Window
     /// The desktop frame: the same panel, with no window around it.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// The frame and the tray panel are one window class on purpose - they show the same view
     /// model, so they can never drift apart - but they are two windows, because they have
     /// different jobs. The panel appears on a tray click and goes away when the pointer leaves;
     /// the frame stays where it was put, so reaching for the mixer does not mean finding the tray
     /// first.
-    ///
+    /// </para>
+    /// <para>
+    /// It shows the application faders and nothing else. The tray panel is the one place that
+    /// carries the whole picture - which device the master belongs to, the snapshot shelf, the ways
+    /// out - because it is opened on purpose and closed again. Furniture on a desktop is looked at
+    /// in passing, so it holds only what changes while the user is not looking at it: the channels
+    /// and their levels.
+    /// </para>
+    /// <para>
     /// Transparent, because a frame that paints a solid rectangle is just a window with the title
-    /// bar filed off. Dragged by its empty areas, because a window without a title bar has nowhere
-    /// else to be grabbed.
+    /// bar filed off; and resizable, because how many channels are worth showing is the user's
+    /// judgement, not a constant. A frameless window gets neither from the OS, so both are done
+    /// here: the plane carries DragMove, and <see cref="WindowProc"/> answers the edges.
+    /// </para>
     /// </remarks>
-    public void UseFrameChrome()
+    /// <param name="restoreSize">
+    /// True when a rectangle was already remembered. A frame that fits its content on every start
+    /// would throw away a size the user chose, which is the one thing a remembered geometry exists
+    /// to prevent.
+    /// </param>
+    public void UseFrameChrome(bool restoreSize)
     {
+        _frameMode = true;
+
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
         Background = Brushes.Transparent;
-        ResizeMode = ResizeMode.NoResize;
+        ResizeMode = ResizeMode.CanResize;
         ShowInTaskbar = false;
         ShowActivated = false;
         Topmost = true;
         FrameBack.Visibility = Visibility.Visible;
+
+        // Faders only: the device row, the snapshot shelf and the row of ways out stay with the
+        // panel they belong to.
+        MasterCard.Visibility = Visibility.Collapsed;
+        SnapshotShelf.Visibility = Visibility.Collapsed;
+        FooterRow.Visibility = Visibility.Collapsed;
+
+        // A frameless window has no title bar to grab, so the rim of the plane is the handle.
+        Body.Margin = new Thickness(16, 14, 16, 14);
+
+        MinWidth = 210;
+        MinHeight = 150;
+
+        if (!restoreSize)
+        {
+            FitToChannels();
+        }
+
+        ContextMenu = BuildFrameMenu();
+        PreviewMouseWheel += OnFrameWheel;
     }
+
+    /// <summary>
+    /// Sizes the frame to the channels it is showing.
+    /// </summary>
+    /// <remarks>
+    /// The width is the strips' own arithmetic - each is a seventy-pixel column with six pixels of
+    /// margin either side - plus the rim, so the default frame has no empty space to trim by hand.
+    /// The height is the tall form of a strip: icon, name, level, insert cell, fader, switches.
+    /// </remarks>
+    public void FitToChannels()
+    {
+        var count = (DataContext as MixerViewModel)?.CompactChannels.Count ?? 0;
+
+        Width = 32 + (Math.Max(1, count) * 82);
+        Height = 262;
+    }
+
+    /// <summary>
+    /// Makes the frame's backing plane more or less solid.
+    /// </summary>
+    /// <remarks>
+    /// Only the plane moves. The cards above it keep their own colours, so a faint frame is still
+    /// a readable one: what changes is how much wallpaper comes through the gaps between them.
+    /// </remarks>
+    public void SetFrameOpacity(double opacity)
+    {
+        var clamped = Math.Clamp(opacity, WenSettings.MinCompactFrameOpacity, 1.0);
+
+        FrameBack.Opacity = clamped;
+        FrameOpacityChanged?.Invoke(this, clamped);
+    }
+
+    /// <summary>Ctrl+wheel makes the plane more or less solid, in tenths of a step.</summary>
+    private void OnFrameWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (!_frameMode || (Keyboard.Modifiers & ModifierKeys.Control) == 0)
+        {
+            return;
+        }
+
+        SetFrameOpacity(FrameBack.Opacity + (e.Delta > 0 ? 0.05 : -0.05));
+        e.Handled = true;
+    }
+
+    /// <summary>
+    /// The frame's own menu.
+    /// </summary>
+    /// <remarks>
+    /// Kept to the things a widget needs and the tray does not answer quickly: going to the mixer,
+    /// putting the size back, and closing the frame. Not the mix itself - that is the faders, and
+    /// they are already on the surface.
+    /// </remarks>
+    private ContextMenu BuildFrameMenu()
+    {
+        var menu = new ContextMenu();
+
+        var mixer = new MenuItem { Header = "打开完整 Mixer" };
+        mixer.Click += (_, _) => App.RequestFullMixer();
+        menu.Items.Add(mixer);
+
+        var fit = new MenuItem { Header = "大小适配当前通道" };
+        fit.Click += (_, _) => FitToChannels();
+        menu.Items.Add(fit);
+
+        var settings = new MenuItem { Header = "设置…" };
+        settings.Click += (_, _) => App.RequestSettings();
+        menu.Items.Add(settings);
+
+        menu.Items.Add(new Separator());
+
+        var close = new MenuItem { Header = "关闭小框" };
+        close.Click += (_, _) => FrameCloseRequested?.Invoke(this, EventArgs.Empty);
+        menu.Items.Add(close);
+
+        return menu;
+    }
+
+    /// <summary>
+    /// Turns the edges of a frameless window into resize handles.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="WindowStyle.None"/> means Windows draws no frame, and a window with no frame has
+    /// no border to drag: every press arrives as a client press. Answering WM_NCHITTEST with the
+    /// corner and edge codes hands the job back to the OS, which then runs its own sizing loop -
+    /// the same one any ordinary window gets, with no layout code of ours involved.
+    /// </remarks>
+    private nint WindowProc(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
+    {
+        if (message != WmNcHitTest || !_frameMode)
+        {
+            return 0;
+        }
+
+        var screenX = (short)((long)lParam & 0xFFFF);
+        var screenY = (short)(((long)lParam >> 16) & 0xFFFF);
+
+        if (!GetWindowRect(hwnd, out var bounds))
+        {
+            return 0;
+        }
+
+        var border = (int)Math.Round(ResizeBorder * VisualTreeHelper.GetDpi(this).DpiScaleX);
+
+        var left = screenX - bounds.Left;
+        var right = bounds.Right - screenX;
+        var top = screenY - bounds.Top;
+        var bottom = bounds.Bottom - screenY;
+
+        if (left < 0 || right < 0 || top < 0 || bottom < 0)
+        {
+            return 0;
+        }
+
+        var onLeft = left <= border;
+        var onRight = right <= border;
+        var onTop = top <= border;
+        var onBottom = bottom <= border;
+
+        var hit = (onLeft, onRight, onTop, onBottom) switch
+        {
+            (true, _, true, _) => HtTopLeft,
+            (_, true, true, _) => HtTopRight,
+            (true, _, _, true) => HtBottomLeft,
+            (_, true, _, true) => HtBottomRight,
+            (true, _, _, _) => HtLeft,
+            (_, true, _, _) => HtRight,
+            (_, _, true, _) => HtTop,
+            (_, _, _, true) => HtBottom,
+            _ => 0,
+        };
+
+        if (hit == 0)
+        {
+            return 0;
+        }
+
+        handled = true;
+        return hit;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Rect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(nint handle, out Rect rect);
 
     /// <summary>Moves the frame. Only the empty parts of the plane reach this.</summary>
     private void OnFrameDrag(object sender, MouseButtonEventArgs e)

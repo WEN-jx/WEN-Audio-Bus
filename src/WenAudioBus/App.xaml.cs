@@ -521,12 +521,22 @@ public partial class App : Application
             return;
         }
 
+        var saved = _settings?.Settings.CompactFrame;
+
         _frame = new CompactWindow { DataContext = _viewModel };
-        _frame.UseFrameChrome();
+
+        // A remembered rectangle is the user's own answer to "how big"; fitting the content on
+        // every start would overwrite it with ours.
+        _frame.UseFrameChrome(saved is not null);
+        _frame.SetFrameOpacity(
+            _settings?.Settings.CompactFrameOpacity ?? WenSettings.DefaultCompactFrameOpacity);
+
+        _frame.FrameOpacityChanged += (_, value) => _settings?.NoteCompactFrameOpacity(value);
+        _frame.FrameCloseRequested += (_, _) => ToggleFrame();
 
         // The frame remembers where it was left, but only if the last position still overlaps a
         // working area - an unplugged monitor must not strand it off-screen.
-        if (_settings?.Settings.CompactFrame is { } saved)
+        if (saved is not null)
         {
             _frame.WindowStartupLocation = WindowStartupLocation.Manual;
             WindowPlacement.TryApplyPhysicalRect(_frame, saved.X, saved.Y, saved.Width, saved.Height);
@@ -625,9 +635,15 @@ public partial class App : Application
 
         if (_settingsWindow is null)
         {
+            var model = new ViewModels.SettingsViewModel(_settings);
+
+            // The slider drives the frame that is already on the desktop, rather than describing a
+            // value the frame will read at the next start.
+            model.FrameOpacityChanged += (_, value) => _frame?.SetFrameOpacity(value);
+
             _settingsWindow = new SettingsWindow
             {
-                DataContext = new ViewModels.SettingsViewModel(_settings),
+                DataContext = model,
                 DataDirectory = _settings.DataDirectory,
             };
 

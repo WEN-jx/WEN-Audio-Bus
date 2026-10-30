@@ -436,6 +436,27 @@ internal sealed class SettingsStore : IDisposable
         MarkDirty();
     }
 
+    /// <summary>
+    /// Remembers how solid the desktop frame is.
+    /// </summary>
+    /// <remarks>
+    /// Clamped on the way in rather than on the way out: a value outside the range can only come
+    /// from a hand-edited file, and a window at zero opacity is a window the user cannot find
+    /// again to fix it.
+    /// </remarks>
+    public void NoteCompactFrameOpacity(double opacity)
+    {
+        var clamped = Math.Clamp(opacity, WenSettings.MinCompactFrameOpacity, 1.0);
+
+        if (_disposed || !Settings.CanSave || Math.Abs(Settings.CompactFrameOpacity - clamped) < 0.001)
+        {
+            return;
+        }
+
+        Settings.CompactFrameOpacity = clamped;
+        MarkDirty();
+    }
+
     /// <summary>Marks the store dirty and (re)arms the coalescing write.</summary>
     private void MarkDirty()
     {

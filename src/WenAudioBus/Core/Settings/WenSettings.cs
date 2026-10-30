@@ -126,6 +126,30 @@ internal sealed class WenSettings
     /// </remarks>
     public bool CompactFrameEnabled { get; set; }
 
+    /// <summary>
+    /// How solid the desktop frame's backing plane is, 0.2 to 1.
+    /// </summary>
+    /// <remarks>
+    /// The frame sits over somebody's wallpaper all day, so how much of it shows through is the
+    /// user's call and not a constant in the theme. One is allowed: a frame that paints a solid
+    /// rectangle is still a frame, just an opaque one, and refusing it would be a preference the
+    /// product has decided for the person who has to look at it.
+    /// </remarks>
+    public double CompactFrameOpacity { get; set; } = DefaultCompactFrameOpacity;
+
+    /// <summary>The opacity a frame gets before anyone has moved the slider.</summary>
+    public const double DefaultCompactFrameOpacity = 0.88;
+
+    /// <summary>
+    /// The least solid the frame may get and still be findable.
+    /// </summary>
+    /// <remarks>
+    /// Not zero: a fully transparent widget is a widget the user has lost, with no surface left to
+    /// grab, right-click or move. Twenty percent is faint enough to read the wallpaper through and
+    /// still enough to see where the frame is.
+    /// </remarks>
+    public const double MinCompactFrameOpacity = 0.2;
+
     /// <summary>When the file was last written, for diagnostics.</summary>
     public DateTime? SavedUtc { get; set; }
 

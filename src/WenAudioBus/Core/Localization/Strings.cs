@@ -138,6 +138,10 @@ public sealed class Strings : INotifyPropertyChanged
             "Settings, snapshots and plugin presets live here. Nothing cleans it up automatically."),
         ["Settings.Close"] = new("关闭", "Close"),
         ["Settings.OpenFolder"] = new("打开文件夹", "Open folder"),
+        ["Settings.FrameOpacity"] = new("桌面小框的背景不透明度", "Desktop frame opacity"),
+        ["Settings.FrameOpacity.Note"] = new(
+            "只改小框的背板，推子和文字保持不透明。也可以在小框上按住 Ctrl 滚动滚轮。",
+            "Changes the frame's backing plane only; the faders and text stay opaque. Ctrl+wheel over the frame does the same."),
 
         // ---- the shared control words, said once and used by every window ----------
         // A button that says Close says Close everywhere; twelve windows each writing their own copy is how the same product ends up with four words for one thing.

@@ -7,30 +7,82 @@ using System.Windows.Media.Imaging;
 namespace WenAudioBus.Platform;
 
 /// <summary>
-/// Resolves the shell icon of an application executable, with a small in-memory
+/// Resolves the icon an application shows for itself, with a small in-memory
 /// cache.
 /// </summary>
 /// <remarks>
+/// <para>
+/// Two routes, in order of quality.
+/// </para>
+/// <para>
+/// <b>The executable.</b> Shell icon of the file, which is what Explorer shows and
+/// what the application put in its resources. This is the good one, and it is
+/// usually enough.
+/// </para>
+/// <para>
+/// <b>The window.</b> Some applications cannot be asked for their path at all: a
+/// process protected by an anti-cheat driver refuses
+/// <see cref="System.Diagnostics.Process.MainModule"/> no matter what rights the
+/// caller holds. Reading the path is one way to find an icon; the other is that
+/// the application is already drawing one - its top-level window answers
+/// <c>WM_GETICON</c>, and user32 will hand that handle over without the caller
+/// needing to touch the other process at all. That is how a game client gets its
+/// own logo instead of the speaker that stands for "no icon found".
+/// </para>
+/// <para>
 /// The cache is deliberately memory-only. Nothing about an icon is written to
-/// disk, to a database, or to a settings store, and the shell is asked at most
-/// once per executable per run — a refresh must never re-read icons from disk.
+/// disk, to a database, or to a settings store.
+/// </para>
 /// </remarks>
 internal static class AppIconProvider
 {
-    private const uint ShgfiIcon = 0x000000100;
-    private const uint ShgfiLargeIcon = 0x000000000;
+    private const uint ShgfiIcon = 0x00000100;
+    private const uint ShgfiLargeIcon = 0x00000000;
 
-    private static readonly Dictionary<string, ImageSource?> Cache = new(StringComparer.OrdinalIgnoreCase);
+    private const int WmGetIcon = 0x007F;
+    private const int IconSmall = 0;
+    private const int IconBig = 1;
+    private const int IconSmall2 = 2;
+    private const int GclpHicon = -14;
+    private const int GclpHiconsm = -34;
 
-    /// <summary>Icon of the executable, or null when it cannot be resolved.</summary>
-    public static ImageSource? Get(string? executablePath)
+    /// <summary>
+    /// How long a failed window lookup is remembered.
+    /// </summary>
+    /// <remarks>
+    /// A window appears after the process does, so "not yet" is not the same answer
+    /// as "never" and must not be cached for the rest of the run. Five seconds is
+    /// shorter than a user notices and longer than a refresh cycle, which is the
+    /// window that matters: the first time the strip is drawn it may be a speaker,
+    /// and the next time the mixer refreshes it is the application's own mark.
+    /// </remarks>
+    private static readonly TimeSpan RetryAfter = TimeSpan.FromSeconds(5);
+
+    private static readonly Dictionary<string, ImageSource?> PathCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<int, (ImageSource? Icon, DateTime At)> ProcessCache = [];
+
+    /// <summary>Icon of the application, or null when it cannot be resolved.</summary>
+    /// <param name="executablePath">Image path, when the process would tell us.</param>
+    /// <param name="processId">Owning process, for the window fallback. Zero skips it.</param>
+    public static ImageSource? Get(string? executablePath, int processId = 0)
+    {
+        var fromFile = FromExecutable(executablePath);
+        if (fromFile is not null)
+        {
+            return fromFile;
+        }
+
+        return processId > 0 ? FromWindow(processId) : null;
+    }
+
+    private static ImageSource? FromExecutable(string? executablePath)
     {
         if (string.IsNullOrWhiteSpace(executablePath))
         {
             return null;
         }
 
-        if (Cache.TryGetValue(executablePath, out var cached))
+        if (PathCache.TryGetValue(executablePath, out var cached))
         {
             return cached;
         }
@@ -47,13 +99,7 @@ internal static class AppIconProvider
             {
                 try
                 {
-                    var source = Imaging.CreateBitmapSourceFromHIcon(
-                        info.hIcon,
-                        Int32Rect.Empty,
-                        BitmapSizeOptions.FromEmptyOptions());
-
-                    source.Freeze();
-                    result = source;
+                    result = Convert(info.hIcon);
                 }
                 finally
                 {
@@ -66,8 +112,123 @@ internal static class AppIconProvider
             // An icon is a convenience; never let it break discovery.
         }
 
-        Cache[executablePath] = result;
+        PathCache[executablePath] = result;
         return result;
+    }
+
+    private static ImageSource? FromWindow(int processId)
+    {
+        lock (ProcessCache)
+        {
+            if (ProcessCache.TryGetValue(processId, out var known))
+            {
+                if (known.Icon is not null || DateTime.UtcNow - known.At < RetryAfter)
+                {
+                    return known.Icon;
+                }
+            }
+        }
+
+        ImageSource? result;
+
+        try
+        {
+            result = FromWindowCore(processId);
+        }
+        catch (Exception)
+        {
+            // Best effort, as above.
+            result = null;
+        }
+
+        lock (ProcessCache)
+        {
+            ProcessCache[processId] = (result, DateTime.UtcNow);
+        }
+
+        return result;
+    }
+
+    private static ImageSource? FromWindowCore(int processId)
+    {
+        var windows = new List<nint>();
+
+        EnumWindows((handle, parameter) =>
+        {
+            _ = parameter;
+            _ = GetWindowThreadProcessId(handle, out var owner);
+            if (owner == (uint)processId)
+            {
+                windows.Add(handle);
+            }
+
+            return true;
+        }, 0);
+
+        if (windows.Count == 0)
+        {
+            return null;
+        }
+
+        // The big icon first: an application that has a proper application icon answers ICON_BIG,
+        // and the corner of a toolbox window would only give the sixteen-pixel one.
+        foreach (var handle in windows)
+        {
+            if (FromHandle(handle, iconBig: true) is { } icon)
+            {
+                return icon;
+            }
+        }
+
+        foreach (var handle in windows)
+        {
+            if (FromHandle(handle, iconBig: false) is { } icon)
+            {
+                return icon;
+            }
+        }
+
+        return null;
+    }
+
+    private static ImageSource? FromHandle(nint handle, bool iconBig)
+    {
+        // WM_GETICON hands back the icon the window set for itself - the application's own mark.
+        var asked = SendMessage(handle, WmGetIcon, iconBig ? IconBig : IconSmall2, 0);
+        if (asked == IntPtr.Zero)
+        {
+            asked = SendMessage(handle, WmGetIcon, iconBig ? IconBig : IconSmall, 0);
+        }
+
+        if (asked != IntPtr.Zero)
+        {
+            // Owned by the window: converting copies the pixels, and destroying it here would leave
+            // the window without its icon.
+            return Convert(asked);
+        }
+
+        // Many windows never set WM_GETICON and rely on the class icon instead, which is where a
+        // Win32 application's resource icon actually lives.
+        var classIcon = GetClassLongPtr(handle, iconBig ? GclpHicon : GclpHiconsm);
+        return classIcon != IntPtr.Zero ? Convert(classIcon) : null;
+    }
+
+    private static ImageSource? Convert(IntPtr handle)
+    {
+        try
+        {
+            var source = Imaging.CreateBitmapSourceFromHIcon(
+                handle,
+                Int32Rect.Empty,
+                BitmapSizeOptions.FromEmptyOptions());
+
+            source.Freeze();
+            return source;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -84,9 +245,23 @@ internal static class AppIconProvider
         public string szTypeName;
     }
 
+    private delegate bool EnumWindowsProc(nint handle, nint parameter);
+
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr SHGetFileInfo(string path, uint fileAttributes, ref ShFileInfo info, uint infoSize, uint flags);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool DestroyIcon(IntPtr icon);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumWindows(EnumWindowsProc callback, nint parameter);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(nint handle, out uint processId);
+
+    [DllImport("user32.dll")]
+    private static extern nint SendMessage(nint handle, int message, nint wParam, nint lParam);
+
+    [DllImport("user32.dll", EntryPoint = "GetClassLongPtrW")]
+    private static extern nint GetClassLongPtr(nint handle, int index);
 }

@@ -3,8 +3,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:loc="clr-namespace:WenAudioBus.Core.Localization"
         Title="{Binding [Settings.Title], Source={x:Static loc:Strings.Current}}"
-        Width="520" Height="520"
-        MinWidth="440" MinHeight="460"
+        Width="520" Height="600"
+        MinWidth="440" MinHeight="540"
         WindowStartupLocation="CenterScreen"
         ShowInTaskbar="False"
         Background="{DynamicResource ChromeBrush}" Foreground="{DynamicResource TextBrush}"
@@ -26,6 +26,7 @@
     -->
     <Grid Margin="18">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -119,7 +120,37 @@
                        Text="{Binding [Settings.Data.Note], Source={x:Static loc:Strings.Current}}" />
         </StackPanel>
 
-        <Button Grid.Row="6" HorizontalAlignment="Right" Padding="16,5"
+        <!-- Desktop frame: how much of the wallpaper shows through it -->
+        <StackPanel Grid.Row="5" Margin="0,18,0,0">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <TextBlock Grid.Column="0"
+                           Text="{Binding [Settings.FrameOpacity], Source={x:Static loc:Strings.Current}}"
+                           FontSize="11.5" Foreground="{DynamicResource SubTextBrush}"
+                           VerticalAlignment="Center" />
+
+                <TextBlock Grid.Column="1" Margin="10,0,0,0"
+                           Text="{Binding FrameOpacityText, Mode=OneWay}"
+                           FontSize="11" Foreground="{DynamicResource MutedTextBrush}"
+                           VerticalAlignment="Center" />
+            </Grid>
+
+            <Slider x:Name="FrameOpacitySlider" Margin="0,8,0,0"
+                    AutomationProperties.AutomationId="WenSettingsFrameOpacity"
+                    Minimum="0.2" Maximum="1" SmallChange="0.02" LargeChange="0.1"
+                    TickFrequency="0.1" IsSnapToTickEnabled="False"
+                    Value="{Binding FrameOpacity, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+
+            <TextBlock Margin="0,5,0,0" FontSize="10" Foreground="{DynamicResource FaintTextBrush}"
+                       TextWrapping="Wrap"
+                       Text="{Binding [Settings.FrameOpacity.Note], Source={x:Static loc:Strings.Current}}" />
+        </StackPanel>
+
+        <Button Grid.Row="7" HorizontalAlignment="Right" Padding="16,5"
                 Click="OnClose"
                 ToolTip="{Binding [Tip.CloseSettings], Source={x:Static loc:Strings.Current}}"
                 Content="{Binding [Settings.Close], Source={x:Static loc:Strings.Current}}" />

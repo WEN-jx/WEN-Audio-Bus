@@ -153,6 +153,41 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
     /// <summary>Where the product keeps everything it owns.</summary>
     public string DataDirectory => _settings.DataDirectory;
 
+    /// <summary>
+    /// How solid the desktop frame's backing plane is, as a fraction from 0.2 to 1.
+    /// </summary>
+    /// <remarks>
+    /// The frame may not exist while this page is open - it is opt-in - so the value is written
+    /// down either way and the window applies it if and when it is created. That is also why the
+    /// page shows this at all: the frame has no room for a slider of its own, and a preference
+    /// reachable only by a gesture nobody knows about is not a preference.
+    /// </remarks>
+    public double FrameOpacity
+    {
+        get => _settings.Settings.CompactFrameOpacity;
+        set
+        {
+            var clamped = Math.Clamp(value, WenSettings.MinCompactFrameOpacity, 1.0);
+            if (Math.Abs(clamped - _settings.Settings.CompactFrameOpacity) < 0.001)
+            {
+                return;
+            }
+
+            _settings.NoteCompactFrameOpacity(clamped);
+            Raise(nameof(FrameOpacity));
+            Raise(nameof(FrameOpacityText));
+
+            // The frame is already on the desktop; it should not wait for a restart to obey.
+            FrameOpacityChanged?.Invoke(this, clamped);
+        }
+    }
+
+    /// <summary>The same value as the percentage the slider's label shows.</summary>
+    public string FrameOpacityText => $"{Math.Round(FrameOpacity * 100)}%";
+
+    /// <summary>Raised while the slider moves, so the frame can follow the thumb.</summary>
+    public event EventHandler<double>? FrameOpacityChanged;
+
     public event PropertyChangedEventHandler? PropertyChanged;
 
     private void Raise(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));

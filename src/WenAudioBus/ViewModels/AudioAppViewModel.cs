@@ -909,10 +909,19 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
             // Filled dot for apps that are actually producing sound, hollow otherwise.
             Glyph = IsPlaying ? "\u25CF" : "\u25CB";
 
-            if (_icon is null && snapshot.ExecutablePath is { Length: > 0 } path)
+            // The application's own mark, not a speaker standing in for one. Two routes are tried
+            // (see AppIconProvider): the image file, and the window the process is already drawing.
+            // The second one can only answer once that window exists, so a strip that came up
+            // without a mark asks again on a later refresh rather than keeping the stand-in for the
+            // rest of the run - a game client's logo arrives when its launcher finishes loading.
+            if (_icon is null)
             {
-                Icon = AppIconProvider.Get(path);
-                HasIcon = _icon is not null;
+                var resolved = AppIconProvider.Get(snapshot.ExecutablePath, (int)snapshot.ProcessId);
+                if (resolved is not null)
+                {
+                    Icon = resolved;
+                    HasIcon = true;
+                }
             }
 
             SessionInstanceId = snapshot.PrimarySessionInstanceId;
