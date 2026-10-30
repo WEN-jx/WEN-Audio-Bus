@@ -531,6 +531,16 @@ public partial class App : Application
             _frame.WindowStartupLocation = WindowStartupLocation.Manual;
             WindowPlacement.TryApplyPhysicalRect(_frame, saved.X, saved.Y, saved.Width, saved.Height);
         }
+        else
+        {
+            // First time it is asked for: bottom-right of the working area, clear of the edges and
+            // out of the way of whatever is being worked in. Manual, because a centred widget lands
+            // in the middle of the desktop and stays in the way of the first thing opened.
+            var area = SystemParameters.WorkArea;
+            _frame.WindowStartupLocation = WindowStartupLocation.Manual;
+            _frame.Left = Math.Max(area.Left, area.Right - _frame.Width - 24);
+            _frame.Top = Math.Max(area.Top, area.Bottom - _frame.Height - 24);
+        }
 
         _frame.LocationChanged += (_, _) => CaptureFrameGeometry();
         _frame.SizeChanged += (_, _) => CaptureFrameGeometry();

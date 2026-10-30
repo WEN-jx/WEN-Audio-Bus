@@ -17,7 +17,7 @@ namespace WenBusVerify;
 internal static class ReleaseIdentity
 {
     /// <summary>The three-part release version, as every source of truth must state it.</summary>
-    public const string Version = "3.0.6";
+    public const string Version = "3.0.7";
 
     /// <summary>The four-part assembly and file version derived from it.</summary>
     public const string FileVersion = Version + ".0";
