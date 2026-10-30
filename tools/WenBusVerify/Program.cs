@@ -88,7 +88,29 @@ internal static class Program
 
             var kind = args.Length > 4 ? args[4] : "mixer";
 
-            return UiSnapshot.Run(path, wide, tall, kind);
+            // A sixth argument scales the render: a strip is forty pixels tall, and reading one from
+            // a 1200-pixel picture is guesswork. 2 draws it at twice the resolution.
+            var scale = args.Length > 5 && double.TryParse(args[5], out var parsedScale) ? parsedScale : 1.0;
+
+            return UiSnapshot.Run(path, wide, tall, kind, scale);
+        }
+
+        // Scope-probe mode: draw the input waveform with and without a meter, and count its trace.
+        if (args.Length > 0 && args[0].Equals("--scope-probe", StringComparison.OrdinalIgnoreCase))
+        {
+            return ScopeProbe.Run(args.Length > 1 ? args[1] : Path.Combine(DefaultOutputDirectory, "scope.png"));
+        }
+
+        // Meter-probe mode: what each capture device reports right now, read-only.
+        if (args.Length > 0 && args[0].Equals("--meter-probe", StringComparison.OrdinalIgnoreCase))
+        {
+            return MeterProbe.Run();
+        }
+
+        // Glyph-probe mode: draw the icon-font candidates, so the set is chosen by looking at it.
+        if (args.Length > 0 && args[0].Equals("--glyph-probe", StringComparison.OrdinalIgnoreCase))
+        {
+            return GlyphProbe.Run(args.Length > 1 ? args[1] : Path.Combine(DefaultOutputDirectory, "glyphs.png"));
         }
 
         // Session-probe mode: what Windows is handing out on this machine right now, read-only.

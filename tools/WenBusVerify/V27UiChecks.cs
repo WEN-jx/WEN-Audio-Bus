@@ -370,9 +370,10 @@ internal static class V27UiChecks
             "src/ readable.",
             "Count DispatcherTimer constructions and 'new Thread' occurrences across the product.",
             "The rack itself adds none: its own files construct no timer and no thread, and it "
-            + "refreshes from the mixer's existing discovery tick. The product total is 3 and 4 — "
-            + "the extra thread over V2 is the audio path's capture opener, which the rack does "
-            + "not touch.",
+            + "refreshes from the mixer's existing discovery tick. The product total is 4 and 5 — "
+            + "the extra thread over V2 is the audio path's capture opener, and the last pair of "
+            + "one timer and one thread belongs to the input waveform's metering stream. The rack "
+            + "touches none of them.",
             ctx =>
             {
                 int timers = 0;
@@ -412,12 +413,12 @@ internal static class V27UiChecks
                     }
                 }
 
-                return timers == 3 && threads == 4 && rackTimers == 0 && rackThreads == 0
+                return timers == 4 && threads == 5 && rackTimers == 0 && rackThreads == 0
                     ? CaseVerdict.Pass($"{timers} DispatcherTimer(s), {threads} new Thread(s), "
                         + $"rack {rackTimers}/{rackThreads}: " + string.Join(", ", where))
                     : CaseVerdict.Fail($"{timers} DispatcherTimer(s) and {threads} new Thread(s), "
                         + $"rack {rackTimers} timer(s) / {rackThreads} thread(s) "
-                        + "(expected product 3 and 4, rack 0 and 0): " + string.Join(", ", where));
+                        + "(expected product 4 and 5, rack 0 and 0): " + string.Join(", ", where));
             });
 
         yield return new TestCase(

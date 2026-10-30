@@ -516,6 +516,138 @@
         </Setter>
     </Style>
 
+    <!-- ================= snapshot chips ================= -->
+
+    <!--
+        One snapshot, as the picture the user gave it.
+
+        A named snapshot is a state to get back to, and getting back to it should be one click on
+        something recognisable — the headphones for "listening", the speaker for "the room". The
+        name is still there, in the tooltip: a row of icons is quicker to aim at than a row of words
+        and takes a fraction of the width, and the words are one hover away.
+
+        Icon font, not emoji: the code points are the ones the icon font actually has, and they stay
+        the same size and colour as everything around them.
+    -->
+    <Style x:Key="SnapshotChipButton" TargetType="Button">
+        <Setter Property="Width" Value="32" />
+        <Setter Property="Height" Value="24" />
+        <Setter Property="Margin" Value="0,0,4,0" />
+        <Setter Property="FontFamily" Value="Segoe MDL2 Assets" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="Foreground" Value="{DynamicResource SubTextBrush}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Chrome" CornerRadius="4"
+                            Background="{DynamicResource RaisedBrush}"
+                            BorderBrush="{DynamicResource StrongEdgeBrush}" BorderThickness="1">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AccentWellBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource AccentBrightBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ================= disclosure toggles ================= -->
+
+    <!--
+        The chevron at the end of a strip, and the one on a section header.
+
+        Both exist for the same reason: a strip and a column have more on them than anyone needs at
+        every glance. The fader, the two switches and the name are what a mix is done with; the
+        insert cells, the balance, the per-session rows and the reasons a control is unavailable are
+        read once in a while. Kept on the surface they made a wall of small type, so they are behind
+        a mark that says there is more — and pressing it is the whole interaction.
+    -->
+    <Style x:Key="ChannelDetailToggle" TargetType="ToggleButton">
+        <Setter Property="Width" Value="18" />
+        <Setter Property="Height" Value="18" />
+        <Setter Property="FontFamily" Value="Segoe MDL2 Assets" />
+        <Setter Property="FontSize" Value="9" />
+        <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Content" Value="&#xE70D;" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="Chrome" CornerRadius="3" Background="Transparent"
+                            BorderBrush="Transparent" BorderThickness="1">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AccentWellBrush}" />
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource AccentBrightBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!--
+        A section header that opens and closes: the whole row is the target, and the chevron turns
+        when it is open. Used for the parts of the output column that are read, not used.
+    -->
+    <Style x:Key="SectionToggle" TargetType="ToggleButton">
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="Shell" CornerRadius="4" Padding="6,4"
+                            Background="{DynamicResource SurfaceAltBrush}"
+                            BorderBrush="{DynamicResource SoftEdgeBrush}" BorderThickness="1">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <ContentPresenter Grid.Column="0" VerticalAlignment="Center"
+                                              TextElement.FontSize="10" />
+
+                            <TextBlock Grid.Column="1" x:Name="Chevron" Text="&#xE70D;"
+                                       FontFamily="Segoe MDL2 Assets" FontSize="9"
+                                       VerticalAlignment="Center" Margin="6,0,0,0" />
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Chevron" Property="Text" Value="&#xE70E;" />
+                            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                            <Setter TargetName="Shell" Property="BorderBrush" Value="{DynamicResource EdgeBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                            <Setter TargetName="Shell" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- ================= compact panel link button ================= -->
 
     <!--
@@ -755,15 +887,17 @@
             </StackPanel>
 
             <!--
-                V3-1: the sessions under this application. An application with several of them
-                used to be marked uncontrollable outright, which left System Sounds — one
-                session per output device — permanently unwritable. Each session is now its own
-                row, and the track's own fader above writes the whole set.
+                V3-1 put one row per Windows session here, because a track's own fader writes the
+                whole set and a session that could not be written had to be visible.
+
+                V3-9 takes them out of this strip. Seventy pixels already hold an icon, a name, a
+                reading, a fader and two switches; three session cards under them (#32240 100%,
+                #32240 100%, #32240 100%) turned one channel into four rows of which three say
+                nothing a glance can use. The rows still exist and the full mixer still draws them,
+                inside the channel's detail fold - which is the surface for "one of this
+                application's sessions is not right". The compact panel's question is "how loud is
+                this application", and the fader above answers it.
             -->
-            <ItemsControl Grid.Row="7" Margin="0,4,0,0"
-                          ItemsSource="{Binding SessionRows}"
-                          ItemTemplate="{DynamicResource SessionRowTemplate}"
-                          Visibility="{Binding HasSessionRows, Converter={StaticResource BoolToVis}}" />
         </Grid>
     </DataTemplate>
 

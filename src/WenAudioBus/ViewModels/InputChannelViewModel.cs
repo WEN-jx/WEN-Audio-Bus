@@ -38,6 +38,7 @@ internal sealed class InputChannelViewModel : INotifyPropertyChanged
     private float _balance;
     private bool _solo;
     private bool _carried;
+    private object? _meter;
     private DeviceState _state = DeviceState.Active;
 
     public InputChannelViewModel(InputDevice device)
@@ -61,6 +62,46 @@ internal sealed class InputChannelViewModel : INotifyPropertyChanged
 
     /// <summary>Whether Windows currently calls this the default capture device.</summary>
     public bool IsDefault => Device.IsDefault;
+
+    /// <summary>
+    /// The device's own peak meter, handed over by the mixer, or null when there is none.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The channel does not own a clock: the waveform control reads this whenever it draws, which is
+    /// what keeps "how loud is it right now" out of the view model entirely.
+    /// </para>
+    /// <para>
+    /// Typed as <see cref="object"/> so a public property can carry an internal interface — the only
+    /// consumer is the waveform, and a binding only needs the reference.
+    /// </para>
+    /// </remarks>
+    public object? Meter
+    {
+        get => _meter;
+        set
+        {
+            if (ReferenceEquals(_meter, value))
+            {
+                return;
+            }
+
+            ReleaseMeter();
+            _meter = value;
+            Raise(nameof(Meter));
+        }
+    }
+
+    /// <summary>Releases the meter's stream, so a device that went away is not read again.</summary>
+    public void ReleaseMeter()
+    {
+        if (_meter is IDisposable disposable)
+        {
+            disposable.Dispose();
+        }
+
+        _meter = null;
+    }
 
     public DeviceState State => _state;
 
@@ -191,6 +232,7 @@ internal sealed class InputChannelViewModel : INotifyPropertyChanged
         // carried. Leaving the flag up would be a strip that claims to be processed while it is
         // contributing nothing — the one thing the product must never say.
         _carried = false;
+        ReleaseMeter();
         Raise(null);
     }
 

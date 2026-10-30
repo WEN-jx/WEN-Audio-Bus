@@ -29,6 +29,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <Border Grid.Row="0" Padding="10,6" CornerRadius="6"
@@ -91,8 +92,7 @@
                       ItemsSource="{Binding CompactChannels}"
                       ItemTemplate="{StaticResource MixerChannelTemplate}"
                       HorizontalAlignment="Center"
-                      VerticalAlignment="Center"
-                      SizeChanged="OnChannelAreaSizeChanged">
+                      VerticalAlignment="Center">
             <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>
                     <StackPanel Orientation="Horizontal" />
@@ -116,14 +116,63 @@
             </TextBlock.Style>
         </TextBlock>
 
-        <Grid Grid.Row="2" Margin="0,6,0,0">
-            <TextBlock Text="{Binding [Compact.MoreInMixer], Source={x:Static loc:Strings.Current}}"
+        <!--
+            The named snapshots, as their own marks.
+
+            This was a drop-down: press it, look down a list, pick a row, and only then did the
+            mixer move — three gestures to undo whatever has changed since. A snapshot is a state
+            the user wants back, and the panel is the surface they actually use, so each one is now
+            a picture that is already there and one press recalls it. The 快照 button beside them
+            still opens the library, which is where naming, re-iconing and deleting live.
+        -->
+        <StackPanel Grid.Row="2" Margin="0,6,0,0" Orientation="Horizontal"
+                    HorizontalAlignment="Right"
+                    Visibility="{Binding Snapshots.HasItems, Converter={StaticResource BoolToVis}}">
+            <TextBlock Text="{Binding [Mixer.Snapshots], Source={x:Static loc:Strings.Current}}"
+                       FontSize="10" Foreground="{DynamicResource MutedTextBrush}"
+                       VerticalAlignment="Center" Margin="0,0,8,0" />
+
+            <ItemsControl AutomationProperties.AutomationId="WenCompactSnapshotChips"
+                          ItemsSource="{Binding Snapshots.Items}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Button Style="{StaticResource SnapshotChipButton}"
+                                Content="{Binding Icon}"
+                                ToolTip="{Binding Name}"
+                                Click="OnSnapshotChip" />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+
+        <!--
+            The last row: one sentence on the left, the ways out on the right.
+
+            They used to share one cell - the sentence centred, the buttons right-aligned - so at
+            this width the sentence ran underneath 输出 and 快照. Two columns make them take turns
+            for the room instead of stacking on each other, and the sentence trims with an ellipsis
+            when the window is narrower than both together.
+        -->
+        <Grid Grid.Row="3" Margin="0,6,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <TextBlock Grid.Column="0" Margin="0,0,10,0"
+                       Text="{Binding [Compact.MoreInMixer], Source={x:Static loc:Strings.Current}}"
                        FontSize="10.5" Foreground="{DynamicResource MutedTextBrush}"
-                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                       TextTrimming="CharacterEllipsis"
+                       HorizontalAlignment="Left" VerticalAlignment="Center"
                        Visibility="{Binding CompactIsTruncated, Converter={StaticResource BoolToVis}}" />
 
             <!-- The second way into the full mixer, next to the tray menu. -->
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                 <!--
                     The named snapshots, from the compact panel. Same library as the full mixer's:
                     the rows are the same objects, so a snapshot saved here is the one recalled there.
@@ -136,19 +185,8 @@
                         ToolTip="{Binding [Tip.Output], Source={x:Static loc:Strings.Current}}" />
 
                 <!--
-                    V3-11: the named snapshots, picked in one action instead of three.
-                    Recalling one used to mean opening a window, choosing a row and pressing
-                    recall. The list sits here now; the button beside it opens the library for
-                    naming, renaming, icons and deleting, which are the parts that want a window.
+                    Naming, re-iconing and deleting: the parts that do want a window.
                 -->
-                <ComboBox Width="120" Margin="0,0,10,0"
-                          AutomationProperties.AutomationId="WenCompactSnapshotPicker"
-                          Style="{StaticResource RackCombo}"
-                          ItemsSource="{Binding Snapshots.Items}"
-                          DisplayMemberPath="Name"
-                          SelectionChanged="OnSnapshotPicked"
-                          ToolTip="{Binding [Tip.SnapshotPick], Source={x:Static loc:Strings.Current}}" />
-
                 <Button Content="{Binding [Compact.Snapshots], Source={x:Static loc:Strings.Current}}"
                         AutomationProperties.AutomationId="WenCompactSnapshotsButton"
                         Style="{StaticResource CompactLinkButton}"

@@ -145,8 +145,33 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
     /// </summary>
     public ObservableCollection<AudioSessionRowViewModel> SessionRows => _sessionRows;
 
-    /// <summary>True when the track has several sessions, so the UI draws the sub-rows.</summary>
-    public bool HasSessionRows => _sessionRows.Count > 1;
+    /// <summary>
+    /// True when the track has several sessions worth drawing as separate rows.
+    /// </summary>
+    /// <remarks>
+    /// Windows keeps one session per output endpoint for the sound the machine itself makes, so
+    /// "System Sounds" arrives as three or four sessions with the same name and the same level —
+    /// one for the speakers, one for the headphones, one for the HDMI out. Drawing them was three
+    /// identical rows under one track, which reads as a bug because it is one: they are the same
+    /// thing to the user, and the track's own fader already writes all of them. Those rows are
+    /// therefore not drawn, and the track stands for the set.
+    /// </remarks>
+    public bool HasSessionRows => _sessionRows.Count > 1 && !IsSystemSounds;
+
+    /// <summary>True when every session under this track belongs to the system-sounds group.</summary>
+    private bool IsSystemSounds =>
+        _sessionRows.Count > 0 && _sessionRows.All(row => row.ProcessId == 0);
+
+    /// <summary>
+    /// True when the track writes all of its sessions rather than one.
+    /// </summary>
+    /// <remarks>
+    /// Deliberately not <see cref="HasSessionRows"/>: whether the rows are drawn and whether the
+    /// fader writes the whole set are two different questions, and System Sounds is the case where
+    /// the answers differ. Tying the write to the drawing is how a fader ends up moving one of the
+    /// machine's sessions and leaving the others where they were.
+    /// </remarks>
+    private bool WritesAllSessions => _sessionRows.Count > 1;
 
     /// <summary>The process this identity is currently producing sound from, or zero.</summary>
     /// <remarks>
@@ -454,7 +479,7 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
 
                 // One session: write it. Several: the track is the whole set, so
                 // every session moves together. The sub-rows keep their own writes.
-                if (HasSessionRows && _setVolumeAll is not null)
+                if (WritesAllSessions && _setVolumeAll is not null)
                 {
                     _setVolumeAll(Key, clamped);
                 }
@@ -497,7 +522,7 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
                     // block, so the engine is told instead of Windows.
                     _audioChanged?.Invoke();
                 }
-                else if (HasSessionRows && _setMuteAll is not null)
+                else if (WritesAllSessions && _setMuteAll is not null)
                 {
                     _setMuteAll(Key, value);
                 }
@@ -897,6 +922,14 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
             ControlBadge = DescribeBadge(snapshot);
 
             ApplySessionRows(snapshot);
+
+            // System Sounds is one thing to the user whatever Windows splits it into, so it is not
+            // labelled with a session count either: "多会话 3" over a track with no rows under it is
+            // the same noise the rows were.
+            if (IsSystemSounds)
+            {
+                ControlBadge = string.Empty;
+            }
 
             // User interaction wins: while a drag is in flight the pointer owns
             // the value, not the model. Just after a drag the row's own value is

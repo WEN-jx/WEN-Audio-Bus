@@ -4,6 +4,7 @@ using System.Windows.Threading;
 using WenAudioBus.Core;
 using WenAudioBus.Core.Apps;
 using WenAudioBus.Core.Audio;
+using WenAudioBus.Core.Audio.Wasapi;
 using WenAudioBus.Core.Localization;
 using WenAudioBus.Core.Settings;
 
@@ -590,6 +591,11 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
             if (_inputs.TryGetValue(device.Key, out var existing))
             {
                 existing.Refresh(device);
+
+                // A device that came back after being unplugged needs a new stream, and one that
+                // was not there when the row was built never got one at all.
+                AttachMeter(existing);
+
                 continue;
             }
 
@@ -607,6 +613,7 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
             channel.PropertyChanged += OnInputChannelChanged;
             _inputs[device.Key] = channel;
             Inputs.Add(channel);
+            AttachMeter(channel);
         }
 
         foreach (var channel in Inputs.ToList())
@@ -621,6 +628,7 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
             if (!channel.IsPresent && !CarriesChain(channel.Key))
             {
                 channel.PropertyChanged -= OnInputChannelChanged;
+                channel.ReleaseMeter();
                 _inputs.Remove(channel.Key);
                 Inputs.Remove(channel);
             }
@@ -631,6 +639,53 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         Raise(nameof(HasInputs));
         Raise(nameof(DiagnosticsText));
         Raise(nameof(MasterTapText));
+    }
+
+    /// <summary>
+    /// Whether an input's waveform is being drawn right now, i.e. whether a mixer window is open.
+    /// </summary>
+    /// <remarks>
+    /// A waveform is the one thing on an input that has to be produced rather than read: Windows
+    /// only meters a capture endpoint while something is capturing it, so the picture opens a
+    /// shared-mode stream of its own. That stream costs a thread and a client per input, which is
+    /// worth paying while the mixer is on screen and not worth paying while it is hidden — hence a
+    /// switch the window owns, rather than a stream that is always open.
+    /// </remarks>
+    private bool _inputMetering;
+
+    /// <summary>Turns the input waveforms on or off. Called by the mixer window as it shows and hides.</summary>
+    public void SetInputMetering(bool on)
+    {
+        if (_inputMetering == on)
+        {
+            return;
+        }
+
+        _inputMetering = on;
+
+        foreach (var channel in Inputs)
+        {
+            AttachMeter(channel);
+        }
+    }
+
+    /// <summary>
+    /// Gives an input its metering stream if one is wanted and possible, and takes it away if not.
+    /// </summary>
+    private void AttachMeter(InputChannelViewModel channel)
+    {
+        if (!_inputMetering || !channel.IsPresent)
+        {
+            channel.Meter = null;
+            return;
+        }
+
+        if (channel.Meter is not null)
+        {
+            return;
+        }
+
+        channel.Meter = MeterStream.Open(channel.DeviceId, out _);
     }
 
     /// <summary>
@@ -1687,6 +1742,14 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         // Stop the audio path and hand every carried application back before anything else is
         // torn down: while the engine is running, those sessions are relying on WEN to be audible.
         ShutdownAudio();
+
+        // And the meters, which are streams too: leaving one open would keep a capture client on a
+        // device after the product has said it is done with it.
+        _inputMetering = false;
+        foreach (var channel in Inputs)
+        {
+            channel.ReleaseMeter();
+        }
 
         // The endpoint controller borrows discovery's enumerator, so it has to be
         // torn down first; discovery releases the enumerator itself.

@@ -89,6 +89,11 @@ internal sealed class MixerSnapshotItemViewModel : INotifyPropertyChanged
 }
 
 /// <summary>
+/// One icon a snapshot may carry: the code point, and the word for what it shows.
+/// </summary>
+internal sealed record SnapshotIconChoice(string Glyph, string Name);
+
+/// <summary>
 /// The named mixer snapshots: save, overwrite, rename, re-icon, delete, recall.
 /// </summary>
 /// <remarks>
@@ -159,6 +164,16 @@ internal sealed class MixerSnapshotLibraryViewModel : INotifyPropertyChanged
     /// <summary>The icons a snapshot may carry, exposed so the UI cannot invent one.</summary>
     public static IReadOnlyList<string> Icons => MixerSnapshotCaps.Icons;
 
+    /// <summary>
+    /// The icons with the word for each, for the picker.
+    /// </summary>
+    /// <remarks>
+    /// A picture and a word together, because the picker is the one place the meaning has to be
+    /// unmistakable: a headphone and a headset are two pixels apart at this size.
+    /// </remarks>
+    public static IReadOnlyList<SnapshotIconChoice> IconChoices { get; } =
+        [.. MixerSnapshotCaps.Icons.Select(icon => new SnapshotIconChoice(icon, MixerSnapshotCaps.NameOf(icon)))];
+
     public MixerSnapshotItemViewModel? Selected
     {
         get => _selected;
@@ -224,6 +239,13 @@ internal sealed class MixerSnapshotLibraryViewModel : INotifyPropertyChanged
         if (icon is not null)
         {
             snapshot.Icon = MixerSnapshotSanitizer.Icon(icon);
+        }
+        else if (id is null)
+        {
+            // A new snapshot with no icon chosen takes the next picture in the set. Four snapshots
+            // that are all headphones are four snapshots the user cannot tell apart at a glance,
+            // and telling them apart at a glance is the only reason the marks are there.
+            snapshot.Icon = MixerSnapshotCaps.Icons[Items.Count % MixerSnapshotCaps.Icons.Length];
         }
 
         Capture(snapshot);

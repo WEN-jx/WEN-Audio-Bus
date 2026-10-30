@@ -27,13 +27,13 @@ namespace WenBusVerify;
 /// </remarks>
 internal static class UiSnapshot
 {
-    public static int Run(string outputPath, int width, int height, string kind = "mixer")
+    public static int Run(string outputPath, int width, int height, string kind = "mixer", double scale = 1.0)
     {
         var dataDirectory = Path.Combine(Path.GetTempPath(), "wenbus-snapshot-data");
         Directory.CreateDirectory(dataDirectory);
         Environment.SetEnvironmentVariable(SettingsStore.DirectoryOverrideVariable, dataDirectory);
 
-        var thread = new Thread(() => Capture(outputPath, width, height, kind));
+        var thread = new Thread(() => Capture(outputPath, width, height, kind, scale));
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         thread.Join();
@@ -41,7 +41,7 @@ internal static class UiSnapshot
         return File.Exists(outputPath) ? 0 : 1;
     }
 
-    private static void Capture(string outputPath, int width, int height, string kind)
+    private static void Capture(string outputPath, int width, int height, string kind, double scale)
     {
         var dispatcher = Dispatcher.CurrentDispatcher;
         var finished = new ManualResetEventSlim(false);
@@ -92,7 +92,7 @@ internal static class UiSnapshot
                     try
                     {
                         window.UpdateLayout();
-                        Save(window, outputPath);
+                        Save(window, outputPath, scale);
                         Console.WriteLine($"rendered {width}x{height} to {outputPath}");
                     }
                     catch (Exception ex)
@@ -129,7 +129,7 @@ internal static class UiSnapshot
         finished.Wait();
     }
 
-    private static void Save(Window window, string outputPath)
+    private static void Save(Window window, string outputPath, double scale)
     {
         var content = window.Content as FrameworkElement ?? window;
 
@@ -140,7 +140,8 @@ internal static class UiSnapshot
         var w = (int)Math.Ceiling(content.ActualWidth + margin.Left + margin.Right);
         var h = (int)Math.Ceiling(content.ActualHeight + margin.Top + margin.Bottom);
 
-        var bitmap = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+        double dpi = 96.0 * Math.Clamp(scale, 0.5, 4.0);
+        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(w * dpi / 96.0), (int)Math.Ceiling(h * dpi / 96.0), dpi, dpi, PixelFormats.Pbgra32);
         bitmap.Render(content);
 
         var encoder = new PngBitmapEncoder();

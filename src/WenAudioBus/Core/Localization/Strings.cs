@@ -249,6 +249,19 @@ public sealed class Strings : INotifyPropertyChanged
         ["Label.InputDevice"] = new(
             "输入设备",
             "Input device"),
+        ["Tip.Scope"] = new(
+            "输入波形：这一路现在收到多响。它是设备自己报的电平，不是 WEN 抓到的采样；虚线表示读不到，不是静音",
+            "This input's waveform: how loud what arrives on it is right now. It is the level the "
+            + "device reports, not samples WEN captured; a dashed line means there is no reading, "
+            + "which is not the same as silence"),
+        ["Tip.ChannelDetails"] = new(
+            "展开这一条的插件格、声相和会话明细。收起时只留推子和 S / M，一条通道一行",
+            "Open this strip's insert cells, balance and per-session rows. Collapsed, a strip is its "
+            + "fader and two switches, one line each"),
+        ["Tip.CompressorSection"] = new(
+            "展开输出压缩的开关与强度。它改了整条总线的响度，不是某一条通道的，所以收起来不碍事，要用时再点",
+            "Open the output compressor's switches and strength. It changes the whole bus rather than "
+            + "one strip, so it stays folded until it is needed"),
         ["Label.Strength"] = new(
             "强度",
             "Strength"),

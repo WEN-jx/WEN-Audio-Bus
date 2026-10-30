@@ -105,7 +105,8 @@ internal static class Stage6Checks
             CaseKind.Static,
             "src/WenAudioBus present.",
             "Count DispatcherTimer construction across the product and inspect Integration/.",
-            "Still exactly three timers product-wide, none of them in Integration/.",
+            "Still exactly four timers product-wide, none of them in Integration/. The fourth is the "
+            + "input waveform, which lives in Controls/ and only ticks while the mixer is visible.",
             ctx => NoNewTimer(ctx));
 
         yield return new TestCase(
@@ -409,9 +410,12 @@ internal static class Stage6Checks
             return CaseVerdict.Fail($"the platform boundary constructs a timer: {string.Join(", ", offenders)}");
         }
 
-        return total == 3
-            ? CaseVerdict.Pass("3 DispatcherTimer constructions product-wide, none in Integration/")
-            : CaseVerdict.Fail($"{total} DispatcherTimer constructions found, expected 3");
+        // V3-13 raised this from three to four: the input waveform draws on its own clock, and that
+        // clock is inside Controls/WaveformScope.cs — still outside Integration/, which is what this
+        // case is about. The number is asserted so a fifth timer cannot appear unnoticed.
+        return total == 4
+            ? CaseVerdict.Pass("4 DispatcherTimer constructions product-wide, none in Integration/")
+            : CaseVerdict.Fail($"{total} DispatcherTimer constructions found, expected 4");
     }
 
     private static CaseVerdict NoAudioDataPlane(VerifyContext ctx)

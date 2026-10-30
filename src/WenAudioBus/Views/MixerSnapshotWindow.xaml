@@ -56,6 +56,7 @@
                         </Grid.ColumnDefinitions>
 
                         <TextBlock Grid.Column="0" Text="{Binding Icon, Mode=OneWay}"
+                                   FontFamily="Segoe MDL2 Assets"
                                    FontSize="14" Width="22" TextAlignment="Center"
                                    Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
 
@@ -81,11 +82,30 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <ComboBox Grid.Column="0" x:Name="IconBox" Width="52" Padding="4,3"
-                      AutomationProperties.AutomationId="WenSnapshotIcon"
-                      Style="{StaticResource RackCombo}"
-                      SelectionChanged="OnIconChanged"
-                      ToolTip="{Binding [Tip.PickIcon], Source={x:Static loc:Strings.Current}}" />
+            <!--
+                The icon, one mark per choice, clicked rather than opened.
+
+                This was a combo box: press the little arrow, read a list of shapes, pick one, and
+                the list was the same eight shapes for every snapshot. A picker for eight pictures
+                is a row of eight buttons.
+            -->
+            <ItemsControl Grid.Column="0" x:Name="IconPalette" Margin="0,0,8,0"
+                          AutomationProperties.AutomationId="WenSnapshotIcon"
+                          ItemsSource="{Binding IconChoices, Mode=OneWay}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Button Style="{StaticResource SnapshotChipButton}"
+                                Content="{Binding Glyph}"
+                                ToolTip="{Binding Name}"
+                                Click="OnIconClick" />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
 
             <TextBox Grid.Column="1" x:Name="NameBox" Margin="8,0,0,0" Padding="6,4" FontSize="11"
                      AutomationProperties.AutomationId="WenSnapshotName"

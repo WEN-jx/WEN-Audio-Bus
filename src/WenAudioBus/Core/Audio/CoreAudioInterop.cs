@@ -128,6 +128,13 @@ internal static class CoreAudioGuids
     /// <summary>Official, public endpoint (system master) volume interface.</summary>
     public static readonly Guid IAudioEndpointVolume =
         new("5CDF2C82-841E-4546-9722-0CF74078229A");
+
+    /// <summary>
+    /// The read-only peak meter, activated on a capture endpoint so an input can be drawn while it
+    /// is being recorded. Same interface the sessions expose, activated on the device instead.
+    /// </summary>
+    public static readonly Guid IAudioMeterInformation =
+        new("C02216F6-8C67-4B5B-9D00-D008E73E0064");
 }
 
 internal static class ClsCtx

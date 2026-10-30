@@ -57,10 +57,12 @@ internal static class StaticChecks
             CaseKind.Static,
             "src/ readable.",
             "Count DispatcherTimer constructions and 'new Thread' occurrences.",
-            "Exactly 3 DispatcherTimers, and exactly 4 'new Thread': the resident single-instance "
+            "Exactly 4 DispatcherTimers, and exactly 5 'new Thread': the resident single-instance "
             + "listener, the V2 bridge child's single service loop (confined to "
-            + "Core/Plugins/Bridge/), and the audio engine's two — the render loop and the capture "
-            + "opener, both in Core/Audio/ and both named.",
+            + "Core/Plugins/Bridge/), the audio engine's two — the render loop and the capture "
+            + "opener, both in Core/Audio/ and both named — and the input meter's reader, which is "
+            + "in Core/Audio/Wasapi/ and named. The fourth timer is the input waveform, which only "
+            + "runs while the mixer is on screen.",
             ctx => TimerThreadInventory(ctx));
 
         yield return new TestCase(
@@ -308,15 +310,26 @@ internal static class StaticChecks
         var namedThreads = engineText.Contains("WEN capture opener", StringComparison.Ordinal)
                            && engineText.Contains("\"WEN audio\"", StringComparison.Ordinal);
 
-        var ok = timers.Count == 3 && threads.Count == 4
-            && bridgeThreads == 1 && audioThreads == 2 && residentThreads == 1
-            && namedThreads;
+        // V3-13 added two, and both are the input waveform: a timer in the control that draws it,
+        // and one reader thread per open stream. Neither exists while the mixer is hidden, which is
+        // what the switch on MixerViewModel is for; the count is here so a third reader cannot
+        // appear without this number changing.
+        var scopeTimer = timers.Any(entry => entry.StartsWith("WaveformScope.cs", StringComparison.OrdinalIgnoreCase));
+
+        var meterPath = Path.Combine(ctx.ProductProjectDirectory, "Core", "Audio", "Wasapi", "MeterStream.cs");
+        var meterText = File.Exists(meterPath) ? File.ReadAllText(meterPath) : string.Empty;
+        var meterThreadNamed = meterText.Contains("\"wen-meter\"", StringComparison.Ordinal);
+
+        var ok = timers.Count == 4 && scopeTimer && threads.Count == 5
+            && bridgeThreads == 1 && audioThreads == 3 && residentThreads == 1
+            && namedThreads && meterThreadNamed;
 
         var actual =
             $"DispatcherTimer={timers.Count} [{string.Join(", ", timers)}]; "
             + $"new Thread={threads.Count} [{string.Join(", ", threads)}]; "
             + $"resident={residentThreads}, bridge={bridgeThreads}, audio={audioThreads}; "
-            + $"engine threads named={(namedThreads ? "yes" : "no")}";
+            + $"engine threads named={(namedThreads ? "yes" : "no")}; "
+            + $"waveform timer={scopeTimer}, meter thread named={meterThreadNamed}";
 
         return ok ? CaseVerdict.Pass(actual) : CaseVerdict.Fail(actual);
     }

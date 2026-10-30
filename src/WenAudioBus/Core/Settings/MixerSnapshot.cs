@@ -26,17 +26,57 @@ internal static class MixerSnapshotCaps
     public const int MaxTextLength = 64;
 
     /// <summary>
-    /// The icons a snapshot may carry.
+    /// The icons a snapshot may carry, as code points in the Windows icon font.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// A fixed set rather than free text, because the icon is drawn from a font: an arbitrary string
     /// is either an unreadable glyph or a missing-character box, and neither says anything about the
     /// snapshot it is meant to label.
+    /// </para>
+    /// <para>
+    /// These are pictures of what the snapshots are for — a pair of headphones, a speaker, a
+    /// microphone — rather than the geometric shapes the set started with. A triangle and a star
+    /// need a legend; a headphone does not. Every code point here was rendered before it was chosen
+    /// (the harness can draw the font's candidates), because a code point in the wrong font is an
+    /// empty box.
+    /// </para>
     /// </remarks>
-    public static readonly string[] Icons = ["◆", "●", "▲", "★", "■", "♪", "⚡", "⬢"];
+    public static readonly string[] Icons =
+    [
+        "\uE7F6", // headphones
+        "\uE767", // speaker
+        "\uE720", // microphone
+        "\uE95B", // headset
+        "\uE7FC", // game pad
+        "\uE8B2", // film
+        "\uE717", // phone
+        "\uE8D6", // music note
+        "\uE7F4", // monitor
+        "\uE93E", // broadcast
+    ];
+
+    /// <summary>
+    /// The shapes the set used before it was pictures, kept so an old library still reads.
+    /// </summary>
+    public static readonly string[] LegacyIcons = ["◆", "●", "▲", "★", "■", "♪", "⚡", "⬢"];
+
+    /// <summary>The font the icon code points are drawn from.</summary>
+    public const string IconFont = "Segoe MDL2 Assets";
+
+    /// <summary>What each icon means, in the order of <see cref="Icons"/>.</summary>
+    private static readonly string[] IconNames =
+        ["耳机", "音箱", "麦克风", "耳麦", "游戏", "电影", "通话", "音乐", "显示器", "广播"];
+
+    /// <summary>The word for an icon, for a tooltip. Unknown icons read as the default one.</summary>
+    public static string NameOf(string? icon)
+    {
+        int index = icon is null ? -1 : Array.IndexOf(Icons, icon);
+        return index >= 0 ? IconNames[index] : IconNames[0];
+    }
 
     /// <summary>The icon a snapshot gets when none was chosen or the saved one is unknown.</summary>
-    public const string DefaultIcon = "◆";
+    public const string DefaultIcon = "\uE7F6";
 }
 
 /// <summary>
@@ -335,12 +375,27 @@ internal static class MixerSnapshotSanitizer
     }
 
     /// <summary>The saved icon when it is one the product draws, and the default when it is not.</summary>
+    /// <remarks>
+    /// The set used to be geometric shapes. A snapshot saved then still has one, and turning it into
+    /// the default would silently make every old snapshot identical; each old shape therefore maps
+    /// to the picture in the same position, which keeps them telling apart.
+    /// </remarks>
     public static string Icon(string? value)
     {
         var text = Text(value);
-        return text is not null && Array.IndexOf(MixerSnapshotCaps.Icons, text) >= 0
-            ? text
-            : MixerSnapshotCaps.DefaultIcon;
+        if (text is null)
+        {
+            return MixerSnapshotCaps.DefaultIcon;
+        }
+
+        int index = Array.IndexOf(MixerSnapshotCaps.Icons, text);
+        if (index >= 0)
+        {
+            return text;
+        }
+
+        int legacy = Array.IndexOf(MixerSnapshotCaps.LegacyIcons, text);
+        return legacy >= 0 ? MixerSnapshotCaps.Icons[legacy % MixerSnapshotCaps.Icons.Length] : MixerSnapshotCaps.DefaultIcon;
     }
 
     /// <summary>A timestamp that can be shown, whatever the file claimed.</summary>

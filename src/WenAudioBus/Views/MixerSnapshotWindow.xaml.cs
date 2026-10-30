@@ -22,24 +22,14 @@ public partial class MixerSnapshotWindow : Window
 {
     private bool _followingSelection;
 
+    /// <summary>The icon the next save, or the selected snapshot, is using.</summary>
+    private string _icon = Core.Settings.MixerSnapshotCaps.DefaultIcon;
+
     internal MixerSnapshotWindow(MixerSnapshotLibraryViewModel library)
     {
         InitializeComponent();
 
         DataContext = library;
-
-        // The icon list comes from the model, not from XAML: a glyph the font cannot draw is a
-        // placeholder box, and the set is the one thing that stops that.
-        foreach (var icon in MixerSnapshotLibraryViewModel.Icons)
-        {
-            IconBox.Items.Add(icon);
-        }
-
-        if (IconBox.Items.Count > 0)
-        {
-            IconBox.SelectedIndex = 0;
-        }
-
         FollowSelection();
     }
 
@@ -57,31 +47,35 @@ public partial class MixerSnapshotWindow : Window
 
         _followingSelection = true;
         NameBox.Text = item.Name;
-        IconBox.SelectedItem = item.Icon;
+        _icon = item.Icon;
         _followingSelection = false;
     }
 
-    private void OnIconChanged(object sender, SelectionChangedEventArgs e)
+    /// <summary>
+    /// Applies an icon to the selected snapshot, or keeps it for the next save.
+    /// </summary>
+    /// <remarks>
+    /// No selection is not an error: the palette is also how a new snapshot is given its picture
+    /// before it exists, so the choice is remembered and applied when it is saved.
+    /// </remarks>
+    private void OnIconClick(object sender, RoutedEventArgs e)
     {
-        if (_followingSelection || Library?.Selected is not { } item)
+        if (sender is not FrameworkElement { DataContext: SnapshotIconChoice choice })
         {
             return;
         }
 
-        if (IconBox.SelectedItem is string icon)
+        _icon = choice.Glyph;
+
+        if (Library?.Selected is { } item)
         {
-            Library.SetIcon(item.Id, icon);
+            Library.SetIcon(item.Id, choice.Glyph);
         }
     }
 
     private void OnSave(object sender, RoutedEventArgs e)
     {
-        if (Library is null)
-        {
-            return;
-        }
-
-        Library.Save(NameBox.Text, id: null, IconBox.SelectedItem as string);
+        Library?.Save(NameBox.Text, id: null, _icon);
     }
 
     private void OnOverwrite(object sender, RoutedEventArgs e)
@@ -95,7 +89,7 @@ public partial class MixerSnapshotWindow : Window
         // and silently renaming a snapshot the user addressed by its existing name would be a
         // surprise they did not ask for.
         var name = string.IsNullOrWhiteSpace(NameBox.Text) ? item.Name : NameBox.Text;
-        Library.Save(name, id: item.Id, icon: IconBox.SelectedItem as string);
+        Library.Save(name, id: item.Id, icon: _icon);
     }
 
     private void OnRename(object sender, RoutedEventArgs e)

@@ -292,7 +292,12 @@ internal static class V3MixerChecks
             var id = first.Id;
 
             store.Rename(id, "录音");
-            store.SetIcon(id, "⚡");
+            store.SetIcon(id, MixerSnapshotCaps.Icons[6]);
+
+            // Old libraries stored a shape, not a picture. Reading the file lands that shape on the
+            // picture in the same slot, so nobody's saved set turns into empty boxes.
+            bool legacyRead = string.Equals(MixerSnapshotStore.Load(scratch).Find(second.Id)?.Icon,
+                MixerSnapshotCaps.Icons[3], StringComparison.Ordinal);
 
             var byName = store.FindByName("录音");
             bool gone = store.FindByName("录制") is null;
@@ -301,12 +306,14 @@ internal static class V3MixerChecks
             var again = MixerSnapshotStore.Load(scratch);
 
             bool ok = saved
+                      && legacyRead
                       && byName is not null
                       && string.Equals(byName.Id, id, StringComparison.Ordinal)
                       && gone
                       && again.Snapshots.Count == 1
                       && string.Equals(again.Find(id)?.Name, "录音", StringComparison.Ordinal)
-                      && string.Equals(again.Find(id)?.Icon, "⚡", StringComparison.Ordinal)
+                      && string.Equals(again.Find(id)?.Icon, MixerSnapshotCaps.Icons[6],
+                          StringComparison.Ordinal)
                       && Math.Abs((again.Find(id)?.Apps[0].Volume ?? 0f) - 0.4f) < 1e-6
                       && again.Find(id)?.Sessions.Count == 1
                       && again.LoadState == MixerSnapshotLoadState.Loaded;
@@ -314,8 +321,8 @@ internal static class V3MixerChecks
             return ok
                 ? CaseVerdict.Pass($"{again.Snapshots.Count} snapshot(s) round-tripped; the rename "
                     + $"kept identity {id[..8]}")
-                : CaseVerdict.Fail($"saved={saved} byName={byName?.Name} gone={gone} "
-                    + $"count={again.Snapshots.Count} state={again.LoadState}");
+                : CaseVerdict.Fail($"saved={saved} legacyRead={legacyRead} byName={byName?.Name} "
+                    + $"gone={gone} count={again.Snapshots.Count} state={again.LoadState}");
         });
 
     private static TestCase SnapshotRecallNamesWhatIsMissing() => new(
