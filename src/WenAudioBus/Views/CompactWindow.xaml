@@ -117,34 +117,61 @@
         </TextBlock>
 
         <!--
-            The named snapshots, in a box of their own.
+            The snapshots, in a shelf that is always there.
 
-            This was a drop-down: press it, look down a list, pick a row, and only then did the
-            mixer move. Then it became a thin row of 32x24 marks squeezed against the right edge,
-            which is a menu pretending not to be one. A snapshot is a state the user wants back,
-            and this panel is the surface they use, so the marks now sit in their own bordered
-            box: bigger targets, laid out across the full width, already there, one press to
-            recall. Nothing to open first.
+            This is a box, not a button. It has the same job a chat box has: it is a place, it is
+            on the panel all the time, and what is inside it changes. Empty, it is the word 快照
+            and nothing else, the size of one line. Holding snapshots, it is the row of marks
+            themselves - all of them, the whole library, no limit and no "load more" - and the box
+            grows to fit them.
 
-            The 快照 link in the last row is not this - it opens the library, which is the only
-            place naming, re-iconing and deleting live. Recalling never goes through it.
+            Pressing a mark recalls it. Pressing the box itself - the word, or the space beside
+            the marks - opens the library, which is where snapshots are named, re-iconed and
+            deleted. That is the only thing the press is for: setting them up, never picking
+            between them. Picking is what the marks already on the shelf are for, and they are
+            always already there.
         -->
         <Border Grid.Row="2" Margin="0,8,0,0" Padding="10,7" CornerRadius="6"
                 Background="{DynamicResource SurfaceBrush}"
-                BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1"
-                Visibility="{Binding Snapshots.HasItems, Converter={StaticResource BoolToVis}}">
+                BorderThickness="1"
+                Cursor="Hand"
+                MouseLeftButtonUp="OnSnapshotShelfPress"
+                ToolTip="{Binding [Tip.Snapshots], Source={x:Static loc:Strings.Current}}">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="BorderBrush" Value="{DynamicResource EdgeBrush}" />
+                    <Style.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                        </Trigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
 
+                <!-- The empty shelf says what it is; a shelf with marks says it by showing them. -->
                 <TextBlock Grid.Column="0"
                            Text="{Binding [Mixer.Snapshots], Source={x:Static loc:Strings.Current}}"
-                           FontSize="10" Foreground="{DynamicResource MutedTextBrush}"
-                           VerticalAlignment="Center" Margin="0,0,10,0" />
+                           FontSize="10.5" Foreground="{DynamicResource MutedTextBrush}"
+                           VerticalAlignment="Center">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Visible" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Snapshots.HasItems}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
 
-                <ScrollViewer Grid.Column="1" MaxHeight="92"
+                <ScrollViewer Grid.Column="1" MaxHeight="100"
                               VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <ItemsControl AutomationProperties.AutomationId="WenCompactSnapshotChips"
                                   ItemsSource="{Binding Snapshots.Items}">
@@ -201,14 +228,10 @@
                         ToolTip="{Binding [Tip.Output], Source={x:Static loc:Strings.Current}}" />
 
                 <!--
-                    Naming, re-iconing and deleting: the parts that do want a window.
+                    The shelf above is the way into the library now, so there is no second 快照
+                    link here: one box, one press, one place. What is left in this row is the ways
+                    out of the panel, not the way into the snapshots.
                 -->
-                <Button Content="{Binding [Compact.Snapshots], Source={x:Static loc:Strings.Current}}"
-                        AutomationProperties.AutomationId="WenCompactSnapshotsButton"
-                        Style="{StaticResource CompactLinkButton}"
-                        Margin="0,0,10,0"
-                        Click="OnSnapshots"
-                        ToolTip="{Binding [Tip.Snapshots], Source={x:Static loc:Strings.Current}}" />
 
                 <Button Content="{Binding [Compact.Settings], Source={x:Static loc:Strings.Current}}"
                         AutomationProperties.AutomationId="WenCompactSettingsButton"

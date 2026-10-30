@@ -1,4 +1,4 @@
-WEN Audio Bus 3.0.4 - quick start
+WEN Audio Bus 3.0.5 - quick start
 ================================================================
 
 Install
@@ -94,7 +94,7 @@ Upgrade
   snapshots, application records and plugin chains are kept.
 
   Upgrading from 1.0.0 or 2.0.0 needs nothing special: the folder, the
-  registry entry and the shortcut names are the same, so 3.0.4 replaces
+  registry entry and the shortcut names are the same, so 3.0.5 replaces
   the program files and keeps every setting.
 
 Remove

@@ -3,7 +3,7 @@
 
     Produces the complete V3 delivery folder:
 
-        <OutputRoot>\WEN-Audio-Bus-3.0.4-Setup\
+        <OutputRoot>\WEN-Audio-Bus-3.0.5-Setup\
             Install.cmd / Install.ps1
             Uninstall.cmd / Uninstall.ps1
             Payload\            (self-contained win-x64 program files)
@@ -31,7 +31,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $ProductName = 'WEN Audio Bus'
-$Version     = '3.0.4'
+$Version     = '3.0.5'
 $Runtime     = 'win-x64'
 $PackageName = "WEN-Audio-Bus-$Version-Setup"
 

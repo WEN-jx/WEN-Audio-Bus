@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using WenAudioBus.Controls;
 using WenAudioBus.ViewModels;
 
@@ -53,7 +54,15 @@ public partial class CompactWindow : Window
         App.RequestChainPlugins(PluginRackViewModel.MasterKey);
 
     /// <summary>Opens the named snapshot library — the same one the full mixer opens.</summary>
-    private void OnSnapshots(object sender, RoutedEventArgs e) => App.RequestSnapshots();
+    /// <summary>
+    /// The snapshot shelf: the box itself, pressed where there is no mark under the pointer.
+    /// </summary>
+    /// <remarks>
+    /// One press, one destination - the library - because the shelf is a place the snapshots live
+    /// and not a control that produces them. The mark under the pointer swallows its own press, so
+    /// recalling a snapshot never opens the library by accident.
+    /// </remarks>
+    private void OnSnapshotShelfPress(object sender, MouseButtonEventArgs e) => App.RequestSnapshots();
 
     /// <summary>
     /// Recalls the snapshot whose mark was pressed.

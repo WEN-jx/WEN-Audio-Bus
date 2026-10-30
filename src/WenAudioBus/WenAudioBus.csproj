@@ -18,11 +18,11 @@
       informational version can never drift apart; ProductInfo.Version mirrors
       the same value for the UI and for the Platform registration.
     -->
-    <Version>3.0.4</Version>
-    <AssemblyVersion>3.0.4.0</AssemblyVersion>
-    <FileVersion>3.0.4.0</FileVersion>
-    <InformationalVersion>3.0.4</InformationalVersion>
-    <!-- Keep InformationalVersion exactly "3.0.4" instead of "3.0.2+<sha>". -->
+    <Version>3.0.5</Version>
+    <AssemblyVersion>3.0.5.0</AssemblyVersion>
+    <FileVersion>3.0.5.0</FileVersion>
+    <InformationalVersion>3.0.5</InformationalVersion>
+    <!-- Keep InformationalVersion exactly "3.0.5" instead of "3.0.2+<sha>". -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
 
     <ApplicationIcon>Assets\wen.ico</ApplicationIcon>
