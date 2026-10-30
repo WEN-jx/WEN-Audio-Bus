@@ -1,7 +1,7 @@
 using System.ComponentModel;
-using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -29,21 +29,7 @@ namespace WenAudioBus.Views;
 /// </remarks>
 public partial class CompactWindow : Window
 {
-    private const int WmNcHitTest = 0x0084;
-    private const int HtLeft = 10;
-    private const int HtRight = 11;
-    private const int HtTop = 12;
-    private const int HtTopLeft = 13;
-    private const int HtTopRight = 14;
-    private const int HtBottom = 15;
-    private const int HtBottomLeft = 16;
-    private const int HtBottomRight = 17;
-
-    /// <summary>How close to an edge a press has to be before it means "resize".</summary>
-    private const double ResizeBorder = 6;
-
     private bool _frameMode;
-    private HwndSource? _source;
 
     public CompactWindow() => InitializeComponent();
 
@@ -55,14 +41,6 @@ public partial class CompactWindow : Window
 
     /// <summary>Raised when the frame's own menu asks for the frame to go away.</summary>
     public event EventHandler? FrameCloseRequested;
-
-    protected override void OnSourceInitialized(EventArgs e)
-    {
-        base.OnSourceInitialized(e);
-
-        _source = (HwndSource?)PresentationSource.FromVisual(this);
-        _source?.AddHook(WindowProc);
-    }
 
     protected override void OnClosing(CancelEventArgs e)
     {
@@ -112,7 +90,7 @@ public partial class CompactWindow : Window
     /// Transparent, because a frame that paints a solid rectangle is just a window with the title
     /// bar filed off; and resizable, because how many channels are worth showing is the user's
     /// judgement, not a constant. A frameless window gets neither from the OS, so both are done
-    /// here: the plane carries DragMove, and <see cref="WindowProc"/> answers the edges.
+    /// here: the plane carries DragMove, and the rim carries a thumb per edge.
     /// </para>
     /// </remarks>
     /// <param name="restoreSize">
@@ -127,7 +105,11 @@ public partial class CompactWindow : Window
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
         Background = Brushes.Transparent;
-        ResizeMode = ResizeMode.CanResize;
+
+        // No OS resizing, on purpose: CanResize gives the window a thick frame, and Windows 11
+        // draws its own one-pixel border around anything that has one - a light rectangle traced
+        // inside a widget that is supposed to have no edges at all. The thumbs below do the work.
+        ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
         ShowActivated = false;
         Topmost = true;
@@ -155,8 +137,12 @@ public partial class CompactWindow : Window
             FitToChannels();
         }
 
-        ContextMenu = BuildFrameMenu();
+        // On the surface, not on the window: a ContextMenu hung on a Window is opened by
+        // ContextMenuService on the element that owns it, and a press that lands on a child never
+        // reaches the window's own hit test at all.
+        FrameSurface.ContextMenu = BuildFrameMenu();
         PreviewMouseWheel += OnFrameWheel;
+        ResizeFrame.Visibility = Visibility.Visible;
     }
 
     /// <summary>
@@ -272,79 +258,44 @@ public partial class CompactWindow : Window
     }
 
     /// <summary>
-    /// Turns the edges of a frameless window into resize handles.
+    /// Drags one edge or corner, so the frame can be any size the user wants.
     /// </summary>
     /// <remarks>
-    /// <see cref="WindowStyle.None"/> means Windows draws no frame, and a window with no frame has
-    /// no border to drag: every press arrives as a client press. Answering WM_NCHITTEST with the
-    /// corner and edge codes hands the job back to the OS, which then runs its own sizing loop -
-    /// the same one any ordinary window gets, with no layout code of ours involved.
+    /// The arithmetic is done here rather than by Windows, because a layered window - which is what
+    /// a transparent frame is - never hands WM_NCHITTEST to the window procedure, so the usual
+    /// trick of answering with the corner codes has nothing to answer. A thumb per edge is also
+    /// the only way to keep the minimum enforceable while the window has no frame.
     /// </remarks>
-    private nint WindowProc(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
+    private void OnResizeThumb(object sender, DragDeltaEventArgs e)
     {
-        if (message != WmNcHitTest || !_frameMode)
+        if (sender is not FrameworkElement { Tag: string edge })
         {
-            return 0;
+            return;
         }
 
-        var screenX = (short)((long)lParam & 0xFFFF);
-        var screenY = (short)(((long)lParam >> 16) & 0xFFFF);
+        var horizontal = e.HorizontalChange;
+        var vertical = e.VerticalChange;
 
-        if (!GetWindowRect(hwnd, out var bounds))
+        if (edge.Contains("left", StringComparison.Ordinal) && Width - horizontal >= MinWidth)
         {
-            return 0;
+            Left += horizontal;
+            Width -= horizontal;
+        }
+        else if (edge.Contains("right", StringComparison.Ordinal))
+        {
+            Width = Math.Max(MinWidth, Width + horizontal);
         }
 
-        var border = (int)Math.Round(ResizeBorder * VisualTreeHelper.GetDpi(this).DpiScaleX);
-
-        var left = screenX - bounds.Left;
-        var right = bounds.Right - screenX;
-        var top = screenY - bounds.Top;
-        var bottom = bounds.Bottom - screenY;
-
-        if (left < 0 || right < 0 || top < 0 || bottom < 0)
+        if (edge.Contains("top", StringComparison.Ordinal) && Height - vertical >= MinHeight)
         {
-            return 0;
+            Top += vertical;
+            Height -= vertical;
         }
-
-        var onLeft = left <= border;
-        var onRight = right <= border;
-        var onTop = top <= border;
-        var onBottom = bottom <= border;
-
-        var hit = (onLeft, onRight, onTop, onBottom) switch
+        else if (edge.Contains("bottom", StringComparison.Ordinal))
         {
-            (true, _, true, _) => HtTopLeft,
-            (_, true, true, _) => HtTopRight,
-            (true, _, _, true) => HtBottomLeft,
-            (_, true, _, true) => HtBottomRight,
-            (true, _, _, _) => HtLeft,
-            (_, true, _, _) => HtRight,
-            (_, _, true, _) => HtTop,
-            (_, _, _, true) => HtBottom,
-            _ => 0,
-        };
-
-        if (hit == 0)
-        {
-            return 0;
+            Height = Math.Max(MinHeight, Height + vertical);
         }
-
-        handled = true;
-        return hit;
     }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct Rect
-    {
-        public int Left;
-        public int Top;
-        public int Right;
-        public int Bottom;
-    }
-
-    [DllImport("user32.dll")]
-    private static extern bool GetWindowRect(nint handle, out Rect rect);
 
     /// <summary>Moves the frame. Only the empty parts of the plane reach this.</summary>
     private void OnFrameDrag(object sender, MouseButtonEventArgs e)
