@@ -292,25 +292,44 @@
             that hook.
         -->
         <Grid x:Name="ResizeFrame" Visibility="Collapsed">
-            <Thumb Focusable="False" Tag="left" Width="6" Background="Transparent" Cursor="SizeWE"
+            <Grid.Resources>
+                <!--
+                    A thumb with no face. The stock one is drawn with the control's own fill, which
+                    is a light bar - and eight light bars on the rim of a frameless widget are a
+                    white rectangle with four corners, not an invisible handle.
+                -->
+                <Style x:Key="FrameResizeThumb" TargetType="Thumb">
+                    <Setter Property="Background" Value="Transparent" />
+                    <Setter Property="Focusable" Value="False" />
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="Thumb">
+                                <Border Background="Transparent" />
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+            </Grid.Resources>
+
+            <Thumb Style="{StaticResource FrameResizeThumb}" Tag="left" Width="6" Cursor="SizeWE"
                    HorizontalAlignment="Left" VerticalAlignment="Stretch" Margin="0,12,0,12"
                    DragDelta="OnResizeThumb" />
-            <Thumb Focusable="False" Tag="right" Width="6" Background="Transparent" Cursor="SizeWE"
+            <Thumb Style="{StaticResource FrameResizeThumb}" Tag="right" Width="6" Cursor="SizeWE"
                    HorizontalAlignment="Right" VerticalAlignment="Stretch" Margin="0,12,0,12"
                    DragDelta="OnResizeThumb" />
-            <Thumb Focusable="False" Tag="top" Height="6" Background="Transparent" Cursor="SizeNS"
+            <Thumb Style="{StaticResource FrameResizeThumb}" Tag="top" Height="6" Cursor="SizeNS"
                    HorizontalAlignment="Stretch" VerticalAlignment="Top" Margin="12,0,12,0"
                    DragDelta="OnResizeThumb" />
-            <Thumb Focusable="False" Tag="bottom" Height="6" Background="Transparent" Cursor="SizeNS"
+            <Thumb Style="{StaticResource FrameResizeThumb}" Tag="bottom" Height="6" Cursor="SizeNS"
                    HorizontalAlignment="Stretch" VerticalAlignment="Bottom" Margin="12,0,12,0"
                    DragDelta="OnResizeThumb" />
-            <Thumb Focusable="False" Tag="topleft" Width="12" Height="12" Background="Transparent" Cursor="SizeNWSE"
+            <Thumb Style="{StaticResource FrameResizeThumb}" Tag="topleft" Width="12" Height="12" Cursor="SizeNWSE"
                    HorizontalAlignment="Left" VerticalAlignment="Top" DragDelta="OnResizeThumb" />
-            <Thumb Focusable="False" Tag="topright" Width="12" Height="12" Background="Transparent" Cursor="SizeNESW"
+            <Thumb Style="{StaticResource FrameResizeThumb}" Tag="topright" Width="12" Height="12" Cursor="SizeNESW"
                    HorizontalAlignment="Right" VerticalAlignment="Top" DragDelta="OnResizeThumb" />
-            <Thumb Focusable="False" Tag="bottomleft" Width="12" Height="12" Background="Transparent" Cursor="SizeNWSE"
+            <Thumb Style="{StaticResource FrameResizeThumb}" Tag="bottomleft" Width="12" Height="12" Cursor="SizeNWSE"
                    HorizontalAlignment="Left" VerticalAlignment="Bottom" DragDelta="OnResizeThumb" />
-            <Thumb Focusable="False" Tag="bottomright" Width="12" Height="12" Background="Transparent" Cursor="SizeNESW"
+            <Thumb Style="{StaticResource FrameResizeThumb}" Tag="bottomright" Width="12" Height="12" Cursor="SizeNESW"
                    HorizontalAlignment="Right" VerticalAlignment="Bottom" DragDelta="OnResizeThumb" />
         </Grid>
     </Grid>
