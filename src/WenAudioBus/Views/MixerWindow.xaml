@@ -258,13 +258,27 @@
                         </TextBlock.Style>
                     </TextBlock>
 
-                    <ToggleButton Grid.Row="7" Margin="0,6,0,0" HorizontalAlignment="Center"
-                                  Style="{StaticResource MixerMuteButton}"
-                                  IsChecked="{Binding Mute, Mode=TwoWay}"
-                                  IsEnabled="{Binding VolumeAvailable}"
-                                  Content="{Binding MuteGlyph}"
-                                  Foreground="{Binding VolumeBrush}"
-                                  ToolTip="{Binding [Tip.Mute], Source={x:Static loc:Strings.Current}}" />
+                    <!--
+                        S and M, the console's two letters. Both are switches WEN owns - nothing in
+                        Windows singles a track out or silences it inside a mix - and both are
+                        reasons for a track to be carried, so they sit together under the fader.
+                    -->
+                    <StackPanel Grid.Row="7" Margin="0,6,0,0" Orientation="Horizontal"
+                                HorizontalAlignment="Center">
+                        <ToggleButton Style="{StaticResource MixerSoloButton}" Margin="0,0,5,0"
+                                      AutomationProperties.AutomationId="WenChannelSolo"
+                                      Content="S"
+                                      IsChecked="{Binding Solo, Mode=TwoWay}"
+                                      IsEnabled="{Binding SoloAvailable}"
+                                      ToolTip="{Binding [Tip.Solo], Source={x:Static loc:Strings.Current}}" />
+
+                        <ToggleButton Style="{StaticResource MixerLetterButton}"
+                                      AutomationProperties.AutomationId="WenChannelMute"
+                                      Content="M"
+                                      IsChecked="{Binding Mute, Mode=TwoWay}"
+                                      IsEnabled="{Binding VolumeAvailable}"
+                                      ToolTip="{Binding [Tip.Mute], Source={x:Static loc:Strings.Current}}" />
+                    </StackPanel>
 
                     <!--
                         V3-1: the sessions under this track, one row each. Several sessions used
@@ -290,68 +304,92 @@
         </Grid.RowDefinitions>
 
         <!-- Identity, the diagnostics, and the way into the plugin rack. -->
+        <!-- Identity, the diagnostics, and the way into the plugin rack. -->
         <Grid Grid.Row="0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
 
-            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock Text="{Binding ProductName}"
-                           FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
-                <TextBlock Margin="12,2,0,0" FontSize="10.5" Foreground="{DynamicResource MutedTextBrush}">
-                    <Run Text="{Binding VersionText, Mode=OneWay}" />
-                    <Run Text="  ·  " />
-                    <Run Text="{Binding StageText, Mode=OneWay}" />
-                </TextBlock>
-            </StackPanel>
+            <Grid Grid.Row="0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
 
-            <StackPanel Grid.Column="1" Orientation="Horizontal">
-                <ToggleButton x:Name="DiagnosticsToggle" Content="{Binding [Mixer.Diagnostics], Source={x:Static loc:Strings.Current}}" Margin="0,0,6,0"
-                              Style="{StaticResource RackMiniToggle}"
-                              ToolTip="{Binding [Tip.Diagnostics], Source={x:Static loc:Strings.Current}}" />
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding ProductName}"
+                               FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
+                    <TextBlock Margin="12,2,0,0" FontSize="10.5" Foreground="{DynamicResource MutedTextBrush}">
+                        <Run Text="{Binding VersionText, Mode=OneWay}" />
+                        <Run Text="  ·  " />
+                        <Run Text="{Binding StageText, Mode=OneWay}" />
+                    </TextBlock>
+                </StackPanel>
 
-                <!--
-                    The rack is a second view of the same window rather than a second window: the
-                    channels and the chains belong to the same applications. It replaces the console
-                    only while it is open, and it starts hidden.
-                -->
-                <ToggleButton Content="{Binding [Rack.Chain], Source={x:Static loc:Strings.Current}}"
-                              Style="{StaticResource RackMiniToggle}"
-                              IsChecked="{Binding Plugins.IsVisible, Mode=TwoWay}"
-                              ToolTip="{Binding [Tip.Chain], Source={x:Static loc:Strings.Current}}" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                    <ToggleButton x:Name="DiagnosticsToggle" Content="{Binding [Mixer.Diagnostics], Source={x:Static loc:Strings.Current}}" Margin="0,0,6,0"
+                                  Style="{StaticResource RackMiniToggle}"
+                                  ToolTip="{Binding [Tip.Diagnostics], Source={x:Static loc:Strings.Current}}" />
 
-                <!--
-                    Named snapshots, chosen in one action.
+                    <!--
+                        The rack is a second view of the same window rather than a second window: the
+                        channels and the chains belong to the same applications. It replaces the console
+                        only while it is open, and it starts hidden.
+                    -->
+                    <ToggleButton Content="{Binding [Rack.Chain], Source={x:Static loc:Strings.Current}}"
+                                  Style="{StaticResource RackMiniToggle}"
+                                  IsChecked="{Binding Plugins.IsVisible, Mode=TwoWay}"
+                                  ToolTip="{Binding [Tip.Chain], Source={x:Static loc:Strings.Current}}" />
 
-                    The settings already remember whatever the mixer was when the process ended;
-                    these are the ones the user names and calls on purpose. V3-11: recalling one
-                    used to mean opening a window, picking a row and pressing recall. The list is
-                    here now, and picking from it recalls it - the window is left for the parts
-                    that are worth a window, which are naming, renaming, icons and deleting.
-                -->
-                <ComboBox Margin="6,0,0,0" Width="136"
-                          AutomationProperties.AutomationId="WenMixerSnapshotPicker"
-                          Style="{StaticResource RackCombo}"
-                          ItemsSource="{Binding Snapshots.Items}"
-                          DisplayMemberPath="Name"
-                          SelectionChanged="OnSnapshotPicked"
-                          ToolTip="{Binding [Tip.SnapshotPick], Source={x:Static loc:Strings.Current}}" />
+                    <!-- Naming, renaming, icons and deleting: the parts worth a window. -->
+                    <Button Content="{Binding [Mixer.Snapshots], Source={x:Static loc:Strings.Current}}"
+                            Margin="6,0,0,0"
+                            AutomationProperties.AutomationId="WenMixerSnapshotsButton"
+                            Style="{StaticResource RackMiniButton}"
+                            Click="OnSnapshots"
+                            ToolTip="{Binding [Tip.SnapshotsFull], Source={x:Static loc:Strings.Current}}" />
 
-                <Button Content="{Binding [Mixer.Snapshots], Source={x:Static loc:Strings.Current}}"
-                        Margin="6,0,0,0"
-                        AutomationProperties.AutomationId="WenMixerSnapshotsButton"
-                        Style="{StaticResource RackMiniButton}"
-                        Click="OnSnapshots"
-                        ToolTip="{Binding [Tip.SnapshotsFull], Source={x:Static loc:Strings.Current}}" />
+                    <!-- Language, startup and the data folder. The only place a preference is set. -->
+                    <Button Content="{Binding [Mixer.Settings], Source={x:Static loc:Strings.Current}}"
+                            Margin="6,0,0,0"
+                            AutomationProperties.AutomationId="WenMixerSettingsButton"
+                            Style="{StaticResource RackMiniButton}"
+                            Click="OnSettings"
+                            ToolTip="{Binding [Settings.Title], Source={x:Static loc:Strings.Current}}" />
+                </StackPanel>
+            </Grid>
 
-                <!-- Language, startup and the data folder. The only place a preference is set. -->
-                <Button Content="{Binding [Mixer.Settings], Source={x:Static loc:Strings.Current}}"
-                        Margin="6,0,0,0"
-                        AutomationProperties.AutomationId="WenMixerSettingsButton"
-                        Style="{StaticResource RackMiniButton}"
-                        Click="OnSettings"
-                        ToolTip="{Binding [Settings.Title], Source={x:Static loc:Strings.Current}}" />
+            <!--
+                V3-11 · the snapshots, one button each, on the strip.
+
+                They used to be a drop-down: press, look, pick, and only then did anything happen.
+                Three gestures to recall a thing whose whole purpose is to be one. Now every
+                snapshot is a button that is already visible, and pressing it recalls it - as many
+                as there are, in a row, wrapping when the row is full.
+            -->
+            <StackPanel Grid.Row="1" Margin="0,8,0,0" Orientation="Horizontal"
+                        Visibility="{Binding Snapshots.HasItems, Converter={StaticResource BoolToVis}}">
+                <TextBlock Text="{Binding [Mixer.Snapshots], Source={x:Static loc:Strings.Current}}"
+                           FontSize="10" Foreground="{DynamicResource MutedTextBrush}"
+                           VerticalAlignment="Center" Margin="0,0,8,0" />
+
+                <ItemsControl AutomationProperties.AutomationId="WenSnapshotChips"
+                              ItemsSource="{Binding Snapshots.Items}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel Orientation="Horizontal" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Button Style="{StaticResource RackMiniButton}"
+                                    Content="{Binding Name}"
+                                    Click="OnSnapshotChip"
+                                    ToolTip="{Binding [Tip.SnapshotPick], Source={x:Static loc:Strings.Current}}" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
             </StackPanel>
         </Grid>
 
@@ -376,35 +414,125 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
     
-                    <!-- The channel columns: as many as the applications, scrolling sideways. -->
+                    <!--
+                        Input, on the input side.
+
+                        A capture device is where the signal starts, so it belongs on the left,
+                        beside nothing but itself. It used to sit under the output column, which
+                        made hardware inputs read as part of the playback chain and made a column
+                        about one fader twice as tall as the thing it describes. The column
+                        appears only when there is an input to show: an empty box titled 输入 is
+                        furniture, and the ones Windows merely remembers - unplugged, disabled -
+                        never reach it at all.
+                    -->
                     <Grid Grid.Column="0">
-                        <ScrollViewer x:Name="ChannelScroll"
-                                      HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
-                                      SizeChanged="OnChannelAreaSizeChanged">
-                            <ItemsControl ItemsSource="{Binding MixerChannels}"
-                                          ItemTemplate="{StaticResource ConsoleChannelTemplate}">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <StackPanel Orientation="Horizontal" />
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                            </ItemsControl>
-                        </ScrollViewer>
-    
-                        <TextBlock Text="{Binding [Text.NoApps], Source={x:Static loc:Strings.Current}}"
-                                   FontSize="12" Foreground="{DynamicResource MutedTextBrush}"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding HasMixerChannels}" Value="False">
-                                            <Setter Property="Visibility" Value="Visible" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0" Width="150" Margin="0,0,10,0" CornerRadius="6"
+                                Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1"
+                                Padding="9,8,9,6"
+                                Visibility="{Binding HasInputs, Converter={StaticResource BoolToVis}}">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+
+                                <TextBlock Grid.Row="0"
+                                           Text="{Binding [Label.InputDevice], Source={x:Static loc:Strings.Current}}"
+                                           FontSize="10" Foreground="{DynamicResource MutedTextBrush}" />
+
+                                <ScrollViewer Grid.Row="1" Margin="0,5,0,0"
+                                              VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                    <ItemsControl AutomationProperties.AutomationId="WenInputs"
+                                                  ItemsSource="{Binding Inputs}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid Margin="0,0,0,7">
+                                                    <Grid.RowDefinitions>
+                                                        <RowDefinition Height="Auto" />
+                                                        <RowDefinition Height="Auto" />
+                                                        <RowDefinition Height="Auto" />
+                                                    </Grid.RowDefinitions>
+
+                                                    <TextBlock Grid.Row="0" FontSize="9.5"
+                                                               Text="{Binding Name}" TextTrimming="CharacterEllipsis"
+                                                               Foreground="{Binding NameBrush}" ToolTip="{Binding Name}" />
+
+                                                    <Grid Grid.Row="1" Margin="0,2,0,0">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+
+                                                        <controls:ClickSlider Grid.Column="0"
+                                                                              Style="{StaticResource MasterVolumeSlider}"
+                                                                              IsEnabled="{Binding IsPresent}"
+                                                                              Value="{Binding Volume, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                              ToolTip="{Binding [Tip.InputLevel], Source={x:Static loc:Strings.Current}}" />
+
+                                                        <ToggleButton Grid.Column="1" Margin="3,0,0,0"
+                                                                      Style="{StaticResource MixerLetterButton}"
+                                                                      Content="M"
+                                                                      IsChecked="{Binding Mute, Mode=TwoWay}"
+                                                                      IsEnabled="{Binding IsPresent}"
+                                                                      ToolTip="{Binding [Tip.MuteInput], Source={x:Static loc:Strings.Current}}" />
+                                                    </Grid>
+
+                                                    <TextBlock Grid.Row="2" Margin="0,2,0,0" FontSize="8.5"
+                                                               Foreground="{DynamicResource WarningMutedBrush}"
+                                                               TextWrapping="Wrap" Text="{Binding Note}">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding Note}" Value="{x:Null}">
+                                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                            </Grid>
+                        </Border>
+
+                        <Grid Grid.Column="1">
+                            <ScrollViewer x:Name="ChannelScroll"
+                                          HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
+                                          SizeChanged="OnChannelAreaSizeChanged">
+                                <ItemsControl ItemsSource="{Binding MixerChannels}"
+                                              ItemTemplate="{StaticResource ConsoleChannelTemplate}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Orientation="Horizontal" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                </ItemsControl>
+                            </ScrollViewer>
+
+                            <TextBlock Text="{Binding [Text.NoApps], Source={x:Static loc:Strings.Current}}"
+                                       FontSize="12" Foreground="{DynamicResource MutedTextBrush}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasMixerChannels}" Value="False">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
                     </Grid>
     
                     <!--
@@ -421,12 +549,19 @@
     
                     <Border Grid.Column="1" Width="184" Margin="20,0,0,0" CornerRadius="6"
                             Background="{DynamicResource RecessBrush}" BorderBrush="{DynamicResource HeavyEdgeBrush}" BorderThickness="1"
-                            Padding="10">
-                        <Grid>
+                            Padding="6,10,2,10">
+                        <!--
+                            The column scrolls when the window is short. It is the one part of
+                            the console that cannot shed rows - the endpoint volume, the fader,
+                            the compressor and where the master tap goes are all one chain - so
+                            scrolling says the rest is down there instead of cutting it off.
+                        -->
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                      HorizontalContentAlignment="Stretch">
+                        <Grid Margin="4,0,4,0">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
-                                <RowDefinition Height="*" />
-                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="180" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
@@ -499,11 +634,11 @@
                                            Foreground="{Binding VolumeBrush}" TextAlignment="Center" />
     
                                 <ToggleButton Margin="0,6,0,0" HorizontalAlignment="Center"
-                                              Style="{StaticResource MixerMuteButton}"
+                                              Style="{StaticResource MixerLetterButton}"
+                                              AutomationProperties.AutomationId="WenSystemMute"
+                                              Content="M"
                                               IsChecked="{Binding Mute, Mode=TwoWay}"
                                               IsEnabled="{Binding VolumeAvailable}"
-                                              Content="{Binding MuteGlyph}"
-                                              Foreground="{Binding VolumeBrush}"
                                               ToolTip="{Binding [Tip.SystemMute], Source={x:Static loc:Strings.Current}}" />
                             </StackPanel>
     
@@ -604,73 +739,61 @@
                             </StackPanel>
 
                             <!--
-                                V3-3 · the playback devices, and where the switch actually lives.
+                                V3-3 · the device Windows is playing on, and where the switch lives.
 
-                                WEN plays on the default endpoint and never moves an application to
-                                another device: doing that needs a private Windows interface, which
-                                this project does not use. So this is not a switch. It is the list of
-                                what is there, which one Windows chose, and — when the machine came
-                                back on a different output than the one remembered — a line saying so
-                                and a button onto the Windows page where the choice is made. Saying
-                                where the decision lives is the honest version of making it.
+                                A row per device that can play, not the whole catalogue. Windows
+                                keeps remembering devices nobody can hear - unplugged headphones, a
+                                disabled HDMI out, an endpoint a removed driver left behind - and
+                                WEN cannot move playback to any of them anyway, so listing them was
+                                a list of things the user could not act on. What is left is what
+                                can be listened to now, with a tick on the one Windows is on, and,
+                                when the machine came back on a different output than the
+                                remembered one, a line saying so and a button onto the Windows page
+                                where the choice is actually made.
                             -->
                             <StackPanel Grid.Row="5" Margin="0,10,0,0">
-                                <Border Height="1" Background="{DynamicResource EdgeBrush}" Margin="0,0,0,8" />
+                                <StackPanel Visibility="{Binding HasOtherOutputDevices, Converter={StaticResource BoolToVis}}">
+                                    <Border Height="1" Background="{DynamicResource EdgeBrush}" Margin="0,0,0,8" />
 
-                                <TextBlock Text="{Binding [Label.OutputDevice], Source={x:Static loc:Strings.Current}}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" />
+                                    <TextBlock Text="{Binding [Label.OutputDevice], Source={x:Static loc:Strings.Current}}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" />
 
-                                <TextBlock Text="{Binding OutputDeviceText}" FontSize="9.5"
-                                           Foreground="{DynamicResource FaintTextBrush}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                    <ItemsControl Margin="0,4,0,0"
+                                                  AutomationProperties.AutomationId="WenOutputDevices"
+                                                  ItemsSource="{Binding OutputDevices}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid Margin="0,1">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
 
-                                <ItemsControl Margin="0,6,0,0" MaxHeight="120"
-                                              AutomationProperties.AutomationId="WenOutputDevices"
-                                              ItemsSource="{Binding OutputDevices}">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <Grid Margin="0,1">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                </Grid.ColumnDefinitions>
+                                                    <TextBlock Grid.Column="0" Width="14" FontSize="9"
+                                                               FontFamily="Segoe MDL2 Assets"
+                                                               Foreground="{DynamicResource AccentBrush}" TextAlignment="Center">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Text" Value="" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsDefault}" Value="True">
+                                                                        <Setter Property="Text" Value="&#xE73E;" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
 
-                                                <TextBlock Grid.Column="0" Width="14" FontSize="9"
-                                                           Foreground="{DynamicResource AccentBrush}" TextAlignment="Center">
-                                                    <TextBlock.Style>
-                                                        <Style TargetType="TextBlock">
-                                                            <Setter Property="Text" Value="" />
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding IsDefault}" Value="True">
-                                                                    <Setter Property="Text" Value="&#xE73E;" />
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </TextBlock.Style>
-                                                </TextBlock>
+                                                    <TextBlock Grid.Column="1" FontSize="9.5"
+                                                               Text="{Binding Name}" TextTrimming="CharacterEllipsis"
+                                                               Foreground="{DynamicResource SubTextBrush}"
+                                                               ToolTip="{Binding Name}" />
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
 
-                                                <TextBlock Grid.Column="1" FontSize="9.5"
-                                                           Text="{Binding Name}" TextTrimming="CharacterEllipsis"
-                                                           ToolTip="{Binding Name}">
-                                                    <TextBlock.Style>
-                                                        <Style TargetType="TextBlock">
-                                                            <Setter Property="Foreground" Value="{DynamicResource SubTextBrush}" />
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding IsPresent}" Value="False">
-                                                                    <Setter Property="Foreground" Value="{DynamicResource FaintTextBrush}" />
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </TextBlock.Style>
-                                                </TextBlock>
-
-                                                <TextBlock Grid.Column="2" Margin="4,0,0,0" FontSize="8.5"
-                                                           Foreground="{DynamicResource WarningMutedBrush}" Text="{Binding Note}" />
-                                            </Grid>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-
-                                <Border Margin="0,6,0,0" Padding="6,5" CornerRadius="4"
+                                <Border Margin="0,8,0,0" Padding="6,5" CornerRadius="4"
                                         Background="{DynamicResource WarningWellBrush}" BorderBrush="{DynamicResource WarningEdgeBrush}" BorderThickness="1"
                                         Visibility="{Binding PreferredIsElsewhere, Converter={StaticResource BoolToVis}}">
                                     <StackPanel>
@@ -706,65 +829,17 @@
                                 otherwise exists without being drawn: a send is a thing you add when
                                 you need one, not a grid you fill in.
                             -->
+
                             <StackPanel Grid.Row="6" Margin="0,10,0,0">
                                 <Border Height="1" Background="{DynamicResource EdgeBrush}" Margin="0,0,0,8" />
 
-                                <TextBlock Text="{Binding [Label.InputDevice], Source={x:Static loc:Strings.Current}}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" />
-
-                                <TextBlock Text="{Binding InputDevicesText}" FontSize="9.5"
-                                           Foreground="{DynamicResource FaintTextBrush}" Margin="0,3,0,0" TextWrapping="Wrap" />
-
-                                <ItemsControl Margin="0,6,0,0" MaxHeight="150"
-                                              AutomationProperties.AutomationId="WenInputs"
-                                              ItemsSource="{Binding Inputs}">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <Grid Margin="0,2">
-                                                <Grid.RowDefinitions>
-                                                    <RowDefinition Height="Auto" />
-                                                    <RowDefinition Height="Auto" />
-                                                </Grid.RowDefinitions>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                </Grid.ColumnDefinitions>
-
-                                                <TextBlock Grid.Row="0" Grid.Column="0" FontSize="9.5"
-                                                           Text="{Binding Name}" TextTrimming="CharacterEllipsis"
-                                                           Foreground="{Binding NameBrush}" ToolTip="{Binding Name}" />
-
-                                                <TextBlock Grid.Row="0" Grid.Column="1" Margin="4,0,0,0"
-                                                           FontSize="8.5" Foreground="{DynamicResource WarningMutedBrush}" Text="{Binding Note}" />
-
-                                                <TextBlock Grid.Row="0" Grid.Column="2" Margin="4,0,0,0"
-                                                           FontSize="9" Foreground="{DynamicResource SubTextBrush}" Text="{Binding VolumeText}" />
-
-                                                <controls:ClickSlider Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2"
-                                                                      Margin="0,2,0,0"
-                                                                      Style="{StaticResource ConsoleVolumeSlider}"
-                                                                      IsEnabled="{Binding IsPresent}"
-                                                                      Value="{Binding Volume, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                                      ToolTip="{Binding [Tip.InputLevel], Source={x:Static loc:Strings.Current}}" />
-
-                                                <ToggleButton Grid.Row="1" Grid.Column="2" Margin="4,0,0,0"
-                                                              Style="{StaticResource MixerMuteButton}"
-                                                              IsChecked="{Binding Mute, Mode=TwoWay}"
-                                                              IsEnabled="{Binding IsPresent}"
-                                                              Content="M" ToolTip="{Binding [Tip.MuteInput], Source={x:Static loc:Strings.Current}}" />
-                                            </Grid>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-
-                                <TextBlock FontSize="9" Foreground="{DynamicResource FaintTextBrush}" TextWrapping="Wrap" Margin="0,4,0,0"
-                                           Text="{Binding [Text.InputNote], Source={x:Static loc:Strings.Current}}" />
-                            </StackPanel>
-
-                            <StackPanel Grid.Row="7" Margin="0,10,0,0">
-                                <Border Height="1" Background="{DynamicResource EdgeBrush}" Margin="0,0,0,8" />
-
-                                <TextBlock Text="{Binding [Mixer.InternalMaster], Source={x:Static loc:Strings.Current}}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" />
+                                <!-- The paragraph that used to sit under this line said what to
+                                     do with the tap and took six rows to do it. It is a tooltip
+                                     now: the state of the tap is the line, the instructions are
+                                     for the one time someone needs them. -->
+                                <TextBlock Text="{Binding [Mixer.InternalMaster], Source={x:Static loc:Strings.Current}}"
+                                           FontSize="10" Foreground="{DynamicResource MutedTextBrush}"
+                                           ToolTip="{Binding [Text.MasterNote], Source={x:Static loc:Strings.Current}}" />
 
                                 <Grid Margin="0,3,0,0">
                                     <Grid.ColumnDefinitions>
@@ -793,11 +868,9 @@
                                                AutomationProperties.AutomationId="WenMasterTap"
                                                Text="{Binding MasterTapText}" />
                                 </Grid>
-
-                                <TextBlock FontSize="9" Foreground="{DynamicResource FaintTextBrush}" TextWrapping="Wrap" Margin="0,4,0,0"
-                                           Text="{Binding [Text.MasterNote], Source={x:Static loc:Strings.Current}}" />
                             </StackPanel>
                         </Grid>
+                        </ScrollViewer>
                     </Border>
                 </Grid>
             </Border>

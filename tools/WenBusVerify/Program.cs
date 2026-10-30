@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Windows.Threading;
 
 namespace WenBusVerify;
@@ -8,6 +9,35 @@ namespace WenBusVerify;
 /// </summary>
 internal static class Program
 {
+    [DllImport("user32.dll")]
+    private static extern uint MsgWaitForMultipleObjects(
+        uint count, IntPtr handles, bool waitAll, uint milliseconds, uint wakeMask);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool PeekMessage(
+        out MSG message, IntPtr window, uint filterMin, uint filterMax, uint remove);
+
+    [DllImport("user32.dll")]
+    private static extern bool TranslateMessage(ref MSG message);
+
+    [DllImport("user32.dll", EntryPoint = "DispatchMessageW")]
+    private static extern bool DispatchMessage(ref MSG message);
+
+    private const uint QS_ALLINPUT = 0x04FF;
+    private const uint PM_REMOVE = 0x0001;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MSG
+    {
+        public IntPtr Window;
+        public uint Message;
+        public IntPtr WParam;
+        public IntPtr LParam;
+        public uint Time;
+        public int PointX;
+        public int PointY;
+    }
+
     private const string DefaultRepoRoot = @"E:\Visualstudio\WENAudioBus";
     private const string DefaultOutputDirectory = @"E:\Temp\wenbusverify";
 
@@ -18,12 +48,56 @@ internal static class Program
         // observe a real application session being created and destroyed.
         if (args.Length > 0 && args[0].Equals("--audio-helper", StringComparison.OrdinalIgnoreCase))
         {
-            var seconds = args.Length > 1 && int.TryParse(args[1], out var parsed) ? parsed : 20;
-            var wav = SilentTone.CreateSilentWav(Path.Combine(Path.GetTempPath(), "wenbusverify-helper"));
+            var tone = args.Length > 1 && args[1].Equals("--tone", StringComparison.OrdinalIgnoreCase);
+            var secondsArg = tone ? 2 : 1;
+            var seconds = args.Length > secondsArg && int.TryParse(args[secondsArg], out var parsed)
+                ? parsed
+                : 20;
+            var wav = SilentTone.CreateSilentWav(
+                Path.Combine(Path.GetTempPath(), "wenbusverify-helper"),
+                tone ? 440 : 0);
             SilentTone.Start(wav);
-            Thread.Sleep(TimeSpan.FromSeconds(seconds));
+
+            // A message loop is not optional here. winmm plays an asynchronous sound by posting
+            // to the calling thread's queue, so a thread that only sleeps produces no sound and no
+            // session - which made every "the application is playing" measurement quietly measure
+            // nothing. Pumping the queue is what turns it into a real audio source.
+            var deadline = Environment.TickCount64 + (seconds * 1000L);
+            while (Environment.TickCount64 < deadline)
+            {
+                if (MsgWaitForMultipleObjects(0, IntPtr.Zero, false, 200, QS_ALLINPUT) == 0)
+                {
+                    while (PeekMessage(out var message, IntPtr.Zero, 0, 0, PM_REMOVE))
+                    {
+                        TranslateMessage(ref message);
+                        DispatchMessage(ref message);
+                    }
+                }
+            }
+
             SilentTone.Stop();
             return 0;
+        }
+
+        // Render mode: draw the full mixer into a PNG so a layout can be inspected, not inferred.
+        if (args.Length > 0 && args[0].Equals("--render-ui", StringComparison.OrdinalIgnoreCase))
+        {
+            var path = args.Length > 1 ? args[1] : Path.Combine(DefaultOutputDirectory, "mixer.png");
+            var wide = args.Length > 2 && int.TryParse(args[2], out var parsedWidth) ? parsedWidth : 1280;
+            var tall = args.Length > 3 && int.TryParse(args[3], out var parsedHeight) ? parsedHeight : 720;
+
+            var kind = args.Length > 4 ? args[4] : "mixer";
+
+            return UiSnapshot.Run(path, wide, tall, kind);
+        }
+
+        // Session-probe mode: what Windows is handing out on this machine right now, read-only.
+        // The takeover decision - whether an application can be carried at all - is decided by
+        // whether its session volume can be written. That is a fact about the machine, and it is
+        // worth being able to read without asking anyone to click anything.
+        if (args.Length > 0 && args[0].Equals("--session-probe", StringComparison.OrdinalIgnoreCase))
+        {
+            return SessionProbe.Run();
         }
 
         // Scan-probe mode: the one-module question the isolated scanner asks a child of itself.

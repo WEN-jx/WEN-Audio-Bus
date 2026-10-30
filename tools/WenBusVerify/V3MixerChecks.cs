@@ -23,6 +23,7 @@ internal static class V3MixerChecks
         yield return SnapshotLibrary();
         yield return SnapshotRecallNamesWhatIsMissing();
         yield return DeviceListWithoutAudio();
+        yield return SilentDevicesAreNotListed();
         yield return DevicePreference();
     }
 
@@ -399,6 +400,47 @@ internal static class V3MixerChecks
                     + $"unplugged reads 「{unplugged.Note}」, disabled 「{disabled.Note}」")
                 : CaseVerdict.Fail($"count={devices.Count} unplugged={unplugged.Note} "
                     + $"disabled={disabled.Note}");
+        });
+
+    private static TestCase SilentDevicesAreNotListed() => new(
+        "V3-D-MOD-003",
+        "A device nobody can hear is not offered as a device to listen on",
+        CaseKind.Model,
+        "Four devices: one playing, one unplugged, one disabled, one absent — the last of them "
+        + "flagged as the default.",
+        "Filter the list the way the output column does, and read what survives.",
+        "The device that is playing survives, and so does the default one even though Windows says "
+        + "it is absent: it is where playback is going, so the column has to be able to name it. "
+        + "The unplugged and the disabled ones do not survive — a row the user cannot act on is "
+        + "noise, and this is the row that used to fill the column.",
+        ctx =>
+        {
+            var playing = new OutputDevice("a", "Speakers", DeviceState.Active) { IsDefault = true };
+            var unplugged = new OutputDevice("b", "Headphones", DeviceState.Unplugged);
+            var disabled = new OutputDevice("c", "HDMI out", DeviceState.Disabled);
+            var absent = new OutputDevice("d", "USB DAC", DeviceState.NotPresent);
+
+            var shown = OutputDeviceList.Audible([playing, unplugged, disabled, absent]).ToList();
+
+            // The awkward case: playback is going somewhere Windows also calls absent. The column
+            // has to be able to name it, so it survives even though it cannot play.
+            var stranded = new OutputDevice("e", "Dock", DeviceState.NotPresent) { IsDefault = true };
+            var strandedShown = OutputDeviceList.Audible([stranded, unplugged]).ToList();
+
+            bool ok = shown.Count == 1
+                      && ReferenceEquals(shown[0], playing)
+                      && strandedShown.Count == 1
+                      && ReferenceEquals(strandedShown[0], stranded);
+
+            var names = string.Join(", ", shown.Select(device => device.Name));
+
+            return ok
+                ? CaseVerdict.Pass(
+                    $"4 devices in, {shown.Count} shown ({names}); the default survives even when "
+                    + "Windows calls it absent", names)
+                : CaseVerdict.Fail(
+                    $"expected only the playing device (plus a stranded default), got "
+                    + $"{shown.Count}: {names}, stranded {strandedShown.Count}");
         });
 
     private static TestCase DevicePreference() => new(

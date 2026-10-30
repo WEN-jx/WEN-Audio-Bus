@@ -18,8 +18,16 @@ internal static class SilentTone
     [DllImport("winmm.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool PlaySound(string? pszSound, IntPtr hmod, uint fdwSound);
 
-    /// <summary>Writes a 0.5 s mono 8 kHz silent PCM WAV and returns its path.</summary>
-    public static string CreateSilentWav(string directory)
+    /// <summary>
+    /// Writes a one-second mono WAV and returns its path. Silence by default, a real tone when
+    /// asked for one.
+    /// </summary>
+    /// <remarks>
+    /// A silent file creates a session but no signal, so every "is the application playing"
+    /// measurement taken against it measured nothing and read as a working capture. The tone is
+    /// the difference between a session that exists and audio that exists.
+    /// </remarks>
+    public static string CreateSilentWav(string directory, double frequencyHz = 0, double amplitude = 0.2)
     {
         const int sampleRate = 8000;
         const int seconds = 1;
@@ -46,7 +54,23 @@ internal static class SilentTone
         writer.Write(bitsPerSample);
         writer.Write("data"u8.ToArray());
         writer.Write(dataBytes);
-        writer.Write(new byte[dataBytes]);                        // silence
+
+        var samples = new short[dataBytes / 2];
+        if (frequencyHz > 0)
+        {
+            for (var i = 0; i < samples.Length; i++)
+            {
+                var t = (double)i / sampleRate;
+                samples[i] = (short)Math.Clamp(
+                    Math.Sin(2 * Math.PI * frequencyHz * t) * amplitude * short.MaxValue,
+                    short.MinValue, short.MaxValue);
+            }
+        }
+
+        foreach (var sample in samples)
+        {
+            writer.Write(sample);
+        }
 
         return path;
     }

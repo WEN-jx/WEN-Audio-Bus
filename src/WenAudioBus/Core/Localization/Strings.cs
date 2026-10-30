@@ -428,6 +428,7 @@ public sealed class Strings : INotifyPropertyChanged
             "打开 Windows 的声音设置。切换默认设备是 Windows 的决定，WEN 不使用非公开接口改它",
             "Open the Windows sound settings. The default device is Windows' decision; WEN does "
             + "not change it through a private interface"),
+
         ["Tip.InputLevel"] = new(
             "这条输入的电平。它是 WEN 自己的增益，不是 Windows 的会话音量",
             "This input's level - WEN's own gain, not a Windows session volume"),

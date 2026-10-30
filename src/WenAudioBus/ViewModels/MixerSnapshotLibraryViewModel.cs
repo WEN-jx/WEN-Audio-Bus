@@ -179,6 +179,9 @@ internal sealed class MixerSnapshotLibraryViewModel : INotifyPropertyChanged
 
     public bool IsEmpty => Items.Count == 0;
 
+    /// <summary>True when there is a snapshot to put on the strip. One per name, all in a row.</summary>
+    public bool HasItems => Items.Count > 0;
+
     /// <summary>Re-reads the library from the store, keeping the selection where it can.</summary>
     public void Refresh()
     {
@@ -193,6 +196,7 @@ internal sealed class MixerSnapshotLibraryViewModel : INotifyPropertyChanged
         _selected = null;
         Selected = keepId is null ? null : Items.FirstOrDefault(item => item.Id == keepId);
         Raise(nameof(IsEmpty));
+        Raise(nameof(HasItems));
     }
 
     /// <summary>

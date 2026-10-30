@@ -208,9 +208,24 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     public PluginRackViewModel Plugins { get; }
 
     /// <summary>
-    /// The playback devices Windows knows about, the default one first.
+    /// The playback devices that can actually play right now, the default one first.
     /// </summary>
+    /// <remarks>
+    /// Windows keeps remembering devices nobody can hear: unplugged headphones, a disabled HDMI
+    /// output, ghost endpoints left behind by a driver that was removed. None of them is an answer
+    /// to "what can I listen on", and WEN cannot switch to any of them anyway, so listing them is
+    /// noise the user cannot act on. The full list is still read — that is how the machine's state
+    /// is known, and how a remembered device can still be named — but only the ones that can play
+    /// are shown. A default device is kept whatever its state, because it is the one the product
+    /// writes into.
+    /// </remarks>
     public ObservableCollection<OutputDevice> OutputDevices { get; } = [];
+
+    /// <summary>Every playback device Windows reports, shown or not. For naming, not for drawing.</summary>
+    private IReadOnlyList<OutputDevice> _allDevices = [];
+
+    /// <summary>True when there is more than one usable device, i.e. a list worth opening.</summary>
+    public bool HasOtherOutputDevices => OutputDevices.Count > 1;
 
     /// <summary>
     /// The named mixer snapshots.
@@ -433,13 +448,15 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     {
         var devices = OutputDeviceList.Enumerate(_discovery.Enumerator, _master?.DeviceId);
 
+        _allDevices = devices;
+
         OutputDevices.Clear();
-        foreach (var device in devices)
+        foreach (var device in OutputDeviceList.Audible(devices))
         {
             OutputDevices.Add(device);
         }
 
-        Raise(nameof(OutputDeviceText));
+        Raise(nameof(HasOtherOutputDevices));
         Raise(nameof(PreferredDeviceText));
         Raise(nameof(HasPreferredDevice));
         Raise(nameof(PreferredIsElsewhere));
@@ -469,7 +486,6 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         Raise(nameof(PreferredDeviceText));
         Raise(nameof(HasPreferredDevice));
         Raise(nameof(PreferredIsElsewhere));
-        Raise(nameof(OutputDeviceText));
     }
 
     /// <summary>
@@ -496,22 +512,6 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         }
     }
 
-    /// <summary>One line naming the device in use and how many others there are.</summary>
-    public string OutputDeviceText
-    {
-        get
-        {
-            var current = OutputDevices.FirstOrDefault(device => device.IsDefault);
-            int others = OutputDevices.Count - 1;
-
-            string head = current is null
-                ? OutputDevices.Count == 0 ? "没有检测到播放设备" : "Windows 当前没有默认播放设备"
-                : current.Name;
-
-            return others > 0 ? $"{head}（另有 {others} 个）" : head;
-        }
-    }
-
     /// <summary>The device the user asked for, by name, or null when there is no preference.</summary>
     public string? PreferredDeviceText
     {
@@ -523,7 +523,7 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
                 return null;
             }
 
-            foreach (var device in OutputDevices)
+            foreach (var device in _allDevices)
             {
                 if (string.Equals(device.Id, id, StringComparison.OrdinalIgnoreCase))
                 {
@@ -563,23 +563,6 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
 
     public bool HasInputs => Inputs.Count > 0;
 
-    /// <summary>One line naming the inputs, for the panel that lists them.</summary>
-    public string InputDevicesText
-    {
-        get
-        {
-            if (Inputs.Count == 0)
-            {
-                return "没有检测到输入设备";
-            }
-
-            int present = Inputs.Count(input => input.IsPresent);
-            return present == Inputs.Count
-                ? $"{Inputs.Count} 个输入设备"
-                : $"{Inputs.Count} 个输入设备，其中 {Inputs.Count - present} 个用不了";
-        }
-    }
-
     /// <summary>
     /// Re-reads the capture devices, keeping the channels that are still there.
     /// </summary>
@@ -610,6 +593,16 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
                 continue;
             }
 
+            // A capture device Windows still remembers but cannot open is not a channel yet. A
+            // panel of dead microphones is noise - nobody can listen to a socket with nothing in
+            // it - and a strip only earns its place by carrying something. The exception is a
+            // device that already carries a chain: that is the user's work, and it stays even
+            // while the hardware is away.
+            if (device.State != DeviceState.Active && !CarriesChain(device.Key))
+            {
+                continue;
+            }
+
             var channel = new InputChannelViewModel(device);
             channel.PropertyChanged += OnInputChannelChanged;
             _inputs[device.Key] = channel;
@@ -622,19 +615,35 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
             {
                 channel.MarkGone();
             }
+
+            // Gone and carrying nothing: there is no value left in the row, so it goes. A device
+            // that carries a chain is the opposite case and stays, marked as away.
+            if (!channel.IsPresent && !CarriesChain(channel.Key))
+            {
+                channel.PropertyChanged -= OnInputChannelChanged;
+                _inputs.Remove(channel.Key);
+                Inputs.Remove(channel);
+            }
         }
 
         SyncInputInserts();
 
         Raise(nameof(HasInputs));
-        Raise(nameof(InputDevicesText));
         Raise(nameof(DiagnosticsText));
         Raise(nameof(MasterTapText));
     }
 
+    /// <summary>
+    /// True when this track already carries a plugin chain.
+    /// </summary>
+    /// <remarks>
+    /// A chain outlives the hardware it was built for, which is why it is the one reason a device
+    /// that is not there still gets a row: the user's work is in that row, not the socket.
+    /// </remarks>
+    private bool CarriesChain(string key) => Plugins.FindRow(key)?.Chain.HasPlugins ?? false;
+
     /// <summary>Marks whether each input channel carries a chain, which is what makes it worth carrying.</summary>
-    private void SyncInputInserts()
-    {
+    private void SyncInputInserts()    {
         foreach (var channel in Inputs)
         {
             var row = Plugins.FindRow(channel.Key);

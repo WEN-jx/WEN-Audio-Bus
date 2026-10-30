@@ -442,6 +442,80 @@
         </Setter>
     </Style>
 
+    <!--
+        The console's two letters.
+
+        S and M, spelled out, rather than icons. The mute mark used to be a code point in the icon
+        font, and a code point in the icon font is not a letter: on this machine it drew an empty
+        box, which is the one thing a switch must never look like. Two characters are also the
+        width of a thumb, which is what a strip has room for.
+
+        The same style serves both, and only the "on" colour differs: danger for mute (something is
+        being silenced), accent for solo (one thing is being singled out). Which of the two a
+        button is, its letter already says.
+    -->
+    <Style x:Key="MixerLetterButton" TargetType="ToggleButton">
+        <Setter Property="Width" Value="21" />
+        <Setter Property="Height" Value="19" />
+        <Setter Property="FontFamily" Value="Segoe UI" />
+        <Setter Property="FontSize" Value="10.5" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{DynamicResource SubTextBrush}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="Chrome" CornerRadius="4"
+                            Background="{DynamicResource RaisedBrush}"
+                            BorderBrush="{DynamicResource StrongEdgeBrush}" BorderThickness="1">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource DangerWellBrush}" />
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource DangerStrongBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.35" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="MixerSoloButton" TargetType="ToggleButton" BasedOn="{StaticResource MixerLetterButton}">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="Chrome" CornerRadius="4"
+                            Background="{DynamicResource RaisedBrush}"
+                            BorderBrush="{DynamicResource StrongEdgeBrush}" BorderThickness="1">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AccentWellBrush}" />
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource AccentBrightBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.35" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- ================= compact panel link button ================= -->
 
     <!--
@@ -658,24 +732,27 @@
                 compact panel is the one place that has to stay readable at a glance. Balance
                 moved to the full mixer, which has the height for it.
             -->
-            <ToggleButton Grid.Row="5" Margin="0,5,0,0" Padding="6,2"
-                          HorizontalAlignment="Center"
-                          AutomationProperties.AutomationId="WenChannelSolo"
-                          Content="S"
-                          FontSize="10" FontWeight="SemiBold"
-                          IsChecked="{Binding Solo, Mode=TwoWay}"
-                          IsEnabled="{Binding SoloAvailable}"
-                          Foreground="{Binding BalanceBrush}"
-                          ToolTip="{Binding [Tip.Solo], Source={x:Static loc:Strings.Current}}" />
+            <!--
+                S and M side by side: seventy pixels of height cannot afford two rows of buttons,
+                and the two switches are read together anyway - "is this one muted or singled out"
+                is one question, not two.
+            -->
+            <StackPanel Grid.Row="5" Grid.RowSpan="2" Margin="0,5,0,0"
+                        Orientation="Horizontal" HorizontalAlignment="Center">
+                <ToggleButton Style="{StaticResource MixerSoloButton}" Margin="0,0,4,0"
+                              AutomationProperties.AutomationId="WenChannelSolo"
+                              Content="S"
+                              IsChecked="{Binding Solo, Mode=TwoWay}"
+                              IsEnabled="{Binding SoloAvailable}"
+                              ToolTip="{Binding [Tip.Solo], Source={x:Static loc:Strings.Current}}" />
 
-            <ToggleButton Grid.Row="6" Margin="0,6,0,0"
-                          Style="{StaticResource MixerMuteButton}"
-                          HorizontalAlignment="Center"
-                          IsChecked="{Binding Mute, Mode=TwoWay}"
-                          IsEnabled="{Binding VolumeAvailable}"
-                          Content="{Binding MuteGlyph}"
-                          Foreground="{Binding VolumeBrush}"
-                          ToolTip="静音 / 取消静音" />
+                <ToggleButton Style="{StaticResource MixerLetterButton}"
+                              AutomationProperties.AutomationId="WenChannelMute"
+                              Content="M"
+                              IsChecked="{Binding Mute, Mode=TwoWay}"
+                              IsEnabled="{Binding VolumeAvailable}"
+                              ToolTip="{Binding [Tip.Mute], Source={x:Static loc:Strings.Current}}" />
+            </StackPanel>
 
             <!--
                 V3-1: the sessions under this application. An application with several of them

@@ -42,6 +42,20 @@ internal sealed record OutputDevice(string Id, string Name, DeviceState State)
 /// </remarks>
 internal static class OutputDeviceList
 {
+    /// <summary>
+    /// The devices worth showing: the ones that can play, plus whichever one Windows is on.
+    /// </summary>
+    /// <remarks>
+    /// Windows remembers devices nobody can hear — unplugged headphones, a disabled HDMI output,
+    /// endpoints left behind by a driver that was removed. A list of "what can I listen on" that
+    /// includes them is a list of things the user cannot act on, and the product cannot switch to
+    /// any of them either. The one exception is the default device: it is where playback is going,
+    /// so it stays whatever its state says, otherwise the column could not name the thing it is
+    /// writing into.
+    /// </remarks>
+    public static List<OutputDevice> Audible(IEnumerable<OutputDevice> devices) =>
+        devices.Where(static device => device.IsPresent || device.IsDefault).ToList();
+
     /// <summary>Reads the playback devices. Never throws; an empty list is a real answer.</summary>
     public static List<OutputDevice> Enumerate(IMMDeviceEnumerator? enumerator, string? defaultId)
     {

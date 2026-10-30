@@ -64,6 +64,24 @@ public partial class MixerWindow : Window
     private void OnSnapshots(object sender, RoutedEventArgs e) => App.RequestSnapshots();
 
     /// <summary>
+    /// Recalls the snapshot whose button was pressed, in one gesture.
+    /// </summary>
+    /// <remarks>
+    /// That is the whole point of the strip. A snapshot is a state the user wants back, and
+    /// wanting it back used to take opening a list, reading it, and picking from it - three
+    /// gestures for the one thing that should be one. The toolbar's 快照 button is still the way
+    /// into the library, which is where the parts that genuinely need a window live: naming,
+    /// renaming, icons and deleting.
+    /// </remarks>
+    private void OnSnapshotChip(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: MixerSnapshotItemViewModel item })
+        {
+            Model?.Snapshots.Recall(item.Id);
+        }
+    }
+
+    /// <summary>
     /// Recalls the snapshot the user just picked from the list beside the button.
     /// </summary>
     /// <remarks>
