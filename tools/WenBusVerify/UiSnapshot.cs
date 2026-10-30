@@ -56,6 +56,33 @@ internal static class UiSnapshot
         return frame;
     }
 
+    /// <summary>
+    /// The frame's menu, item for item, so its template can be seen.
+    /// </summary>
+    /// <remarks>
+    /// The headers come from the same string table the product reads, so this cannot disagree with
+    /// the real menu about a word - only about which items are in it, which is why the list is kept
+    /// in the same order as <c>CompactWindow.BuildFrameMenu</c>. One item is checkable here because
+    /// a tick that is never drawn is a part of the template nobody has looked at.
+    /// </remarks>
+    private static System.Windows.Controls.ContextMenu BuildMenu()
+    {
+        var menu = new System.Windows.Controls.ContextMenu();
+
+        menu.Items.Add(new System.Windows.Controls.MenuItem { Header = WenAudioBus.Core.Localization.Strings.Current["Menu.FullMixer"] });
+        menu.Items.Add(new System.Windows.Controls.MenuItem { Header = WenAudioBus.Core.Localization.Strings.Current["Menu.FitFrame"] });
+        menu.Items.Add(new System.Windows.Controls.MenuItem
+        {
+            Header = WenAudioBus.Core.Localization.Strings.Current["Menu.Settings"],
+            IsCheckable = true,
+            IsChecked = true,
+        });
+        menu.Items.Add(new System.Windows.Controls.Separator());
+        menu.Items.Add(new System.Windows.Controls.MenuItem { Header = WenAudioBus.Core.Localization.Strings.Current["Menu.CloseFrame"] });
+
+        return menu;
+    }
+
     private static void Capture(string outputPath, int width, int height, string kind, double scale)
     {
         var dispatcher = Dispatcher.CurrentDispatcher;
@@ -68,6 +95,30 @@ internal static class UiSnapshot
             try
             {
                 ProductTheme.Ensure();
+
+                // A menu is not a window and is never shown by this harness: it is measured and
+                // arranged by hand, which is enough to see what its template draws. Nothing here
+                // opens it, so the frame's own menu can be looked at without a pointer over it.
+                if (kind.Equals("menu", StringComparison.OrdinalIgnoreCase))
+                {
+                    var menu = BuildMenu();
+                    try
+                    {
+                        menu.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                        menu.Arrange(new Rect(new Point(0, 0), menu.DesiredSize));
+                        menu.UpdateLayout();
+                        Save(menu, outputPath, scale, backdrop: true);
+                        Console.WriteLine($"rendered the menu to {outputPath}");
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine(ex.ToString());
+                    }
+
+                    finished.Set();
+                    dispatcher.InvokeShutdown();
+                    return;
+                }
 
                 var store = SettingsStore.Load(dispatcher, SettingsStore.ResolveDirectory());
                 var model = new MixerViewModel(dispatcher, store);
@@ -165,10 +216,11 @@ internal static class UiSnapshot
         finished.Wait();
     }
 
-    private static void Save(Window window, string outputPath, double scale)
-    {
-        var content = window.Content as FrameworkElement ?? window;
+    private static void Save(Window window, string outputPath, double scale) =>
+        Save(window.Content as FrameworkElement ?? window, outputPath, scale, backdrop: false);
 
+    private static void Save(FrameworkElement content, string outputPath, double scale, bool backdrop)
+    {
         // The root element sits inside the window's padding, and Render draws it at that offset:
         // rendering only its own size would clip the right and bottom edges by exactly the padding,
         // which reads as a broken layout that is not there.
@@ -180,8 +232,38 @@ internal static class UiSnapshot
         var bitmap = new RenderTargetBitmap((int)Math.Ceiling(w * dpi / 96.0), (int)Math.Ceiling(h * dpi / 96.0), dpi, dpi, PixelFormats.Pbgra32);
         bitmap.Render(content);
 
+        BitmapSource final = bitmap;
+
+        if (backdrop)
+        {
+            // A menu is a rounded plane with nothing outside it, which a PNG reader draws as a hole
+            // on white. A neutral grey behind it is what shows the corner radius and the border.
+            const double pad = 12;
+            var width = bitmap.Width + (pad * 2);
+            var height = bitmap.Height + (pad * 2);
+
+            var visual = new DrawingVisual();
+            using (var dc = visual.RenderOpen())
+            {
+                dc.DrawRectangle(
+                    new SolidColorBrush(Color.FromRgb(0x6E, 0x74, 0x7D)),
+                    null,
+                    new Rect(0, 0, width, height));
+                dc.DrawImage(bitmap, new Rect(pad, pad, bitmap.Width, bitmap.Height));
+            }
+
+            var framed = new RenderTargetBitmap(
+                (int)Math.Ceiling(width * dpi / 96.0),
+                (int)Math.Ceiling(height * dpi / 96.0),
+                dpi,
+                dpi,
+                PixelFormats.Pbgra32);
+            framed.Render(visual);
+            final = framed;
+        }
+
         var encoder = new PngBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        encoder.Frames.Add(BitmapFrame.Create(final));
 
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
 

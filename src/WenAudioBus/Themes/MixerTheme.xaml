@@ -1164,4 +1164,125 @@
         </Border>
     </DataTemplate>
 
+    <!--
+        Menus.
+
+        WPF's stock menu is the Windows of another decade: a white rectangle with a silver
+        three-dimensional border, twelve-pixel black text and a highlight that is a band of
+        system blue. On this console it reads as a piece of a different program - and the frame
+        has one, so it is seen over a wallpaper, next to the widget it belongs to.
+
+        These are implicit styles, so every menu in the product takes them: the tray's, the one
+        the frame opens, and the chain menu under an insert cell. The roles a menu can play -
+        a plain item, a checkable one, one that opens a submenu - are one template with three
+        triggers rather than three templates, because they differ only in a glyph and whether a
+        popup opens.
+    -->
+    <Style TargetType="ContextMenu">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="UseLayoutRounding" Value="True" />
+        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ContextMenu">
+                    <!-- The two pixels on the right and bottom are the room a shadow would take. -->
+                    <Border Margin="0,0,2,2" Padding="4" CornerRadius="7"
+                            Background="{DynamicResource SurfaceBrush}"
+                            BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1">
+                        <StackPanel IsItemsHost="True"
+                                    KeyboardNavigation.DirectionalNavigation="Cycle" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style TargetType="MenuItem">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="MenuItem">
+                    <Grid>
+                        <Border x:Name="Row" CornerRadius="4" Padding="8,5,10,5" Background="Transparent">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="16" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <!-- The tick column is always there, so a checkable item and a
+                                     plain one start their text at the same place. -->
+                                <Path x:Name="Tick" Grid.Column="0" Visibility="Collapsed"
+                                      Data="M 0,4 L 3,7 L 8,0" StrokeThickness="1.4"
+                                      Stroke="{DynamicResource AccentBrush}"
+                                      VerticalAlignment="Center" HorizontalAlignment="Left" />
+
+                                <ContentPresenter Grid.Column="1" ContentSource="Header"
+                                                  RecognizesAccessKey="True" VerticalAlignment="Center" />
+
+                                <Path x:Name="Arrow" Grid.Column="2" Visibility="Collapsed" Margin="14,0,0,0"
+                                      Data="M 0,0 L 4,4 L 0,8" StrokeThickness="1.3"
+                                      Stroke="{DynamicResource SubTextBrush}"
+                                      VerticalAlignment="Center" />
+                            </Grid>
+                        </Border>
+
+                        <Popup x:Name="PART_Popup" Placement="Right" HorizontalOffset="2"
+                               IsOpen="{TemplateBinding IsSubmenuOpen}"
+                               AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
+                            <Border Padding="4" Margin="0,0,2,2" CornerRadius="7"
+                                    Background="{DynamicResource SurfaceBrush}"
+                                    BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1">
+                                <StackPanel IsItemsHost="True"
+                                            KeyboardNavigation.DirectionalNavigation="Cycle" />
+                            </Border>
+                        </Popup>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="Role" Value="SubmenuHeader">
+                            <Setter TargetName="Arrow" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Tick" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsHighlighted" Value="True">
+                            <Setter TargetName="Row" Property="Background" Value="{DynamicResource RaisedBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Foreground" Value="{DynamicResource FaintTextBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!--
+        The rule between two groups of menu items.
+
+        A separator inside a menu is not styled by an implicit Separator style: the menu hands it
+        the style registered under MenuItem.SeparatorStyleKey, and an assigned style beats anything
+        the app offers by type. Without this key the line is the stock one - a light grey bar, the
+        brightest thing on a dark menu.
+    -->
+    <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}" TargetType="Separator">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Separator">
+                    <Border Height="1" Margin="6,4" Background="{DynamicResource DividerBrush}" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- The same rule for a Separator that is not inside a menu. -->
+    <Style TargetType="Separator" BasedOn="{StaticResource {x:Static MenuItem.SeparatorStyleKey}}" />
+
 </ResourceDictionary>

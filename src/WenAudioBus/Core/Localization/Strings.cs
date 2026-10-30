@@ -543,5 +543,17 @@ public sealed class Strings : INotifyPropertyChanged
         ["Menu.Chain"] = new(
             "插件链…",
             "Plugin chain..."),
+        ["Menu.FullMixer"] = new(
+            "打开完整 Mixer",
+            "Open the full mixer"),
+        ["Menu.FitFrame"] = new(
+            "大小适配当前通道",
+            "Fit to the channels"),
+        ["Menu.Settings"] = new(
+            "设置…",
+            "Settings..."),
+        ["Menu.CloseFrame"] = new(
+            "关闭小框",
+            "Close the frame"),
     };
 }

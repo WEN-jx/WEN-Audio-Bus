@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using WenAudioBus.Controls;
+using WenAudioBus.Core.Localization;
 using WenAudioBus.Core.Settings;
 using WenAudioBus.ViewModels;
 
@@ -141,6 +142,7 @@ public partial class CompactWindow : Window
         // ContextMenuService on the element that owns it, and a press that lands on a child never
         // reaches the window's own hit test at all.
         FrameSurface.ContextMenu = BuildFrameMenu();
+        FrameSurface.PreviewMouseRightButtonDown += OnFrameRightButtonDown;
         PreviewMouseWheel += OnFrameWheel;
         ResizeFrame.Visibility = Visibility.Visible;
     }
@@ -236,21 +238,21 @@ public partial class CompactWindow : Window
     {
         var menu = new ContextMenu();
 
-        var mixer = new MenuItem { Header = "打开完整 Mixer" };
+        var mixer = new MenuItem { Header = Strings.Current["Menu.FullMixer"] };
         mixer.Click += (_, _) => App.RequestFullMixer();
         menu.Items.Add(mixer);
 
-        var fit = new MenuItem { Header = "大小适配当前通道" };
+        var fit = new MenuItem { Header = Strings.Current["Menu.FitFrame"] };
         fit.Click += (_, _) => FitToChannels();
         menu.Items.Add(fit);
 
-        var settings = new MenuItem { Header = "设置…" };
+        var settings = new MenuItem { Header = Strings.Current["Menu.Settings"] };
         settings.Click += (_, _) => App.RequestSettings();
         menu.Items.Add(settings);
 
         menu.Items.Add(new Separator());
 
-        var close = new MenuItem { Header = "关闭小框" };
+        var close = new MenuItem { Header = Strings.Current["Menu.CloseFrame"] };
         close.Click += (_, _) => FrameCloseRequested?.Invoke(this, EventArgs.Empty);
         menu.Items.Add(close);
 
@@ -294,6 +296,23 @@ public partial class CompactWindow : Window
         else if (edge.Contains("bottom", StringComparison.Ordinal))
         {
             Height = Math.Max(MinHeight, Height + vertical);
+        }
+    }
+
+    /// <summary>
+    /// Wakes the frame up for its own menu.
+    /// </summary>
+    /// <remarks>
+    /// The frame is shown without activation, because a widget that takes the focus out of whatever
+    /// the user is typing in is a nuisance. A menu, though, is a popup, and a popup opened by an
+    /// inactive window closes the moment it is drawn. So the one gesture that is unambiguously a
+    /// request to interact with the frame is also the one that activates it.
+    /// </remarks>
+    private void OnFrameRightButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (_frameMode && !IsActive)
+        {
+            Activate();
         }
     }
 
