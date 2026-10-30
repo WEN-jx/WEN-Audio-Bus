@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
 
 namespace WenAudioBus.Core.Audio;
 
@@ -92,6 +94,18 @@ internal sealed class AudioSessionSnapshot
 /// </summary>
 internal static class ProcessFacts
 {
+    /// <summary>The right that is enough to ask a process for its own file name.</summary>
+    private const uint QueryLimitedInformation = 0x1000;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr OpenProcess(uint access, bool inherit, uint processId);
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool QueryFullProcessImageName(IntPtr process, uint flags, StringBuilder name, ref int size);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool CloseHandle(IntPtr handle);
+
     public static (string? ExecutablePath, string? ProcessName, string? FileDescription) Resolve(uint processId)
     {
         if (processId == 0)
@@ -112,6 +126,12 @@ internal static class ProcessFacts
             {
                 // Access denied (elevated / protected process). Best-effort only.
             }
+
+            // A game client that ships its own anti-cheat refuses the module list to anything but
+            // itself - it is why a channel used to fall back to a speaker. The path of the
+            // executable is a much smaller secret than its modules and is answered under the
+            // limited-information right, so the icon can still be the application's own.
+            executablePath ??= ImagePath(processId);
 
             string? processName = null;
             try
@@ -144,6 +164,37 @@ internal static class ProcessFacts
         {
             // Process already gone.
             return (null, null, null);
+        }
+    }
+
+    /// <summary>
+    /// The full path of a process's executable, asked through a handle opened for the smallest
+    /// right that answers it.
+    /// </summary>
+    private static string? ImagePath(uint processId)
+    {
+        var handle = OpenProcess(QueryLimitedInformation, false, processId);
+        if (handle == IntPtr.Zero)
+        {
+            return null;
+        }
+
+        try
+        {
+            var buffer = new StringBuilder(1024);
+            var length = buffer.Capacity;
+
+            return QueryFullProcessImageName(handle, 0, buffer, ref length) && length > 0
+                ? buffer.ToString(0, length)
+                : null;
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            CloseHandle(handle);
         }
     }
 }
