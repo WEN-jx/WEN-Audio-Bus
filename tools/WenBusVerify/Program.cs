@@ -95,6 +95,17 @@ internal static class Program
             return UiSnapshot.Run(path, wide, tall, kind, scale);
         }
 
+        // Engine-race mode: swap the chain while several threads process blocks. The audio path
+        // holds no lock, so this is the only arrangement in which an out-of-step stage array and
+        // fault map can be observed instead of assumed absent.
+        if (args.Length > 0 && args[0].Equals("--engine-race", StringComparison.OrdinalIgnoreCase))
+        {
+            var raceSeconds = args.Length > 1 && double.TryParse(args[1], out var parsedRaceSeconds)
+                ? parsedRaceSeconds
+                : 3.0;
+            return EngineRaceProbe.Run(raceSeconds, Path.Combine(DefaultOutputDirectory, "engine-race.json"));
+        }
+
         // Scope-probe mode: draw the input waveform with and without a meter, and count its trace.
         if (args.Length > 0 && args[0].Equals("--scope-probe", StringComparison.OrdinalIgnoreCase))
         {

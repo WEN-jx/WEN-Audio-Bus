@@ -77,6 +77,12 @@ internal sealed class DspEngine : IDisposable
     private readonly object _controlGate = new();
     private readonly double _quietConfirmMs;
 
+    /// <summary>
+    /// The chain and its fault flags. The two arrays are read by the audio thread without a lock,
+    /// so they are a pair that must never be observed out of step: the invariant is that
+    /// <c>_faultDisabled.Length &gt;= _stages.Length</c> at every instant, and both writers publish
+    /// in the order that keeps it true (see <see cref="AttachCore"/> and <see cref="UnloadCore"/>).
+    /// </summary>
     private IDspStage[] _stages = Array.Empty<IDspStage>();
     private bool[] _faultDisabled = Array.Empty<bool>();
     private DspFormat _format = DspFormat.Default;
@@ -151,25 +157,24 @@ internal sealed class DspEngine : IDisposable
     public long StandbyTransitions => Volatile.Read(ref _standbyTransitions);
 
     /// <summary>Stages in the configured chain, enabled or not.</summary>
-    public int StageCount => _stages.Length;
+    public int StageCount => Volatile.Read(ref _stages).Length;
 
     /// <summary>Stages that actually take part in processing: enabled by the host and not faulted.</summary>
     public int ActiveStageCount
     {
         get
         {
-            var stages = _stages;
-            var faulted = _faultDisabled;
-            int count = 0;
-            for (int i = 0; i < stages.Length; i++)
+            var (stages, faulted, count) = ReadChain();
+            int active = 0;
+            for (int i = 0; i < count; i++)
             {
                 if (stages[i].Enabled && !faulted[i])
                 {
-                    count++;
+                    active++;
                 }
             }
 
-            return count;
+            return active;
         }
     }
 
@@ -187,10 +192,9 @@ internal sealed class DspEngine : IDisposable
     {
         get
         {
-            var stages = _stages;
-            var faulted = _faultDisabled;
+            var (stages, faulted, count) = ReadChain();
             int total = 0;
-            for (int i = 0; i < stages.Length; i++)
+            for (int i = 0; i < count; i++)
             {
                 if (stages[i].Enabled && !faulted[i])
                 {
@@ -210,9 +214,8 @@ internal sealed class DspEngine : IDisposable
     {
         get
         {
-            var stages = _stages;
-            var faulted = _faultDisabled;
-            for (int i = 0; i < stages.Length; i++)
+            var (stages, faulted, count) = ReadChain();
+            for (int i = 0; i < count; i++)
             {
                 if (stages[i].Enabled && !faulted[i] && !stages[i].LatencyIsKnown)
                 {
@@ -282,8 +285,18 @@ internal sealed class DspEngine : IDisposable
                 }
             }
 
-            _stages = accepted.ToArray();
-            _faultDisabled = new bool[_stages.Length];
+            var chain = accepted.ToArray();
+            var faults = new bool[chain.Length];
+
+            // Published deliberately in this order. A reader takes the stages first and the flags
+            // second, so a new, longer stage array made visible while the flags are still the old,
+            // shorter one would leave the first block after an insert indexing past the end of the
+            // flags. Publishing the flags first makes that combination unreachable. The failure it
+            // used to cause is exactly why a chain could seem to need a bypass toggle or a restart
+            // before it started working.
+            Volatile.Write(ref _faultDisabled, faults);
+            Volatile.Write(ref _stages, chain);
+
             _format = format;
             _quietConfirmFrames = Math.Max(
                 1,
@@ -516,8 +529,7 @@ internal sealed class DspEngine : IDisposable
 
         Volatile.Write(ref _blocksProcessed, Volatile.Read(ref _blocksProcessed) + 1);
 
-        var stages = _stages;
-        var faulted = _faultDisabled;
+        var (stages, faulted, stageCount) = ReadChain();
         int maxBlockFrames = format.MaxBlockFrames;
 
         // Blocks larger than the agreed maximum are processed in chunks, in place. Chunking keeps
@@ -528,7 +540,7 @@ internal sealed class DspEngine : IDisposable
         {
             int chunk = remaining < maxBlockFrames ? remaining : maxBlockFrames;
 
-            for (int i = 0; i < stages.Length; i++)
+            for (int i = 0; i < stageCount; i++)
             {
                 var stage = stages[i];
                 if (!stage.Enabled || faulted[i])
@@ -546,7 +558,7 @@ internal sealed class DspEngine : IDisposable
                     // fault again, the block is emitted as silence, and the rest of the chain
                     // keeps working: a plugin failure degrades the chain, it does not take audio
                     // down and it never touches the Control Plane (§10.1.8, §14.2.6).
-                    IsolateFault(i, block, sampleCount);
+                    IsolateFault(i, stage, faulted, block, sampleCount);
                     return;
                 }
             }
@@ -561,17 +573,37 @@ internal sealed class DspEngine : IDisposable
     // ------------------------------------------------------------------
 
     /// <summary>
+    /// The chain and its fault flags, taken as one reading on the audio thread, which holds no
+    /// lock by design (§14.1).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A reader that takes both references through <c>Volatile.Read</c> cannot be moved before
+    /// either of them, and the writers publish in an order that keeps the flags at
+    /// least as long as the stages, so the pair is already consistent. The count is still the
+    /// shorter of the two: indexing a block loop off the stage array alone is the one mistake in
+    /// this file that costs silence rather than an exception.
+    /// </para>
+    /// </remarks>
+    private (IDspStage[] Stages, bool[] Faulted, int Count) ReadChain()
+    {
+        var stages = Volatile.Read(ref _stages);
+        var faulted = Volatile.Read(ref _faultDisabled);
+        return (stages, faulted, Math.Min(stages.Length, faulted.Length));
+    }
+
+    /// <summary>
     /// Takes a faulting stage out of the chain, silences the block and records the fault. The
     /// lifecycle state is deliberately untouched: §11.1 fixes the state set at five, so a fault is
     /// a condition of the chain rather than a sixth state.
     /// </summary>
-    private void IsolateFault(int index, float[]? block, int sampleCount)
+    private void IsolateFault(int index, IDspStage stage, bool[] faulted, float[]? block, int sampleCount)
     {
-        var stage = _stages[index];
-
-        if (index < _faultDisabled.Length)
+        // The flags handed in belong to the same reading as the stage, so the mark lands on the
+        // array the chain is actually running with rather than on one swapped in behind it.
+        if ((uint)index < (uint)faulted.Length)
         {
-            _faultDisabled[index] = true;
+            faulted[index] = true;
         }
 
         _lastFaultedStage = stage.Name;
@@ -596,9 +628,8 @@ internal sealed class DspEngine : IDisposable
     /// </remarks>
     private bool AnyTailDeclared()
     {
-        var stages = _stages;
-        var faulted = _faultDisabled;
-        for (int i = 0; i < stages.Length; i++)
+        var (stages, faulted, count) = ReadChain();
+        for (int i = 0; i < count; i++)
         {
             if (stages[i].Enabled && !faulted[i] && stages[i].TailBlocksDeclared != 0)
             {
@@ -619,9 +650,8 @@ internal sealed class DspEngine : IDisposable
     /// </remarks>
     private void ArmTails()
     {
-        var stages = _stages;
-        var faulted = _faultDisabled;
-        for (int i = 0; i < stages.Length; i++)
+        var (stages, faulted, count) = ReadChain();
+        for (int i = 0; i < count; i++)
         {
             if (!stages[i].Enabled || faulted[i])
             {
@@ -634,16 +664,15 @@ internal sealed class DspEngine : IDisposable
             }
             catch (Exception)
             {
-                IsolateFault(i, null, 0);
+                IsolateFault(i, stages[i], faulted, null, 0);
             }
         }
     }
 
     private bool AnyTailRemaining()
     {
-        var stages = _stages;
-        var faulted = _faultDisabled;
-        for (int i = 0; i < stages.Length; i++)
+        var (stages, faulted, count) = ReadChain();
+        for (int i = 0; i < count; i++)
         {
             if (stages[i].Enabled && !faulted[i] && stages[i].TailRemainingBlocks != 0)
             {
@@ -742,8 +771,12 @@ internal sealed class DspEngine : IDisposable
             }
         }
 
-        _stages = Array.Empty<IDspStage>();
-        _faultDisabled = Array.Empty<bool>();
+        // The reverse of AttachCore's order, for the same invariant: the flags may be longer than
+        // the stages, never shorter, so the stage array shrinks first. A reader caught between the
+        // two sees no stages and a full-length flag array, which is a no-op loop rather than an
+        // index past the end.
+        Volatile.Write(ref _stages, Array.Empty<IDspStage>());
+        Volatile.Write(ref _faultDisabled, Array.Empty<bool>());
         _enabledStageCount = 0;
         LiveBufferCount = 0;
         _quietFrames = 0;
