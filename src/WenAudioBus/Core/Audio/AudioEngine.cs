@@ -1023,7 +1023,11 @@ internal sealed class AudioEngine : IDisposable
         // and not the audio path.
         CloseStreams();
         _appliedRevision = -1;
-        Thread.Sleep(500);
+
+        // A wait rather than a sleep: half a second of a frozen render thread also freezes every
+        // application this engine carries, and a configure arriving during it may be the very thing
+        // that fixes the problem. Waking on the signal means the pause ends when it is told to.
+        _wake.Wait(500);
     }
 
     private void CloseRender()

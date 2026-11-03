@@ -92,11 +92,17 @@ internal struct GainRamp
 
         if (frames <= 0 || channels <= 0)
         {
-            _primed = true;
-            _applied = target;
-            _to = target;
-            _left = 0;
-            return target;
+            // An empty block has no frames to travel over, so it must not consume the move: a
+            // caller that hands one in the middle of a ramp would otherwise finish the ramp in
+            // that block and step at the next boundary, which is the click this exists to avoid.
+            if (!_primed)
+            {
+                _primed = true;
+                _applied = target;
+                _to = target;
+            }
+
+            return _applied;
         }
 
         if (!_primed)

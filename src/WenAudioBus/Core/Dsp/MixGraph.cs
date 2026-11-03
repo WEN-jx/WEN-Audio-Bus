@@ -394,6 +394,14 @@ internal sealed class MixGraph : IDisposable
             : throw new InvalidOperationException(reason ?? "the mix is full");
 
     /// <summary>Adds a track, reporting why not rather than throwing.</summary>
+    /// <remarks>
+    /// <b>The list itself is a structural edit.</b> The audio thread walks <c>_tracks</c> by index
+    /// while it processes a block, so growing the list under it is the same class of hazard as
+    /// swapping a stage array: the reader can see the new count with the old storage, which is an
+    /// out-of-range read inside the render callback. Replanning here also re-attaches every chain
+    /// in the mix, and a re-attach releases and re-prepares stages — a delay line cleared while a
+    /// block is inside it is a click. Both halves belong behind the gate for the same reason.
+    /// </remarks>
     public bool TryAddTrack(string name, out DspTrack? track, out string? reason)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -401,61 +409,73 @@ internal sealed class MixGraph : IDisposable
         track = null;
         reason = null;
 
-        if (_tracks.Count >= MaxTracks)
+        lock (DspProcessGate.Gate)
         {
-            reason = $"the mix already holds its maximum of {MaxTracks} tracks";
-            return false;
+            if (_tracks.Count >= MaxTracks)
+            {
+                reason = $"the mix already holds its maximum of {MaxTracks} tracks";
+                return false;
+            }
+
+            var added = new DspTrack(_tracks.Count, name);
+            added.SetFormat(_format);
+            _tracks.Add(added);
+            track = added;
+
+            // A new track is early until it is told to wait, and the tracks already in the mix may
+            // now be early relative to it. Re-planning here is what keeps "add a track" from
+            // retiming the mix; the call is a no-op for every track whose figure did not move.
+            Replan();
+            return true;
         }
-
-        var added = new DspTrack(_tracks.Count, name);
-        added.SetFormat(_format);
-        _tracks.Add(added);
-        track = added;
-
-        // A new track is early until it is told to wait, and the tracks already in the mix may now
-        // be early relative to it. Re-planning here is what keeps "add a track" from retiming the
-        // mix; the call is a no-op for every track whose figure did not move.
-        Replan();
-        return true;
     }
 
     /// <summary>Removes a track by name, disposing it.</summary>
+    /// <remarks>
+    /// <b>Disposal is why this takes the gate.</b> The track owns its chain, its engine and its
+    /// stages, and a stage disposed while a block is inside <c>Process</c> is undefined behaviour —
+    /// for a bridged plugin it is a call into a child process that is being torn down. Removal is a
+    /// rare, hand-triggered edit, so waiting one block for it costs nothing a person can feel.
+    /// </remarks>
     public bool RemoveTrack(string name)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        for (int i = 0; i < _tracks.Count; i++)
+        lock (DspProcessGate.Gate)
         {
-            if (!string.Equals(_tracks[i].Name, name, StringComparison.Ordinal))
+            for (int i = 0; i < _tracks.Count; i++)
             {
-                continue;
-            }
-
-            var removed = _tracks[i];
-            _tracks.RemoveAt(i);
-            for (int j = i; j < _tracks.Count; j++)
-            {
-                _tracks[j].Index = j;
-            }
-
-            // Sends address a track by position, and every position after the removed one just
-            // moved. A send left pointing at the old index would silently tap a different track,
-            // which is a routing change nobody made.
-            _sends.RemoveAll(send => send.TrackIndex == i);
-            foreach (var send in _sends)
-            {
-                if (send.TrackIndex > i)
+                if (!string.Equals(_tracks[i].Name, name, StringComparison.Ordinal))
                 {
-                    send.TrackIndex--;
+                    continue;
                 }
+
+                var removed = _tracks[i];
+                _tracks.RemoveAt(i);
+                for (int j = i; j < _tracks.Count; j++)
+                {
+                    _tracks[j].Index = j;
+                }
+
+                // Sends address a track by position, and every position after the removed one just
+                // moved. A send left pointing at the old index would silently tap a different track,
+                // which is a routing change nobody made.
+                _sends.RemoveAll(send => send.TrackIndex == i);
+                foreach (var send in _sends)
+                {
+                    if (send.TrackIndex > i)
+                    {
+                        send.TrackIndex--;
+                    }
+                }
+
+                removed.Dispose();
+                Replan();
+                return true;
             }
 
-            removed.Dispose();
-            Replan();
-            return true;
+            return false;
         }
-
-        return false;
     }
 
     /// <summary>The track with the given name, or null.</summary>
@@ -483,20 +503,33 @@ internal sealed class MixGraph : IDisposable
     /// Recomputes every track's compensation from the slowest track, and re-attaches the master.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// Call this after anything that could have changed a latency: a plugin added to a track, a
     /// plugin added to the master, a rate change, a plugin that reported a different figure. It is
     /// the mix-level half of §13.1.5's "re-evaluate latency"; the chain-level half lives in
     /// <see cref="PluginChain"/>.
+    /// </para>
+    /// <para>
+    /// <b>Why this takes the gate.</b> A compensation that changed is a structural change: the
+    /// chain re-attaches, which releases and re-prepares every stage, and a delay line emptied while
+    /// a block is inside it is both a click and, for a bridged plugin, a call into a child process
+    /// that is being re-prepared. The chain's own <c>RefreshEngine</c> is a no-op when nothing
+    /// moved, so the gate is taken on every call but costs the audio thread a wait only when an
+    /// edit actually happens.
+    /// </para>
     /// </remarks>
     public void Replan()
     {
-        int target = AlignmentTargetFrames;
-        foreach (var track in _tracks)
+        lock (DspProcessGate.Gate)
         {
-            track.SetCompensation(target - track.ChainLatencyFrames);
-        }
+            int target = AlignmentTargetFrames;
+            foreach (var track in _tracks)
+            {
+                track.SetCompensation(target - track.ChainLatencyFrames);
+            }
 
-        _masterChain.RefreshEngine(_masterEngine);
+            _masterChain.RefreshEngine(_masterEngine);
+        }
     }
 
     // ------------------------------------------------------------------

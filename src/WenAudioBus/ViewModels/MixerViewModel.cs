@@ -1814,8 +1814,13 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
 
         _masterRow = null;
 
-        _registry.Changed -= Refresh;
+        // Unsubscribe with the delegate that was subscribed. The constructor hooks ScheduleRefresh,
+        // not Refresh, so the old line here removed nothing and left a torn-down model listening to
+        // a registry that outlives it — a dispatcher post against disposed rows.
+        _registry.Changed -= ScheduleRefresh;
         _registry.Changed -= _restore.OnModelChanged;
+        _discovery.SessionVolumeObserved -= OnSessionVolumeObserved;
+        Plugins.CarryingChanged -= SyncAudio;
         _registry.Dispose();
         _rows.Clear();
 
