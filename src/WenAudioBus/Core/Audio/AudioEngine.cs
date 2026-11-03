@@ -358,6 +358,39 @@ internal sealed class AudioEngine : IDisposable
         _wake.Set();
     }
 
+    /// <summary>
+    /// Records what an application's session volume now holds, for one carried track.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Why this does not wait for the next configure pass.</b> The session volume is the divisor
+    /// that undoes the capture's own scaling, and a session event is the exact moment an
+    /// application takes its level back from WEN's pin. Between that moment and the configure pass
+    /// there is at least one block in which the capture is scaled by the new number while the
+    /// engine still divides by the old one; with a pin at 1e-4 that is eighty decibels of
+    /// disagreement, and the block is either a bang or, once the peak cap engages, a hole. Taking
+    /// the value here closes that window to the time it takes to assign a float.
+    /// </para>
+    /// <para>
+    /// Called from the session-event thread, so it takes the same lock the audio thread takes when
+    /// it walks the active set. That lock is already held across a block boundary elsewhere in this
+    /// class; it is uncontended in the common case, and a brief contention is cheaper than a block
+    /// of wrong gain.
+    /// </para>
+    /// </remarks>
+    public void SetSessionVolume(string key, float volume)
+    {
+        float sanitized = Math.Clamp(volume, SessionCeiling, 1f);
+
+        lock (_active)
+        {
+            if (_active.TryGetValue(key, out var track))
+            {
+                track.SessionVolume = sanitized;
+            }
+        }
+    }
+
     private void Run()
     {
         while (!_stop)
@@ -480,7 +513,7 @@ internal sealed class AudioEngine : IDisposable
                     }
 
                     float inPeak = Peak(_scratch, samples);
-                    float gain = Makeup(_scratch, samples, track);
+                    float gain = Makeup(_scratch, frames, channels, track);
 
                     // The loudest capture and the largest restore of this block: with one track
                     // they are that track's numbers, and with several they are the ones a listener
@@ -613,8 +646,10 @@ internal sealed class AudioEngine : IDisposable
     /// one block at +6 dBFS instead of an 80 dB burst; it never engages on a consistent block.
     /// </para>
     /// </remarks>
-    private static float Makeup(float[] buffer, int samples, ActiveTrack track)
+    private float Makeup(float[] buffer, int frames, int channels, ActiveTrack track)
     {
+        int samples = frames * channels;
+
         float wanted = Math.Clamp(track.Volume, 0f, 1f);
         float divisor = Math.Clamp(track.SessionVolume, SessionCeiling, 1f);
         float gain = Math.Clamp(wanted / divisor, 0f, MakeupGain);
@@ -646,6 +681,12 @@ internal sealed class AudioEngine : IDisposable
             }
         }
 
+        // Deliberately not ramped, unlike a fader. This gain exists to cancel the divisor, and the
+        // divisor and the captured level change together — the session took its volume back and the
+        // capture got louder by exactly that factor in the same breath. A step here cancels a step
+        // there and the product does not move; a ramp here would leave the step in the capture
+        // uncancelled for the length of the ramp, which is the bang. Smoothing belongs on the fader,
+        // where the change is the user's and nothing is cancelling it.
         for (int i = 0; i < samples; i++)
         {
             buffer[i] *= gain;

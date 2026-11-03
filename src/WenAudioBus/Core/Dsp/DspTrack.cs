@@ -44,10 +44,20 @@ internal sealed class DspTrack : IDisposable
     /// <summary>This track's fader position, 1 = 100%. Applied after the chain.</summary>
     private float _gain = 1f;
 
+    /// <summary>
+    /// The fader as the last block actually left it. The gesture is the target; this is the ramp
+    /// towards it, which is what keeps a drag from putting a step at every block boundary.
+    /// </summary>
+    private GainRamp _trim;
+
+    /// <summary>Frames a full fader move may take, set from the rate by <see cref="SetFormat"/>.</summary>
+    private int _rampFrames = 960;
+
     public DspTrack(int index, string name)
     {
         Index = index;
         Name = string.IsNullOrWhiteSpace(name) ? $"track {index}" : name;
+        _rampFrames = GainRamp.FramesFor(_format.SampleRate);
 
         // The compensation rides after the plugins, and the chain owns the composition so that the
         // engine is configured from one place.
@@ -164,6 +174,7 @@ internal sealed class DspTrack : IDisposable
     public void SetFormat(DspFormat format)
     {
         _format = format;
+        _rampFrames = GainRamp.FramesFor(format.SampleRate);
         _chain.SetFormat(format);
         _chain.RefreshEngine(_engine);
         _balance.Prepare(format);
@@ -247,21 +258,16 @@ internal sealed class DspTrack : IDisposable
             return;
         }
 
-        int samples = frames * _format.Channels;
+        // The fader travels instead of stepping. Scaling a block by one new number leaves a
+        // discontinuity where it meets the previous block, and a discontinuity is a click — which
+        // a dragged slider turns into a stream of them. The ramp costs one multiply per sample,
+        // which is what the plain multiply cost anyway.
+        _trim.Apply(buffer, frames, _format.Channels, _gain, _rampFrames);
 
-        float gain = _gain;
-        if (gain != 1f)
-        {
-            for (int i = 0; i < samples; i++)
-            {
-                buffer[i] *= gain;
-            }
-        }
-
-        // After the fader, and outside the unity-gain shortcut above: a balance is a channel-weight
-        // and not a level, so it applies whether or not the fader happens to be at 100%. Putting it
-        // inside that shortcut would have made "push the fader to unity and the stereo image comes
-        // back" — a bug that only shows up at the one position everyone leaves the control in.
+        // After the fader, and independent of it: a balance is a channel-weight and not a level, so
+        // it applies whether or not the fader happens to be at 100%. Folding it into the fader's
+        // path would have made "push the fader to unity and the stereo image comes back" — a bug
+        // that only shows up at the one position everyone leaves the control in.
         _balance.Process(buffer, 0, frames);
     }
 
@@ -271,6 +277,10 @@ internal sealed class DspTrack : IDisposable
         _engine.ResetChain();
         _compensator.Reset();
         _balance.Reset();
+
+        // A reset means the next block has no predecessor to be continuous with, so the fader
+        // adopts its position rather than ramping from a value the user never heard.
+        _trim.Reset();
     }
 
     /// <summary>A compact rendering for the log and the UI.</summary>

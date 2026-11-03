@@ -106,6 +106,13 @@ internal static class Program
             return EngineRaceProbe.Run(raceSeconds, Path.Combine(DefaultOutputDirectory, "engine-race.json"));
         }
 
+        // Gain-ramp mode: does a fader leave a step, and does a restore gain need one at all. Two
+        // questions with different answers, measured on the same blocks the audio thread uses.
+        if (args.Length > 0 && args[0].Equals("--gain-ramp", StringComparison.OrdinalIgnoreCase))
+        {
+            return GainRampProbe.Run(Path.Combine(DefaultOutputDirectory, "gain-ramp.txt"));
+        }
+
         // Scope-probe mode: draw the input waveform with and without a meter, and count its trace.
         if (args.Length > 0 && args[0].Equals("--scope-probe", StringComparison.OrdinalIgnoreCase))
         {

@@ -85,6 +85,12 @@ internal sealed class MixGraph : IDisposable
 
     /// <summary>The master fader position, 1 = 100%. Applied after the master chain.</summary>
     private float _masterGain = 1f;
+
+    /// <summary>The master fader as the last block left it; the drag is the target, this is the ramp.</summary>
+    private GainRamp _masterTrim;
+
+    /// <summary>Frames a full master move may take, set from the rate by <see cref="SetFormat"/>.</summary>
+    private int _rampFrames = 960;
     private int _trackBufferFrames;
     private bool _trackBufferKnown;
     private bool _disposed;
@@ -620,6 +626,7 @@ internal sealed class MixGraph : IDisposable
     {
         _format = format;
         _maxFrames = format.MaxBlockFrames;
+        _rampFrames = GainRamp.FramesFor(format.SampleRate);
         _scratch = new float[_maxFrames * format.Channels];
 
         // Every bus that has been routed to is reallocated at the new block size; the ones nobody
@@ -797,14 +804,9 @@ internal sealed class MixGraph : IDisposable
             }
 
             // The master fader trims the finished bus, whether or not the master chain is bypassed.
-            float gain = _masterGain;
-            if (gain != 1f)
-            {
-                for (int i = 0; i < samples; i++)
-                {
-                    bus[i] *= gain;
-                }
-            }
+            // It ramps for the same reason a track's does: one number for a whole block puts a step
+            // at every block boundary, and a step at a block boundary is a click.
+            _masterTrim.Apply(bus, frames, _format.Channels, _masterGain, _rampFrames);
 
             // The output compressor is the last thing before the device, so nothing after it can
             // clip. It runs after the fader on purpose: a boost dialled in on the fader is then
@@ -828,6 +830,10 @@ internal sealed class MixGraph : IDisposable
 
         _masterEngine.ResetChain();
         _outputCompressor.Reset();
+
+        // Same reasoning as a track's fader: after a reset there is no previous block to be
+        // continuous with, so the next one adopts its position instead of ramping into it.
+        _masterTrim.Reset();
     }
 
     /// <summary>

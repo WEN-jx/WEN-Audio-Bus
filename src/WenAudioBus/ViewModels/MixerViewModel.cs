@@ -112,6 +112,18 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     /// <summary>Sessions WEN lowered per carried application, with the values to put back.</summary>
     private readonly Dictionary<string, List<PinnedSession>> _pinned = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// Which carried application owns a session, keyed by the session's instance id.
+    /// </summary>
+    /// <remarks>
+    /// The session event that reports a volume change carries only the instance id, and it arrives
+    /// on a thread that must not touch <see cref="_pinned"/>. This is the index that turns one into
+    /// the other without a lock: both sides are writes of a short string, and a reader that misses
+    /// a just-added entry simply keeps the divisor it already had for one more block.
+    /// </remarks>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _carrierOf =
+        new(StringComparer.Ordinal);
+
     /// <summary>Applications whose audio WEN is carrying right now.</summary>
     private readonly HashSet<string> _carried = new(StringComparer.Ordinal);
 
@@ -145,6 +157,12 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         _discovery = new AudioSessionDiscovery(dispatcher);
         _registry = new AudioAppRegistry(_discovery);
         _registry.Changed += ScheduleRefresh;
+
+        // A carried application's session volume is the divisor the audio path divides its capture
+        // by. This subscription is deliberately the raw one rather than a refresh: the divisor has
+        // to be current for the very next block, and a refresh pass is several dispatcher hops and
+        // a lot of work away from that.
+        _discovery.SessionVolumeObserved += OnSessionVolumeObserved;
 
         // The restore coordinator sees the same model the UI does. It is
         // subscribed after Refresh so the rows are already up to date when it
@@ -1346,6 +1364,27 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     }
 
     /// <summary>
+    /// Hands a session's new volume to the audio path the moment the session reports it.
+    /// </summary>
+    /// <remarks>
+    /// Called on the thread the session callback arrived on, so it touches nothing but a
+    /// concurrent index and one assignment on the engine.
+    /// </remarks>
+    private void OnSessionVolumeObserved(string instanceId, float volume)
+    {
+        var engine = Volatile.Read(ref _audio);
+        if (engine is null)
+        {
+            return;
+        }
+
+        if (_carrierOf.TryGetValue(instanceId, out var key))
+        {
+            engine.SetSessionVolume(key, volume);
+        }
+    }
+
+    /// <summary>
     /// The volume the session holds, as far as the audio path is concerned, for one application.
     /// </summary>
     /// <remarks>
@@ -1418,6 +1457,13 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         // lines, the next start still knows what to restore.
         _pinned[key] = record;
         PersistPinnedSessions();
+
+        // The engine is told which application each of these sessions belongs to, so a volume
+        // change reported against a session id can reach the right track without the rack.
+        foreach (var pinned in record)
+        {
+            _carrierOf[pinned.InstanceId] = key;
+        }
 
         foreach (var session in live)
         {
@@ -1542,6 +1588,12 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
             // a record would otherwise never be released and would keep a silent track in the graph.
             _carried.Remove(key);
             return;
+        }
+
+        // No longer carried, so no longer anyone's divisor.
+        foreach (var pinned in record)
+        {
+            _carrierOf.TryRemove(pinned.InstanceId, out _);
         }
 
         _carried.Remove(key);

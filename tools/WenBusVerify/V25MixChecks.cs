@@ -966,14 +966,36 @@ internal static class V25MixChecks
                     return mix.Bus[0];
                 }
 
+                // A fader travels to its new position instead of snapping to it, because a snap
+                // is a step in the waveform and a step is a click. The travel is twenty
+                // milliseconds, so a block of 64 frames needs several of them before the fader
+                // has arrived — this runs blocks until the figure stops moving, then reads it.
+                float Settled()
+                {
+                    float previous = Sum();
+
+                    for (int i = 0; i < 256; i++)
+                    {
+                        float value = Sum();
+                        if (Math.Abs(value - previous) < 1e-6f)
+                        {
+                            return value;
+                        }
+
+                        previous = value;
+                    }
+
+                    return previous;
+                }
+
                 int targetAtUnity = mix.AlignmentTargetFrames;
                 float atUnity = Sum();
 
                 a.Gain = 1.5f;
-                float trackBoosted = Sum();
+                float trackBoosted = Settled();
 
                 mix.MasterGain = 2f;
-                float masterBoosted = Sum();
+                float masterBoosted = Settled();
                 int targetAfter = mix.AlignmentTargetFrames;
 
                 a.Gain = 3f;

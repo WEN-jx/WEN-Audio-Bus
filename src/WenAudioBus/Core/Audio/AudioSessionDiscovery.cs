@@ -51,6 +51,26 @@ internal sealed class AudioSessionDiscovery : IDisposable
     public event Action<string, float, bool>? SessionVolumeChanged;
 
     /// <summary>
+    /// The same observation as <see cref="SessionVolumeChanged"/>, raised on the thread the session
+    /// callback arrived on, before the dispatcher sees it.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Why a second event rather than a faster dispatcher.</b> A carried application's session
+    /// volume is the number the audio path divides its capture by. When the application takes that
+    /// level back — the volume mixer, or a slider inside the app — the capture level changes on the
+    /// same callback. Any delay before the engine learns the new divisor is a block whose gain is
+    /// wrong by up to eighty decibels, and a user dragging a slider produces a stream of them.
+    /// </para>
+    /// <para>
+    /// The dispatcher hops to the UI thread and runs at a lower priority than the work that hop
+    /// queues behind, so it is not the right shape for this. Carrying only an instance id and a
+    /// number keeps the handler free of the model: it looks the id up and assigns a float.
+    /// </para>
+    /// </remarks>
+    public event Action<string, float>? SessionVolumeObserved;
+
+    /// <summary>
     /// Raised (on the dispatcher thread) after every reconcile pass, whether or
     /// not anything changed.
     /// </summary>
@@ -706,6 +726,14 @@ internal sealed class AudioSessionDiscovery : IDisposable
     /// </remarks>
     internal void OnSimpleVolumeChangedFromCom(string instanceId, float volume, bool mute, Guid? eventContext)
     {
+        var sanitized = SessionVolumeControl.Sanitize(volume);
+
+        // Raised here, before the dispatcher is asked to look at it, and on whichever thread the
+        // session callback arrived on. Whoever is carrying this session needs the new number
+        // before the next block: it is the divisor that undoes the capture's own scaling, and a
+        // block divided by the old value is wrong by however far the two differ.
+        SessionVolumeObserved?.Invoke(instanceId, sanitized);
+
         Dispatch(() =>
         {
             if (_disposed || !_sessions.TryGetValue(instanceId, out var tracked))
@@ -724,7 +752,6 @@ internal sealed class AudioSessionDiscovery : IDisposable
                 ExternalVolumeChanges++;
             }
 
-            var sanitized = SessionVolumeControl.Sanitize(volume);
             if (tracked.Snapshot.VolumeAvailable
                 && Math.Abs(tracked.Snapshot.Volume - sanitized) < 0.0005f
                 && tracked.Snapshot.Mute == mute)
@@ -733,7 +760,6 @@ internal sealed class AudioSessionDiscovery : IDisposable
             }
 
             tracked.Snapshot = tracked.Snapshot.WithVolume(sanitized, mute);
-
             // Targeted notification: the app model updates just this session.
             SessionVolumeChanged?.Invoke(instanceId, sanitized, mute);
         });
