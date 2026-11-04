@@ -135,10 +135,22 @@ internal static class PluginHostRole
             Console.Out.WriteLine(PluginScanViewPayload.Serialize(answers));
             Console.Out.Flush();
         }
-        catch (Exception)
+        catch (Exception error)
         {
             // The factory line is already delivered. A module that dies here keeps its entry,
             // without tags; that is the outcome this split exists to guarantee.
+            //
+            // The reason goes to stderr, not stdout: the parent reads stdout as a strict
+            // two-line protocol, and a diagnostic that breaks it would cost the module its entry.
+            try
+            {
+                Console.Error.WriteLine($"view-probe-failed: {error.GetType().Name}: {error.Message}");
+                Console.Error.Flush();
+            }
+            catch
+            {
+                // Nothing left to say, and nothing worth failing the probe over.
+            }
         }
     }
 
