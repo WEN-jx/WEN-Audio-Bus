@@ -191,6 +191,34 @@ internal static class Vst3InterfaceIds
     public static readonly byte[] IPlugView = Tuid.From(0x5BC32507, 0xD06049EA, 0xA6151B52, 0x2B755B29);
 
     /// <summary>
+    /// The context a host passes to <c>IPluginBase::initialize</c>. Values from the SDK's
+    /// <c>ivsthostapplication.h</c>: 58E595CC-DB2D4969-8B6AAF8C-36A664E5.
+    /// </summary>
+    public static readonly byte[] IHostApplication = Tuid.From(0x58E595CC, 0xDB2D4969, 0x8B6AAF8C, 0x36A664E5);
+
+    /// <summary>
+    /// A message a plugin asks the host context for. Values from the SDK's <c>ivstmessage.h</c>:
+    /// 936F033B-C6C047DB-BB0882F8-13C1E613.
+    /// </summary>
+    public static readonly byte[] IMessage = Tuid.From(0x936F033B, 0xC6C047DB, 0xBB0882F8, 0x13C1E613);
+
+    /// <summary>
+    /// The attribute list an <see cref="IMessage"/> carries. Values from the SDK's
+    /// <c>ivstattributes.h</c>: 1E5F0AEB-CC7F4533-A2544011-38AD5EE4.
+    /// </summary>
+    public static readonly byte[] IAttributeList = Tuid.From(0x1E5F0AEB, 0xCC7F4533, 0xA2544011, 0x38AD5EE4);
+
+    /// <summary>
+    /// The callback a view uses to ask the host for room. Passed to <c>IPlugView::setFrame</c>.
+    /// </summary>
+    /// <remarks>
+    /// A view is entitled to call <c>resizeView</c> from inside <c>attached</c>, so this object has
+    /// to exist before the view is attached. Without it a plugin that sizes itself calls through a
+    /// null frame — the modern editors that build their layout that way show nothing at all.
+    /// </remarks>
+    public static readonly byte[] IPlugFrame = Tuid.From(0x367FAF01, 0xAFA94693, 0x8D4DA2A0, 0xED0882A3);
+
+    /// <summary>
     /// The handler a controller talks back to. The host must supply one before the controller is
     /// used; without it several plugins on this machine refuse to build their editor at all.
     /// </summary>
@@ -216,7 +244,7 @@ internal static class Vst3InterfaceIds
     /// the two; an unconnected pair still processes audio, but the controller's editor is built on
     /// state the connection carries, and plugins answer <c>createView</c> with null without it.
     /// </summary>
-    public static readonly byte[] IConnectionPoint = Tuid.From(0x70A4156F, 0x6E6E4026, 0x989148BF, 0xAA608257);
+    public static readonly byte[] IConnectionPoint = Tuid.From(0x70A4156F, 0x6E6E4026, 0x989148BF, 0xAA60D8D1);
 }
 
 /// <summary>Builds and formats TUIDs — the 16-byte identifiers VST3 uses for classes and interfaces.</summary>
@@ -459,8 +487,32 @@ internal delegate int SetParamNormalizedFn(IntPtr self, uint id, double value); 
 [UnmanagedFunctionPointer(CallingConvention.Winapi)]
 internal delegate int SetComponentHandlerFn(IntPtr self, IntPtr handler);                 // IEditController [16]
 
+/// <summary>
+/// <c>IEditController::createView</c>, called in a shape both of its signatures accept.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>The method changed signature and kept its vtable slot.</b> Up to SDK 3.6.13 it was
+/// <c>tresult createView (FIDString name, IPlugView** view)</c> — the pointer came back through
+/// the second argument and the return value said whether it worked. From 3.6.14 it is
+/// <c>IPlugView* createView (FIDString name)</c>, returning the pointer itself.
+/// </para>
+/// <para>
+/// Calling the old one as if it were the new one is silent and total: the plugin writes its view
+/// into an argument that was never passed, and answers <c>kResultOk</c>, which is zero — so the
+/// host sees "null view" and falls back to a parameter list for a plugin that has a perfectly
+/// good editor. That is what every plugin from one vendor did, and it is why the whole bundle
+/// looked like it had no interface.
+/// </para>
+/// <para>
+/// Passing both arguments and reading both answers covers the two cases at once. An implementation
+/// of the new signature ignores the extra argument and returns the pointer; an implementation of
+/// the old one writes the pointer into it and returns a status. Neither is disturbed by being
+/// called this way, and no guess about the plugin's SDK version is needed.
+/// </para>
+/// </remarks>
 [UnmanagedFunctionPointer(CallingConvention.Winapi)]
-internal delegate IntPtr CreateViewFn(IntPtr self, IntPtr name);                          // IEditController [17]
+internal delegate IntPtr CreateViewFn(IntPtr self, IntPtr name, out IntPtr view);           // IEditController [17]
 
 [UnmanagedFunctionPointer(CallingConvention.Winapi)]
 internal delegate int ConnectFn(IntPtr self, IntPtr other);                               // IConnectionPoint [3]
@@ -505,6 +557,17 @@ internal delegate int ViewOnSizeFn(IntPtr self, IntPtr rect);                   
 [UnmanagedFunctionPointer(CallingConvention.Winapi)]
 internal delegate int ViewCanResizeFn(IntPtr self);                                       // IPlugView [13]
 
+/// <summary>
+/// <c>IPlugView::setFrame</c>: hands the view the object it calls to ask for room.
+/// </summary>
+/// <remarks>
+/// Slot 12, not 9: the current <c>IPlugView</c> carries <c>onWheel</c>, <c>onKeyDown</c> and
+/// <c>onKeyUp</c> between <c>removed</c> and <c>getSize</c>. A null frame is a legal value and
+/// detaches the previous one.
+/// </remarks>
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int ViewSetFrameFn(IntPtr self, IntPtr frame);                           // IPlugView [12]
+
 [UnmanagedFunctionPointer(CallingConvention.Winapi)]
 internal delegate IntPtr GetPluginFactoryFn();
 
@@ -524,8 +587,17 @@ internal static class Vst3Vtable
     /// <summary><c>E_NOINTERFACE</c>, returned by a query the object cannot satisfy.</summary>
     public const int ENoInterface = unchecked((int)0x80004002);
 
+    /// <summary>A host refusing an argument, in the ABI's own words: E_INVALIDARG.</summary>
+    public const int EInvalidArg = unchecked((int)0x80070057);
+
+    /// <summary>Unspecified failure: E_FAIL, the honest answer when nothing more precise is known.</summary>
+    public const int EFail = unchecked((int)0x80004005);
+
     /// <summary>The result a plugin returns when it does not implement a method.</summary>
     public const int KNotImplemented = unchecked((int)0x80004001);
+
+    /// <summary>The result for a call whose argument cannot be honoured, such as a zero-sized rect.</summary>
+    public const int KInvalidArgument = unchecked((int)0x80070057);
 
     /// <summary>Reads the address of slot <paramref name="slot"/> of <paramref name="obj"/>.</summary>
     public static IntPtr Slot(IntPtr obj, int slot)
@@ -555,6 +627,17 @@ internal static class Vst3Vtable
             Marshal.FreeHGlobal(buffer);
         }
     }
+
+    /// <summary>
+    /// Whether a <c>queryInterface</c> answer is a success.
+    /// </summary>
+    /// <remarks>
+    /// Success may be reported as <c>kResultOk</c> (0) <i>or</i> <c>kResultTrue</c> (1) — JUCE's
+    /// queryInterface answers 1 — and only a negative result is a refusal. Comparing against zero
+    /// alone treats a JUCE plugin's own controller as absent, which is how a whole family of
+    /// plugins lost its editors to a stub the factory publishes for compatibility.
+    /// </remarks>
+    public static bool QueryInterfaceOk(int hr, IntPtr result) => hr >= 0 && result != IntPtr.Zero;
 
     /// <summary>Calls <c>release</c> if the pointer is not null. Never throws.</summary>
     public static void TryRelease(IntPtr obj)

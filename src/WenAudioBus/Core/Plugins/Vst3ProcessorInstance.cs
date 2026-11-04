@@ -81,6 +81,9 @@ internal sealed class Vst3ProcessorInstance
     private IntPtr _processor;
     private IntPtr _controller;
 
+    /// <summary>The host context handed to <c>initialize</c>, owned by this instance.</summary>
+    private ManagedHostContext? _hostContext;
+
     private IntPtr _setupBuffer;
     private IntPtr _inputChannelPointers;
     private IntPtr _outputChannelPointers;
@@ -163,6 +166,25 @@ internal sealed class Vst3ProcessorInstance
 
     /// <summary>The result of asking the controller for <c>IConnectionPoint</c>.</summary>
     public int ControllerConnectionQuery { get; private set; }
+
+    /// <summary>Diagnostics: what <c>IComponent::getState</c> answered while seeding the controller.</summary>
+    public int ComponentGetStateResult { get; private set; } = int.MinValue;
+
+    /// <summary>Diagnostics: what <c>IEditController::setComponentState</c> answered.</summary>
+    public int ControllerSetComponentStateResult { get; private set; } = int.MinValue;
+
+    /// <summary>Diagnostics: whether the separately created controller really answers <c>IEditController</c>.</summary>
+    public int ControllerSelfCheck { get; private set; } = int.MinValue;
+
+    /// <summary>
+    /// Diagnostics: what asking the component itself for <c>IEditController</c> answered.
+    /// </summary>
+    /// <remarks>
+    /// A success here may be <c>kResultTrue</c> (1) rather than <c>kResultOk</c> (0): JUCE's
+    /// queryInterface answers 1, and treating that as a refusal is how a whole family of plugins
+    /// lost its editors. The value is recorded so the answer can never again be assumed.
+    /// </remarks>
+    public int ComponentEditControllerQuery { get; private set; } = int.MinValue;
 
     /// <summary>Diagnostics: the component's object pointer and vtable pointer.</summary>
     public (IntPtr Object, IntPtr Vtable) ComponentIdentity =>
@@ -266,33 +288,46 @@ internal sealed class Vst3ProcessorInstance
             return false;
         }
 
-        int hr = Vst3Vtable.QueryInterface(_component, Vst3InterfaceIds.IAudioProcessor, out _processor);
-        if (hr != Vst3Vtable.SOk || _processor == IntPtr.Zero)
+        int processorHr = Vst3Vtable.QueryInterface(_component, Vst3InterfaceIds.IAudioProcessor, out _processor);
+        if (!Vst3Vtable.QueryInterfaceOk(processorHr, _processor))
         {
-            failure = $"component does not provide IAudioProcessor ({Vst3Vtable.Describe(hr)})";
+            failure = $"component does not provide IAudioProcessor ({Vst3Vtable.Describe(processorHr)})";
             return false;
         }
 
-        // The controller may be on the component itself, or it may be a separate class the
-        // component names through getControllerClassId. Both arrangements are normal: a plugin
-        // whose editing half is a different class still processes audio, and a host that only
-        // tries QueryInterface loses every parameter and every preset for it.
-        int controllerHr = Vst3Vtable.QueryInterface(
-            _component, Vst3InterfaceIds.IEditController, out _controller);
-        if (controllerHr != Vst3Vtable.SOk || _controller == IntPtr.Zero)
-        {
-            _controller = IntPtr.Zero;
-            _controllerFailure = TryCreateSeparateController();
-        }
+        // The context every real host hands over: a plugin that asks it for anything — a host
+        // name, a message factory — used to get null, and the measured result on this machine was
+        // a controller with zero parameters and no editor, indistinguishable from a plugin with
+        // none. Passing it is cheap; not passing it costs whole plugins.
+        _hostContext = new ManagedHostContext();
 
         var initialize = Vst3Vtable.Function<InitializeFn>(_component, 3);
-        if (initialize(_component, IntPtr.Zero) != Vst3Vtable.SOk)
+        if (initialize(_component, _hostContext.Pointer) != Vst3Vtable.SOk)
         {
             failure = "IPluginBase::initialize failed";
             return false;
         }
 
         _initialized = true;
+
+        // The controller is asked for only after the component is initialized, which is the order
+        // every real host uses: it may be on the component itself, or a separate class the
+        // component names through getControllerClassId. Both arrangements are normal: a plugin
+        // whose editing half is a different class still processes audio, and a host that only
+        // tries QueryInterface loses every parameter and every preset for it.
+        //
+        // The comparison is QueryInterfaceOk, not == kResultOk: JUCE answers a successful
+        // queryInterface with kResultTrue (1), and treating that as a refusal once sent every
+        // JUCE plugin down the separate-controller path — where the factory hands out an
+        // empty stub it publishes only for compatibility, with no parameters and no editor.
+        int controllerHr = Vst3Vtable.QueryInterface(
+            _component, Vst3InterfaceIds.IEditController, out _controller);
+        ComponentEditControllerQuery = controllerHr;
+        if (!Vst3Vtable.QueryInterfaceOk(controllerHr, _controller))
+        {
+            _controller = IntPtr.Zero;
+            _controllerFailure = TryCreateSeparateController();
+        }
 
         // The host side of the controller contract. Several plugins answer createView with null
         // when no component handler has been set, so this is not bookkeeping: it is the difference
@@ -331,7 +366,8 @@ internal sealed class Vst3ProcessorInstance
             using var outbound = new ManagedStateStream();
 
             var getState = Vst3Vtable.Function<ComponentGetStateFn>(_component, 13);
-            if (getState(_component, outbound.Pointer) != Vst3Vtable.SOk)
+            ComponentGetStateResult = getState(_component, outbound.Pointer);
+            if (ComponentGetStateResult != Vst3Vtable.SOk)
             {
                 return;
             }
@@ -341,7 +377,7 @@ internal sealed class Vst3ProcessorInstance
             var setComponentState =
                 Vst3Vtable.Function<ControllerSetComponentStateFn>(_controller, 5);
 
-            _ = setComponentState(_controller, inbound.Pointer);
+            ControllerSetComponentStateResult = setComponentState(_controller, inbound.Pointer);
         }
         catch (Exception)
         {
@@ -584,10 +620,21 @@ internal sealed class Vst3ProcessorInstance
             }
 
             var initialize = Vst3Vtable.Function<InitializeFn>(controller, 3);
-            if (initialize(controller, IntPtr.Zero) != Vst3Vtable.SOk)
+            if (initialize(controller, _hostContext?.Pointer ?? IntPtr.Zero) != Vst3Vtable.SOk)
             {
                 Vst3Vtable.TryRelease(controller);
                 return $"controller class {classId} refused to initialise";
+            }
+
+            // Ask the new object what it is. A factory is allowed to answer createInstance with an
+            // object that does not implement the requested interface, and a controller that is
+            // really something else accepts the call, reports zero parameters, refuses
+            // setComponentState and returns no view — every symptom at once, with no error.
+            ControllerSelfCheck =
+                Vst3Vtable.QueryInterface(controller, Vst3InterfaceIds.IEditController, out var echo);
+            if (echo != IntPtr.Zero)
+            {
+                Vst3Vtable.TryRelease(echo);
             }
 
             _controller = controller;
@@ -851,7 +898,12 @@ internal sealed class Vst3ProcessorInstance
             try
             {
                 var createView = Vst3Vtable.Function<CreateViewFn>(_controller, 17);
-                view = createView(_controller, namePointer);
+
+                // Both signatures are served by one call: a plugin built on the current SDK
+                // returns the pointer and ignores the second argument, an older one returns a
+                // status and writes the pointer into it. Whichever is non-null is the view.
+                IntPtr returned = createView(_controller, namePointer, out var written);
+                view = returned != IntPtr.Zero ? returned : written;
             }
             catch (Exception ex)
             {
@@ -1159,6 +1211,10 @@ internal sealed class Vst3ProcessorInstance
             // memory this instance is about to free.
             _componentHandler?.Dispose();
             _componentHandler = null;
+
+            // The context is handed to initialize and may still be held by either half.
+            _hostContext?.Dispose();
+            _hostContext = null;
 
             // Same rule for the parameter channel: the processor may still be holding the pointer
             // it was handed with the last block.

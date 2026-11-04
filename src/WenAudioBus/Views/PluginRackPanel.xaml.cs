@@ -21,6 +21,39 @@ public partial class PluginRackPanel : UserControl
 
     private PluginRackViewModel? Rack => DataContext as PluginRackViewModel;
 
+    private bool _catalogRequested;
+
+    /// <summary>
+    /// Fills the plugin list the first time the panel is shown.
+    /// </summary>
+    /// <remarks>
+    /// The scan used to run only when the user pressed its button, so the dropdown was empty until
+    /// then and adding a plugin took two deliberate steps in a fixed order. Nothing about that was
+    /// a requirement: the index on disk already knows every module, so the first scan answers from
+    /// it in a fraction of a second, and the panel can be ready before the user asks.
+    /// A machine whose index is empty pays for a real scan once — on a worker, with the progress
+    /// line showing — which is still less work than the press it replaces.
+    /// </remarks>
+    private void OnPanelLoaded(object sender, RoutedEventArgs e) => RequestCatalog();
+
+    /// <summary>The dropdown was opened; if nothing has filled it yet, fill it now.</summary>
+    private void OnPluginComboOpened(object? sender, EventArgs e) => RequestCatalog();
+
+    private void RequestCatalog()
+    {
+        if (_catalogRequested)
+        {
+            return;
+        }
+
+        _catalogRequested = true;
+
+        if (Rack is { } rack && rack.Available.Count == 0)
+        {
+            rack.BeginScan(false);
+        }
+    }
+
     private static PluginSlotViewModel? SlotOf(object sender) =>
         (sender as FrameworkElement)?.DataContext as PluginSlotViewModel;
 

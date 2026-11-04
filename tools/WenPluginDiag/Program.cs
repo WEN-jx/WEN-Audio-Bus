@@ -111,6 +111,42 @@ internal static class Program
 
         Console.WriteLine($"CREATE   : ok, controller {(instance.ControllerConnected ? "connected" : "absent")}"
             + (instance.ControllerClassId is null ? string.Empty : $" ({instance.ControllerClassId})"));
+        Console.WriteLine($"LINK     : component point QI=0x{instance.ComponentConnectionQuery:X8}, "
+            + $"controller point QI=0x{instance.ControllerConnectionQuery:X8}, "
+            + $"component IEditController QI=0x{instance.ComponentEditControllerQuery:X8}");
+
+        // A direct QI of the component for the controller interface, separate from whatever the
+        // instance decided to keep: the answer's two halves (result code and pointer) are what
+        // decides whether a plugin's editor lives on the component, and a code that says yes with
+        // a null pointer is a different fact than either a plain yes or a plain no.
+        {
+            int qiHr = Vst3Vtable.QueryInterface(
+                instance.ComponentIdentity.Object, Vst3InterfaceIds.IEditController, out var qiPtr);
+            Console.WriteLine($"QI-RAW   : IEditController on component -> hr=0x{qiHr:X8}, ptr=0x{qiPtr:X}");
+            if (qiPtr != IntPtr.Zero)
+            {
+                Console.WriteLine($"           controller==component? {qiPtr == instance.ComponentIdentity.Object}");
+                Vst3Vtable.TryRelease(qiPtr);
+            }
+
+            int cpHr = Vst3Vtable.QueryInterface(
+                instance.ControllerIdentity.Object, Vst3InterfaceIds.IConnectionPoint, out var cpPtr);
+            Console.WriteLine($"QI-RAW   : IConnectionPoint on controller -> hr=0x{cpHr:X8}, ptr=0x{cpPtr:X}");
+            if (cpPtr != IntPtr.Zero)
+            {
+                Vst3Vtable.TryRelease(cpPtr);
+            }
+        }
+        Console.WriteLine($"STATE    : component getState=0x{instance.ComponentGetStateResult:X8}, "
+            + $"controller setComponentState=0x{instance.ControllerSetComponentStateResult:X8}, "
+            + $"controller self-check=0x{instance.ControllerSelfCheck:X8}");
+        if (!string.IsNullOrEmpty(instance.ControllerFailure))
+        {
+            Console.WriteLine($"CTRL     : {instance.ControllerFailure}");
+        }
+
+        int parameterCount = instance.ReadParameters().Count;
+        Console.WriteLine($"PARAMS   : {parameterCount}");
 
         try
         {

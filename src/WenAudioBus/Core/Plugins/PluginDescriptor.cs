@@ -29,12 +29,18 @@ internal enum PluginClassKind
 /// <param name="ClassIndex">The index the factory uses to instantiate this class.</param>
 /// <param name="ClassId">The 16-byte class id, held as the canonical 32-character hex string.</param>
 /// <param name="Kind">Whether this is an audio module or something else.</param>
+/// <param name="HasView">
+/// Whether the class created an editor view when the scan asked, or null when the scan could not
+/// ask — the module took too long, or died in the asking. Null is not "no": it is "unknown", and
+/// the rack shows no tag for it rather than a wrong one.
+/// </param>
 internal sealed record PluginClass(
     string Name,
     string Category,
     int ClassIndex,
     string ClassId,
-    PluginClassKind Kind)
+    PluginClassKind Kind,
+    bool? HasView = null)
 {
     /// <summary>True when the category string marks this as an audio module.</summary>
     public static PluginClassKind ClassifyCategory(string? category) =>

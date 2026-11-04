@@ -110,6 +110,8 @@ public sealed class Strings : INotifyPropertyChanged
         ["Rack.Remove"] = new("移除", "Remove"),
         ["Rack.Scan"] = new("扫描", "Scan"),
         ["Rack.Presets"] = new("预设", "Presets"),
+        ["Rack.HasEditor"] = new("有界面", "has UI"),
+        ["Rack.NoEditor"] = new("无界面", "no UI"),
 
         // ---- settings ----------------------------------------------------------------------
         ["Settings.Title"] = new("设置", "Settings"),

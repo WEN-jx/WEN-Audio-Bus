@@ -82,8 +82,19 @@
                 <ListBox.ItemTemplate>
                     <DataTemplate>
                         <StackPanel>
-                            <TextBlock Text="{Binding DisplayName}" FontSize="11.5"
-                                       Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis" />
+                            <!--
+                                The tag behind the name is the scan's own answer to "does this
+                                plugin have a window": it is asked once, in a child process, and
+                                remembered. A row with no tag is one the scan could not ask, not
+                                one that was answered no.
+                            -->
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{Binding DisplayName}" FontSize="11.5"
+                                           Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding EditorTagText, Mode=OneWay}" FontSize="9.5" Margin="8,0,0,0"
+                                           VerticalAlignment="Bottom"
+                                           Foreground="{DynamicResource MutedTextBrush}" />
+                            </StackPanel>
                             <TextBlock FontSize="9.5" Foreground="{DynamicResource SubTextBrush}"
                                        TextTrimming="CharacterEllipsis">
                                 <Run Text="{Binding VendorText, Mode=OneWay}" />

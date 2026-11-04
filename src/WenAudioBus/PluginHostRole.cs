@@ -60,6 +60,7 @@ internal static class PluginHostRole
             var entry = new PluginScanner().Inspect(args[1]);
             Console.Out.WriteLine(PluginScanPayload.Serialize(entry));
             Console.Out.Flush();
+            WriteViewAnswers(args[1], entry);
             Environment.Exit(0);
         }
         catch (Exception ex)
@@ -72,6 +73,73 @@ internal static class PluginHostRole
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Asks every audio class in the module for an editor view, and prints the answers as a
+    /// second line.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The factory line is already on stdout when this runs, so whatever happens here — a plugin
+    /// that hangs, one that faults, one that refuses — cannot take its catalog entry with it. The
+    /// parent still has the module; only the tags are lost.
+    /// </para>
+    /// <para>
+    /// The three names are the same ones the view-probe role tries: "editor" is what the ABI
+    /// defines, some plugins publish under "view", a few accept an empty name. A plugin that
+    /// answers none of the three genuinely has no interface to show.
+    /// </para>
+    /// <para>
+    /// A class that cannot even be created is recorded as having no view, because the rack would
+    /// refuse to add it anyway — an entry the chain cannot start has no interface worth promising.
+    /// </para>
+    /// </remarks>
+    private static void WriteViewAnswers(string candidate, PluginScanEntry entry)
+    {
+        try
+        {
+            var answers = new List<PluginScanViewPayload.Answer>();
+
+            if (entry.Descriptor is { } descriptor)
+            {
+                foreach (var pluginClass in descriptor.AudioModules)
+                {
+                    var instance = Vst3ProcessorInstance.TryCreate(descriptor, pluginClass, out _);
+                    if (instance is null)
+                    {
+                        answers.Add(new(pluginClass.ClassIndex, false));
+                        continue;
+                    }
+
+                    try
+                    {
+                        bool created =
+                            instance.TryCreateView("editor", out var view)
+                            || instance.TryCreateView("view", out view)
+                            || instance.TryCreateView(string.Empty, out view);
+
+                        // The view is released the moment it is counted: a created-but-held editor
+                        // is a plugin's UI resources alive for no question still being asked.
+                        Vst3Vtable.TryRelease(view);
+
+                        answers.Add(new(pluginClass.ClassIndex, created));
+                    }
+                    finally
+                    {
+                        instance.Destroy();
+                    }
+                }
+            }
+
+            Console.Out.WriteLine(PluginScanViewPayload.Serialize(answers));
+            Console.Out.Flush();
+        }
+        catch (Exception)
+        {
+            // The factory line is already delivered. A module that dies here keeps its entry,
+            // without tags; that is the outcome this split exists to guarantee.
+        }
     }
 
     /// <summary>The argument that asks one plugin, without a UI, whether it has an editor.</summary>

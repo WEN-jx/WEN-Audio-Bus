@@ -285,6 +285,76 @@ internal static class V3IndexChecks
                     : CaseVerdict.Fail($"missing={absent.State} unparsable={corrupt.State} "
                         + $"version99={wrongVersion.State} blank={empty.State}");
             });
+
+        yield return new TestCase(
+            "V3-I-MOD-006",
+            "The view answer survives both hops: probe line and index entry",
+            CaseKind.Model,
+            "A writable scratch directory.",
+            "Serialize three view answers and read them back, including a line that is not one; then "
+            + "write an index whose classes carry view answers of all three states and read it again.",
+            "A real answer line round trips exactly; a blank or malformed one reads as nothing rather "
+            + "than as an answer. An index entry keeps true, false and unknown as distinct states, so "
+            + "the rack can show 有界面, 无界面 and no tag without confusing them.",
+            ctx =>
+            {
+                var scratch = Fresh(ctx, "views");
+
+                var answers = new List<PluginScanViewPayload.Answer>
+                {
+                    new(0, true),
+                    new(1, false),
+                    new(2, true),
+                };
+
+                var line = PluginScanViewPayload.Serialize(answers);
+                var back = PluginScanViewPayload.TryParse(line);
+
+                bool lineOk = back is { Count: 3 }
+                              && back![0].ClassIndex == 0 && back[0].HasView
+                              && back[1].ClassIndex == 1 && !back[1].HasView
+                              && back[2].ClassIndex == 2 && back[2].HasView
+                              && PluginScanViewPayload.TryParse(string.Empty) is null
+                              && PluginScanViewPayload.TryParse("not json") is null;
+
+                var classes = new List<PluginIndexClass>
+                {
+                    new("With Window", "Audio Module Class", 0, "AAAABBBBCCCCDDDDEEEEFFFF00001111", PluginClassKind.AudioModule, true),
+                    new("Without Window", "Audio Module Class", 1, "11112222333344445555666677778888", PluginClassKind.AudioModule, false),
+                    new("Unasked", "Audio Module Class", 2, "22223333444455556666777788889999", PluginClassKind.AudioModule, null),
+                };
+
+                var module = new PluginIndexModule(
+                    @"C:\Plug\V.vst3\Contents\x86_64-win\V.vst3",
+                    @"C:\Plug\V.vst3",
+                    "A Vendor",
+                    "https://vendor.example",
+                    "hi@vendor.example",
+                    0,
+                    classes);
+
+                var writer = new PluginIndexStore(scratch);
+                var entries = new List<PluginIndexEntry>
+                {
+                    new(@"C:\Plug\V.vst3", "1|2", module, null, 1000L),
+                };
+
+                bool saved = writer.Save(entries);
+                var loaded = new PluginIndexStore(scratch).Load();
+
+                bool indexOk = saved
+                               && loaded.State == PluginIndexState.Loaded
+                               && loaded.Index.Entries.Count == 1
+                               && loaded.Index.Entries[0].Module is { } m
+                               && m.Classes.Count == 3
+                               && m.Classes[0].HasView == true
+                               && m.Classes[1].HasView == false
+                               && m.Classes[2].HasView is null;
+
+                return lineOk && indexOk
+                    ? CaseVerdict.Pass("three answers over the line, and true/false/unknown kept apart in the index")
+                    : CaseVerdict.Fail($"line={lineOk} index={indexOk}");
+            });
     }
 
     /// <summary>A scratch directory no other case has used.</summary>

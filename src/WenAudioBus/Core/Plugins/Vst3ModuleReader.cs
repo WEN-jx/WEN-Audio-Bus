@@ -121,7 +121,7 @@ internal static class Vst3ModuleReader
         failure = null;
 
         int hr = Vst3Vtable.QueryInterface(factory, Vst3InterfaceIds.IPluginFactory, out var pluginFactory);
-        if (hr != Vst3Vtable.SOk || pluginFactory == IntPtr.Zero)
+        if (!Vst3Vtable.QueryInterfaceOk(hr, pluginFactory))
         {
             failure = $"factory does not implement IPluginFactory ({Vst3Vtable.Describe(hr)})";
             return null;

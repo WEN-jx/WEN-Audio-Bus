@@ -28,7 +28,14 @@ namespace WenAudioBus.Core.Plugins;
 /// </remarks>
 internal sealed class IsolatedPluginScanner
 {
-    private static readonly TimeSpan PerModuleTimeout = TimeSpan.FromSeconds(20);
+    /// <summary>
+    /// The time one module gets. Factory-only reading measured 20 s as enough; the probe now also
+    /// instantiates every audio class to ask for its editor, and a shell that publishes a dozen
+    /// plugins legitimately needs longer. A module that overruns is killed — its factory line is
+    /// salvaged and only its tags are lost — so the cost of a generous bound is one slower first
+    /// scan, not a wrong catalog.
+    /// </summary>
+    private static readonly TimeSpan PerModuleTimeout = TimeSpan.FromSeconds(35);
 
     private readonly PluginScanner _enumerator = new();
     private readonly string _hostPath;
@@ -209,7 +216,7 @@ internal sealed class IsolatedPluginScanner
         }
 
         var classes = module.Classes
-            .Select(c => new PluginClass(c.Name, c.Category, c.ClassIndex, c.ClassId, c.Kind))
+            .Select(c => new PluginClass(c.Name, c.Category, c.ClassIndex, c.ClassId, c.Kind, c.HasView))
             .ToList();
 
         var descriptor = new PluginDescriptor(
@@ -239,7 +246,7 @@ internal sealed class IsolatedPluginScanner
                 descriptor.VendorEmail,
                 descriptor.FactoryFlags,
                 descriptor.Classes
-                    .Select(c => new PluginIndexClass(c.Name, c.Category, c.ClassIndex, c.ClassId, c.Kind))
+                    .Select(c => new PluginIndexClass(c.Name, c.Category, c.ClassIndex, c.ClassId, c.Kind, c.HasView))
                     .ToList());
 
         return new PluginIndexEntry(
@@ -279,39 +286,76 @@ internal sealed class IsolatedPluginScanner
             var output = process.StandardOutput.ReadToEndAsync();
             var error = process.StandardError.ReadToEndAsync();
 
+            bool timedOut = false;
+
             if (!process.WaitForExit((int)PerModuleTimeout.TotalMilliseconds))
             {
                 TryKill(process);
-                return new PluginScanEntry(
-                    candidate,
-                    null,
-                    $"the module did not answer within {PerModuleTimeout.TotalSeconds:0} s and was isolated");
+                timedOut = true;
             }
 
             var stdout = output.GetAwaiter().GetResult();
             var stderr = error.GetAwaiter().GetResult();
 
-            if (process.ExitCode != 0)
+            // The probe prints its factory line first and only then starts asking plugins for
+            // editor views, so a module that hangs or faults while answering that second question
+            // has already delivered its catalog entry. Salvaging it here is the difference between
+            // "this plugin has no tags yet" and "this plugin vanished from the list".
+            //
+            // A module is free to print its own chatter to stdout, so the payload line is found by
+            // trying to read it rather than by trusting its position.
+            var lines = stdout
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+            PluginScanEntry? entry = null;
+            string? parseError = null;
+            int payloadLine = -1;
+
+            for (int i = 0; i < lines.Length; i++)
             {
-                var code = (uint)process.ExitCode;
-                Trace?.Invoke($"{candidate}: probe exited 0x{code:X8} {stderr}".Trim());
-                return new PluginScanEntry(
-                    candidate,
-                    null,
-                    $"the module crashed the scanner (0x{code:X8}); it is isolated");
+                if (PluginScanPayload.TryParse(lines[i], candidate, out var parsed, out var why))
+                {
+                    entry = parsed;
+                    payloadLine = i;
+                    break;
+                }
+
+                parseError ??= why;
             }
 
-            var line = stdout
-                .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .LastOrDefault();
-
-            if (!PluginScanPayload.TryParse(line, candidate, out var entry, out var parseError))
+            if (entry is null)
             {
+                if (timedOut)
+                {
+                    return new PluginScanEntry(
+                        candidate,
+                        null,
+                        $"the module did not answer within {PerModuleTimeout.TotalSeconds:0} s and was isolated");
+                }
+
+                // A probe that died without printing a single readable line: the exit code is the
+                // only thing it left, and "crashed" and "refused" are different sentences on
+                // purpose — one is the module's doing, the other is ours.
+                if (process.ExitCode != 0)
+                {
+                    return NoAnswerEntry(candidate, process.ExitCode, stderr);
+                }
+
                 Trace?.Invoke($"{candidate}: {parseError}");
-                return new PluginScanEntry(candidate, null, parseError);
+                return new PluginScanEntry(candidate, null, parseError ?? "the probe returned nothing readable");
             }
 
-            return entry;
+            string? viewLine = null;
+            for (int i = payloadLine + 1; i < lines.Length; i++)
+            {
+                if (PluginScanViewPayload.TryParse(lines[i]) is { Count: > 0 })
+                {
+                    viewLine = lines[i];
+                    break;
+                }
+            }
+
+            return MergeViewAnswers(entry, viewLine);
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
@@ -322,6 +366,44 @@ internal sealed class IsolatedPluginScanner
         {
             process?.Dispose();
         }
+    }
+
+    /// <summary>The entry for a probe that died before printing anything.</summary>
+    private PluginScanEntry NoAnswerEntry(string candidate, int exitCode, string stderr)
+    {
+        var code = (uint)exitCode;
+        Trace?.Invoke($"{candidate}: probe exited 0x{code:X8} {stderr}".Trim());
+        return new PluginScanEntry(
+            candidate,
+            null,
+            $"the module crashed the scanner (0x{code:X8}); it is isolated");
+    }
+
+    /// <summary>Folds the probe's second line — the view answers — into the classes it described.</summary>
+    private static PluginScanEntry MergeViewAnswers(PluginScanEntry entry, string? viewLine)
+    {
+        if (entry.Descriptor is not { } descriptor)
+        {
+            return entry;
+        }
+
+        var answers = PluginScanViewPayload.TryParse(viewLine);
+        if (answers is null || answers.Count == 0)
+        {
+            return entry;
+        }
+
+        var byIndex = answers
+            .GroupBy(a => a.ClassIndex)
+            .ToDictionary(g => g.Key, g => g.First().HasView);
+
+        var classes = descriptor.Classes
+            .Select(c => byIndex.TryGetValue(c.ClassIndex, out var hasView)
+                ? c with { HasView = hasView }
+                : c)
+            .ToList();
+
+        return entry with { Descriptor = descriptor with { Classes = classes } };
     }
 
     private static void TryKill(Process process)

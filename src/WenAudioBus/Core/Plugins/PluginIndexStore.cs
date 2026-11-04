@@ -10,7 +10,8 @@ internal sealed record PluginIndexClass(
     string Category,
     int ClassIndex,
     string ClassId,
-    PluginClassKind Kind);
+    PluginClassKind Kind,
+    bool? HasView = null);
 
 /// <summary>One module, as the index remembers it. Null in an entry means the module failed.</summary>
 internal sealed record PluginIndexModule(
@@ -88,8 +89,15 @@ internal sealed record PluginIndexLoadResult(PluginIndexState State, PluginIndex
 /// </remarks>
 internal sealed class PluginIndexStore
 {
-    /// <summary>The schema this build writes. An index from another version is ignored, not migrated.</summary>
-    public const int CurrentVersion = 1;
+    /// <summary>
+    /// The schema this build writes. An index from another version is ignored, not migrated.
+    /// </summary>
+    /// <remarks>
+    /// Version 2 added the per-class view answer. An older index knows the modules but not their
+    /// tags, and rather than half-believe a file that answers a question it was never asked, the
+    /// scan reads every module once more — in children, with the index rewritten from the answers.
+    /// </remarks>
+    public const int CurrentVersion = 2;
 
     /// <summary>A bound on the file, so a machine with an absurd number of modules cannot grow it without end.</summary>
     public const int MaxEntries = 4096;

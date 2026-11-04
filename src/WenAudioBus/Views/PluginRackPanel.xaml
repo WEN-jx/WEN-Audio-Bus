@@ -5,6 +5,7 @@
              xmlns:controls="clr-namespace:WenAudioBus.Controls"
              xmlns:views="clr-namespace:WenAudioBus.Views"
              xmlns:settings="clr-namespace:WenAudioBus.Core.Settings"
+             Loaded="OnPanelLoaded"
              AutomationProperties.AutomationId="WenPluginRack">
 
     <!--
@@ -601,9 +602,10 @@
                                   AutomationProperties.AutomationId="WenPluginCombo"
                                   ItemsSource="{Binding Available}"
                                   SelectedItem="{Binding SelectedPlugin, Mode=TwoWay}"
-                                  DisplayMemberPath="DisplayName"
+                                  DisplayMemberPath="DisplayText"
                                   IsTextSearchEnabled="True"
                                   TextSearch.TextPath="DisplayName"
+                                  DropDownOpened="OnPluginComboOpened"
                                   ToolTip="{Binding [Tip.PickPlugin], Source={x:Static loc:Strings.Current}}" />
 
                         <Button Grid.Column="1" Content="{Binding [Ctl.AddToChain], Source={x:Static loc:Strings.Current}}" Margin="6,0,0,0"

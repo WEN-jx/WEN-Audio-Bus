@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Windows.Threading;
 using WenAudioBus.Core.Dsp;
 using WenAudioBus.Core.Dsp.Stages;
+using WenAudioBus.Core.Localization;
 using WenAudioBus.Core.Plugins;
 using WenAudioBus.Core.Plugins.Bridge;
 using WenAudioBus.Core.Settings;
@@ -46,12 +47,37 @@ internal sealed class PluginCatalogRowViewModel
     /// <summary>The class index the child uses to instantiate this module.</summary>
     public int ClassIndex => PluginClass.ClassIndex;
 
-    /// <summary>
-    /// The name the closed list shows. A WPF ComboBox that is not given a display path falls back
+    /// <summary>The name the closed list shows. A WPF ComboBox that is not given a display path falls back
     /// to <c>ToString</c>, and the default for a class is its type name — which is what the rack's
-    /// selection box showed until this existed.
+    /// selection box showed until this existed.</summary>
+    public override string ToString() => DisplayText;
+
+    /// <summary>
+    /// The name with the interface tag behind it, which is what every list of this row shows.
     /// </summary>
-    public override string ToString() => DisplayName;
+    /// <remarks>
+    /// "Press the row, get the window" made the tag necessary: a row whose press opens a window and
+    /// a row whose press opens a slider list look identical until pressed, and the difference is
+    /// exactly what a buyer of the second kind wants to know before pressing. The tag comes from the
+    /// scan, which asks the plugin itself in a child process — it is an answer, not a guess, and a
+    /// module the scan could not ask shows no tag at all rather than a wrong one.
+    /// </remarks>
+    public string DisplayText
+    {
+        get
+        {
+            var tag = EditorTagText;
+            return tag.Length == 0 ? DisplayName : $"{DisplayName}  [{tag}]";
+        }
+    }
+
+    /// <summary>The interface tag, or an empty string when the scan does not know.</summary>
+    public string EditorTagText => PluginClass.HasView switch
+    {
+        true => Strings.Current["Rack.HasEditor"],
+        false => Strings.Current["Rack.NoEditor"],
+        _ => string.Empty,
+    };
 }
 
 /// <summary>

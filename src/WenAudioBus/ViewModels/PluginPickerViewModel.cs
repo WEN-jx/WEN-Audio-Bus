@@ -41,6 +41,17 @@ internal sealed class PluginPickerViewModel : INotifyPropertyChanged
 
         _rack.Available.CollectionChanged += OnAvailableChanged;
         _rack.PropertyChanged += OnRackPropertyChanged;
+
+        // The rack panel fills its dropdown the first time it is shown, but this window can be the
+        // first thing a user opens on a fresh install (the console strip, before ever visiting the
+        // rack). An empty list here used to mean "stop and press the scan button first", which was
+        // the same two deliberate steps in a fixed order the rack no longer asks for. The scan
+        // answers unchanged modules from the index, so on any machine that has been started once
+        // this fills the list before the finger leaves the mouse.
+        if (_rack.Available.Count == 0)
+        {
+            _rack.BeginScan();
+        }
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

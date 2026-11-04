@@ -119,3 +119,38 @@ internal sealed record PluginScanClassPayload(
     string Category,
     int ClassIndex,
     string ClassId);
+
+/// <summary>
+/// The second line a scan probe prints: which audio classes created an editor view.
+/// </summary>
+/// <remarks>
+/// The probe prints its factory line <i>before</i> it starts asking for views, because asking
+/// means instantiating the plugin, and a plugin is free to hang or die there. A module whose
+/// second line never arrives keeps its catalog entry — with its view tags simply unknown —
+/// instead of disappearing from the list for a question it was never required to answer.
+/// </remarks>
+internal static class PluginScanViewPayload
+{
+    internal sealed record Answer(int ClassIndex, bool HasView);
+
+    public static string Serialize(IReadOnlyList<Answer> answers) =>
+        JsonSerializer.Serialize(answers);
+
+    /// <summary>Reads the second line, or nothing when it is absent or unreadable.</summary>
+    public static IReadOnlyList<Answer>? TryParse(string? line)
+    {
+        if (string.IsNullOrWhiteSpace(line))
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<List<Answer>>(line);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+}

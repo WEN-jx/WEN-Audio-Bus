@@ -28,6 +28,7 @@ internal sealed class PluginEditorHost : IDisposable
     private readonly PluginEditorWindow _window = new();
 
     private IntPtr _view;
+    private ManagedPlugFrame? _frame;
     private bool _attached;
     private bool _disposed;
 
@@ -48,6 +49,9 @@ internal sealed class PluginEditorHost : IDisposable
 
     /// <summary>Whether the view accepted the <c>HWND</c> platform type.</summary>
     public bool SupportsHwnd { get; private set; }
+
+    /// <summary>Whether the view was given a frame to ask for room through.</summary>
+    public bool HasFrame => _frame is not null;
 
     /// <summary>Why no editor is available, when that is the case.</summary>
     public string? UnavailableReason { get; private set; }
@@ -113,6 +117,11 @@ internal sealed class PluginEditorHost : IDisposable
                 return false;
             }
 
+            // Before the view is attached, not after: a view is allowed to call resizeView from
+            // inside attached, and the editors that build their layout around that first request
+            // show nothing at all when there is no frame to call.
+            OfferFrame();
+
             int attachResult = AttachCore();
             if (attachResult != Vst3Vtable.SOk)
             {
@@ -137,6 +146,7 @@ internal sealed class PluginEditorHost : IDisposable
         {
             if (!_attached)
             {
+                DetachFrame();
                 ReleaseView();
             }
         }
@@ -155,6 +165,10 @@ internal sealed class PluginEditorHost : IDisposable
 
         if (_attached)
         {
+            // The frame goes first: a view that is removed while it still holds a frame pointer
+            // would call into an object this host is about to free.
+            DetachFrame();
+
             try
             {
                 Vst3Vtable.Function<ViewRemovedFn>(_view, 5)(_view);
@@ -167,9 +181,134 @@ internal sealed class PluginEditorHost : IDisposable
             _attached = false;
         }
 
+        DetachFrame();
         ReleaseView();
         _window.Dispose();
         _disposed = true;
+    }
+
+    /// <summary>
+    /// Gives the view an object to call when it wants a different size.
+    /// </summary>
+    /// <remarks>
+    /// A refusal here is not a failure: a view that does not take a frame is one the host lays out
+    /// on its own, which is what this editor did for every plugin before the frame existed.
+    /// </remarks>
+    private void OfferFrame()
+    {
+        if (_view == IntPtr.Zero)
+        {
+            return;
+        }
+
+        var frame = new ManagedPlugFrame { ResizeRequested = ApplyResizeRequest };
+
+        int result;
+        try
+        {
+            result = Vst3Vtable.Function<ViewSetFrameFn>(_view, 12)(_view, frame.Pointer);
+        }
+        catch (Exception)
+        {
+            frame.Dispose();
+            return;
+        }
+
+        if (result != Vst3Vtable.SOk)
+        {
+            frame.Dispose();
+            return;
+        }
+
+        _frame = frame;
+    }
+
+    /// <summary>
+    /// Takes the frame back before it is freed.
+    /// </summary>
+    /// <remarks>
+    /// The object may only be released once the view has let go of it. If the view refuses to
+    /// detach, the frame object is deliberately leaked: a few bytes of native memory cost far less
+    /// than a plugin calling resizeView on freed code the next time the user drags the window.
+    /// </remarks>
+    private void DetachFrame()
+    {
+        var frame = _frame;
+        _frame = null;
+
+        if (frame is null)
+        {
+            return;
+        }
+
+        bool detached = true;
+        if (_view != IntPtr.Zero)
+        {
+            try
+            {
+                detached = Vst3Vtable.Function<ViewSetFrameFn>(_view, 12)(_view, IntPtr.Zero)
+                    == Vst3Vtable.SOk;
+            }
+            catch (Exception)
+            {
+                detached = false;
+            }
+        }
+
+        if (detached)
+        {
+            frame.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Serves one <c>IPlugFrame::resizeView</c>: make the room, then tell the view it has it.
+    /// </summary>
+    /// <remarks>
+    /// The window is resized before <c>onSize</c> is called, and <see cref="Width"/> and
+    /// <see cref="Height"/> are updated first, because the resulting <c>WM_SIZE</c> is delivered
+    /// inside <c>SetWindowPos</c> on this same thread: with the new size already recorded, the
+    /// window's own handler sees no change and does not send <c>onSize</c> a second time.
+    /// </remarks>
+    private int ApplyResizeRequest(int width, int height)
+    {
+        if (_view == IntPtr.Zero || !_window.IsCreated)
+        {
+            return Vst3Vtable.KNotImplemented;
+        }
+
+        if (width <= 0 || height <= 0)
+        {
+            return Vst3Vtable.KInvalidArgument;
+        }
+
+        Width = width;
+        Height = height;
+
+        _window.ResizeClient(width, height);
+
+        return SendOnSize(width, height);
+    }
+
+    /// <summary>Tells the view how much room it has.</summary>
+    private int SendOnSize(int width, int height)
+    {
+        if (_view == IntPtr.Zero)
+        {
+            return Vst3Vtable.KNotImplemented;
+        }
+
+        var rect = new ViewRectAbi { Right = width, Bottom = height };
+        var buffer = Marshal.AllocHGlobal(Marshal.SizeOf<ViewRectAbi>());
+        try
+        {
+            Marshal.StructureToPtr(rect, buffer, false);
+            return Vst3Vtable.Function<ViewOnSizeFn>(_view, 10)(_view, buffer);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
     }
 
     /// <summary>
@@ -177,7 +316,7 @@ internal sealed class PluginEditorHost : IDisposable
     /// </summary>
     private void OnWindowResized(int width, int height, bool canResize)
     {
-        if (!canResize || !_attached || _view == IntPtr.Zero)
+        if (!canResize || !_attached)
         {
             return;
         }
@@ -190,17 +329,7 @@ internal sealed class PluginEditorHost : IDisposable
         Width = width;
         Height = height;
 
-        var rect = new ViewRectAbi { Right = width, Bottom = height };
-        var buffer = Marshal.AllocHGlobal(Marshal.SizeOf<ViewRectAbi>());
-        try
-        {
-            Marshal.StructureToPtr(rect, buffer, false);
-            Vst3Vtable.Function<ViewOnSizeFn>(_view, 10)(_view, buffer);
-        }
-        finally
-        {
-            Marshal.FreeHGlobal(buffer);
-        }
+        SendOnSize(width, height);
     }
 
     private int AttachCore()    {
