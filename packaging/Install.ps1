@@ -35,7 +35,7 @@ $ErrorActionPreference = 'Stop'
 $ProductName   = 'WEN Audio Bus'
 $ExeName       = 'WENAudioBus.exe'
 $UninstallName = 'Uninstall.ps1'
-$Version       = '3.0.16'
+$Version       = '3.0.17'
 $Publisher     = 'WEN'
 # The product keeps its settings in a fixed directory of its own. Setup and
 # removal must never read, move or delete it.
@@ -85,7 +85,7 @@ if (-not (Test-Path -LiteralPath $sourceExe)) {
 # read from the payload rather than assumed. $Version is the version this
 # package was built for; it is used only when the payload carries no version
 # resource at all, and it is what a freshly built release package always agrees
-# with (both are 3.0.16 for the V3 release).
+# with (both are 3.0.17 for the V3 release).
 $installedVersion = $Version
 $payloadFileVersion = (Get-Item -LiteralPath $sourceExe).VersionInfo.FileVersion
 if (-not [string]::IsNullOrWhiteSpace($payloadFileVersion)) {
