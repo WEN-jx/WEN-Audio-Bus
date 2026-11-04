@@ -61,6 +61,88 @@ if (-not [string]::IsNullOrWhiteSpace($TestNamespace)) {
 
 function Write-Step($text) { Write-Host "  $text" }
 
+# Write one shortcut, and get past a shell that is holding the old one.
+#
+# The obvious way - CreateShortcut(path).Save() - opens the existing file for
+# writing, and the shell keeps every visible .lnk open for its icon as long as
+# the folder has been looked at. Opening for write is then refused outright, so
+# Save() throws and the shortcut is never rewritten, even though nothing about
+# it is actually wrong: the file may be renamed, it just may not be overwritten.
+#
+# So the fallback moves the old file aside - a rename only needs the directory
+# entry, not the file's write handle - and saves a fresh one under the original
+# name. The moved-aside copy is deleted once the new file is in place. If the
+# save still fails, the old file is moved back, so a failed install can never
+# leave the user with no shortcut at all.
+#
+# Returns 'in place' or 'replaced'; throws the original error if both attempts
+# fail.
+function Save-Shortcut {
+    param(
+        [Parameter(Mandatory = $true)][string] $Path,
+        [Parameter(Mandatory = $true)][string] $TargetPath,
+        [Parameter(Mandatory = $true)][string] $WorkingDirectory,
+        [string] $Description = ''
+    )
+
+    $apply = {
+        $shell = New-Object -ComObject WScript.Shell
+        try {
+            $shortcut = $shell.CreateShortcut($Path)
+            $shortcut.TargetPath       = $TargetPath
+            $shortcut.Arguments        = ''
+            $shortcut.WorkingDirectory = $WorkingDirectory
+            $shortcut.IconLocation     = "$TargetPath,0"
+            $shortcut.Description      = $Description
+            $shortcut.Save()
+        }
+        finally {
+            [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($shell)
+        }
+    }
+
+    try {
+        & $apply
+        return 'in place'
+    }
+    catch {
+        $firstFailure = $_
+    }
+
+    $aside = $null
+    if (Test-Path -LiteralPath $Path) {
+        $aside = "$Path.replacing"
+        if (Test-Path -LiteralPath $aside) {
+            Remove-Item -LiteralPath $aside -Force -ErrorAction SilentlyContinue
+        }
+        try {
+            Move-Item -LiteralPath $Path -Destination $aside -Force -ErrorAction Stop
+        }
+        catch {
+            # The shortcut cannot even be moved, so there is nothing to repair
+            # from here. Report the original reason, which is the useful one.
+            throw $firstFailure
+        }
+    }
+
+    try {
+        & $apply
+    }
+    catch {
+        if ($aside) {
+            Move-Item -LiteralPath $aside -Destination $Path -Force -ErrorAction SilentlyContinue
+        }
+        throw
+    }
+
+    if ($aside) {
+        # Best effort: a leftover .replacing file is cosmetic, and failing to
+        # remove it must not fail the install.
+        Remove-Item -LiteralPath $aside -Force -ErrorAction SilentlyContinue
+    }
+    return 'replaced'
+}
+
 Write-Host ''
 Write-Host "$ProductName $Version - installer"
 Write-Host '--------------------------------------------------------------'
@@ -179,11 +261,12 @@ Set-ItemProperty -Path $UninstallKey -Name 'NoRepair'        -Value 1 -Type DWor
 Write-Step "registry: $UninstallKey (HKCU)"
 
 # ---- 6. Start Menu shortcut (current user only, best effort) ---------------
-# The shortcut is a convenience. On a machine where the shell or the search
-# indexer is holding the existing .lnk open, rewriting it is denied; that must
-# never abort an otherwise complete installation, so the failure is reported
-# and the install still succeeds. The program folder and the uninstall entry
-# are already in place at this point.
+# The shortcut is a convenience, so a failure here is reported and the install
+# still succeeds; the program folder and the uninstall entry are already in
+# place at this point. Save-Shortcut handles the case that used to fail: the
+# shell keeps a visible .lnk open for its icon, which makes the file impossible
+# to overwrite but still possible to rename, so the shortcut is rebuilt beside
+# the old one instead of being written over it.
 $shortcutPath = $null
 $shortcutOk = $true
 if (-not $NoShortcut) {
@@ -191,19 +274,9 @@ if (-not $NoShortcut) {
     if (-not [string]::IsNullOrWhiteSpace($programs)) {
         $shortcutPath = Join-Path $programs "$ShortcutName.lnk"
         try {
-            $shell = New-Object -ComObject WScript.Shell
-            try {
-                $shortcut = $shell.CreateShortcut($shortcutPath)
-                $shortcut.TargetPath = $installedExe
-                $shortcut.WorkingDirectory = $InstallDir
-                $shortcut.IconLocation = "$installedExe,0"
-                $shortcut.Description = $DisplayName
-                $shortcut.Save()
-            }
-            finally {
-                [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($shell)
-            }
-            Write-Step "shortcut: $shortcutPath"
+            $how = Save-Shortcut -Path $shortcutPath -TargetPath $installedExe `
+                                 -WorkingDirectory $InstallDir -Description $DisplayName
+            Write-Step "shortcut: $shortcutPath$(if ($how -eq 'replaced') { ' (replaced)' } else { '' })"
         }
         catch {
             $shortcutOk = $false
@@ -272,20 +345,9 @@ if (-not $NoShortcut) {
         }
         else {
             try {
-                $shell = New-Object -ComObject WScript.Shell
-                try {
-                    $shortcut = $shell.CreateShortcut($desktopShortcutPath)
-                    $shortcut.TargetPath = $installedExe
-                    $shortcut.Arguments = ''
-                    $shortcut.WorkingDirectory = $InstallDir
-                    $shortcut.IconLocation = "$installedExe,0"
-                    $shortcut.Description = $DisplayName
-                    $shortcut.Save()
-                }
-                finally {
-                    [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($shell)
-                }
-                Write-Step "desktop:  $desktopShortcutPath"
+                $how = Save-Shortcut -Path $desktopShortcutPath -TargetPath $installedExe `
+                                     -WorkingDirectory $InstallDir -Description $DisplayName
+                Write-Step "desktop:  $desktopShortcutPath$(if ($how -eq 'replaced') { ' (replaced)' } else { '' })"
             }
             catch {
                 $desktopShortcutOk = $false
