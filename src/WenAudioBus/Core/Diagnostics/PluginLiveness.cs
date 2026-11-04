@@ -44,6 +44,9 @@ internal enum LivenessCause
 
     /// <summary>A stage reported a failure of its own.</summary>
     PluginFailed,
+
+    /// <summary>The stage is in the chain but Process does nothing, so the plugin is a pass-through.</summary>
+    NotProcessing,
 }
 
 /// <summary>What the host can do about a cause, if anything.</summary>
@@ -136,15 +139,26 @@ internal static class PluginLiveness
 
         foreach (var slot in chain.Slots)
         {
-            if (FailureOf(slot.Stage) is { Length: > 0 } failure)
+            if (FailureOf(slot.Stage) is not { Length: > 0 } failure)
             {
-                return new LivenessReport(
-                    trackKey,
-                    LivenessCause.PluginFailed,
-                    LivenessRemedy.RefreshChain,
-                    slot.Name,
-                    failure);
+                continue;
             }
+
+            // A stage that never prepared is not merely reporting a problem, it is passing audio
+            // through untouched: Process returns before it reads a sample, so the plugin is in the
+            // rack, its editor opens, and nothing it does reaches the listener. That is the exact
+            // shape of "I added it and nothing happened", so it gets its own answer.
+            //
+            // The check is paired with a failure text rather than standing on its own: a stage
+            // that is simply between Prepare calls has no failure to report, and calling that a
+            // fault would put an amber lamp on every plugin the moment it is added.
+            bool inert = !IsPrepared(slot.Stage);
+            return new LivenessReport(
+                trackKey,
+                inert ? LivenessCause.NotProcessing : LivenessCause.PluginFailed,
+                LivenessRemedy.RefreshChain,
+                slot.Name,
+                failure);
         }
 
         // A faulted stage is already out of the engine's array, so "attached" alone would not
@@ -232,5 +246,20 @@ internal static class PluginLiveness
         Vst3PluginStage inProcess => inProcess.Failure,
         RemoteVst3PluginStage bridged => bridged.Failure,
         _ => null,
+    };
+
+    /// <summary>
+    /// Whether a stage is actually running, for the two kinds that can decline to.
+    /// </summary>
+    /// <remarks>
+    /// The built-in stages answer true because they have no preparation step to fail: a gain or a
+    /// filter always multiplies. Only a plugin, whether in this process or across the bridge, can
+    /// be installed and inert at the same time.
+    /// </remarks>
+    private static bool IsPrepared(DspStage stage) => stage switch
+    {
+        Vst3PluginStage inProcess => inProcess.IsPrepared,
+        RemoteVst3PluginStage bridged => bridged.IsPrepared,
+        _ => true,
     };
 }

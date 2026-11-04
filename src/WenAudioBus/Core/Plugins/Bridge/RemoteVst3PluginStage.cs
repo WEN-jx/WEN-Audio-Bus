@@ -106,6 +106,16 @@ internal sealed class RemoteVst3PluginStage : DspStage, IBypassableStage, IPlugi
     /// <summary>Why the stage is unusable, when it could not be started.</summary>
     public string? Failure => _failure;
 
+    /// <summary>
+    /// Whether the stage is actually sending blocks across the bridge.
+    /// </summary>
+    /// <remarks>
+    /// Same distinction as the in-process stage draws between <c>loaded</c> and <c>processing</c>:
+    /// with no successful configure the block never leaves this process, so the plugin is present
+    /// and silent at once.
+    /// </remarks>
+    public bool IsPrepared => _prepared;
+
     /// <summary>Whether the child process is still running.</summary>
     public bool IsBridgeAlive => _client.IsAlive;
 

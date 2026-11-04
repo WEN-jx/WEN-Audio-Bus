@@ -1966,6 +1966,7 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
             LivenessCause.NotAttached => strings["Tip.LivenessNotAttached"],
             LivenessCause.BridgeDead => string.Format(strings["Tip.LivenessBridgeDead"], subject),
             LivenessCause.PluginFailed => string.Format(strings["Tip.LivenessPluginFailed"], subject, detail),
+            LivenessCause.NotProcessing => string.Format(strings["Tip.LivenessNotProcessing"], subject, detail),
             _ => string.Empty,
         };
     }
@@ -1980,6 +1981,7 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
             LivenessCause.NotAttached => strings["Liveness.Cause.NotAttached"],
             LivenessCause.BridgeDead => strings["Liveness.Cause.BridgeDead"],
             LivenessCause.PluginFailed => strings["Liveness.Cause.PluginFailed"],
+            LivenessCause.NotProcessing => strings["Liveness.Cause.NotProcessing"],
             _ => string.Empty,
         };
     }

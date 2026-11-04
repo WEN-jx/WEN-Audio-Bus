@@ -246,6 +246,12 @@ public sealed class Strings : INotifyPropertyChanged
             "插件 {0} 报了错，已经停止处理：{1}。把它移出再重新加入即可恢复",
             "The plugin {0} reported a failure and stopped processing: {1}. Removing and re-adding "
             + "it brings it back"),
+        ["Tip.LivenessNotProcessing"] = new(
+            "「{0}」挂在链上了，但音频并没有从它里面过——它此刻等于不存在，你听到的是原声{1}。"
+            + "WEN 会重新接一次；如果反复这样，多半是它拒绝了当前的采样率或缓冲区大小，换一个插件试",
+            "“{0}” is in the chain, but audio is not passing through it, so right now it may as well "
+            + "not be there{1}. WEN will reconnect it once; if this keeps happening the plugin is "
+            + "most likely refusing the current sample rate or block size, so try another one"),
         ["Tip.LivenessMended"] = new(
             "插件刚才不在音频通路上（{0}），已经自动接回",
             "The plugins had dropped out of the audio path ({0}); they have been reconnected"),
@@ -253,6 +259,7 @@ public sealed class Strings : INotifyPropertyChanged
         ["Liveness.Cause.NotAttached"] = new("插件链没有接进通路", "the chain never reached the path"),
         ["Liveness.Cause.BridgeDead"] = new("插件宿主进程已退出", "the plugin host process had exited"),
         ["Liveness.Cause.PluginFailed"] = new("插件报错", "the plugin reported a failure"),
+        ["Liveness.Cause.NotProcessing"] = new("插件挂着但没在处理", "the plugin is installed but idle"),
         ["Rack.FaultLine"] = new(
             "{0} 个插件出错后被移出了音频通路，其余插件照常工作",
             "{0} plugin(s) were taken out of the audio path after an error; the others keep working"),
