@@ -38,7 +38,9 @@ internal static class Program
         public int PointY;
     }
 
-    private const string DefaultRepoRoot = @"E:\Visualstudio\WENAudioBus";
+    /// <summary>The product project, which only the checkout under test has.</summary>
+    private const string RepoMarker = @"src\WenAudioBus\WenAudioBus.csproj";
+
     private const string DefaultOutputDirectory = @"E:\Temp\wenbusverify";
 
     [STAThread]
@@ -197,7 +199,12 @@ internal static class Program
             return MasterVolumeCheck.Run(Path.Combine(checkOutput, "master-volume-check.json"));
         }
 
-        var repoRoot = ArgValue(args, "--repo") ?? DefaultRepoRoot;
+        var repoRoot = ResolveRepoRoot(ArgValue(args, "--repo"));
+        if (repoRoot is null)
+        {
+            return 2;
+        }
+
         var outputDirectory = ArgValue(args, "--out") ?? DefaultOutputDirectory;
         var productExecutable = ArgValue(args, "--product");
 
@@ -253,6 +260,66 @@ internal static class Program
 
         return fail > 0 ? 1 : 0;
     }
+
+    /// <summary>
+    /// Decides which checkout this run is about, and refuses to guess.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// This used to fall back to a hard-coded path recorded on an earlier machine. Whenever that
+    /// path happened to still exist, the entire suite was pointed at a different copy of the
+    /// product and could report a clean run against code nobody was editing - which is worse than a
+    /// harness that will not start, because it looks like evidence.
+    /// </para>
+    /// <para>
+    /// So an explicit <c>--repo</c> is honoured but validated, and without one the root is found by
+    /// walking up from this binary to the folder holding both the solution and the product project.
+    /// If neither route yields a checkout, the run stops with an explanation. A report about the
+    /// wrong tree is not a partial success; it is a wrong answer.
+    /// </para>
+    /// </remarks>
+    private static string? ResolveRepoRoot(string? requested)
+    {
+        if (requested is not null)
+        {
+            var full = Path.GetFullPath(requested);
+            if (LooksLikeRepoRoot(full))
+            {
+                return full;
+            }
+
+            Console.Error.WriteLine($"--repo is not a WEN Audio Bus checkout: {full}");
+            Console.Error.WriteLine($"  expected {RepoMarker} and a *.slnx beside it.");
+            return null;
+        }
+
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            if (LooksLikeRepoRoot(directory.FullName))
+            {
+                return directory.FullName;
+            }
+
+            directory = directory.Parent;
+        }
+
+        Console.Error.WriteLine("Could not locate the checkout from the verifier's own location:");
+        Console.Error.WriteLine($"  {AppContext.BaseDirectory}");
+        Console.Error.WriteLine($"  Pass --repo <path> to the folder containing {RepoMarker}.");
+        return null;
+    }
+
+    /// <summary>
+    /// Both halves of the marker, not just the solution file: a stray <c>.sln</c> in a parent
+    /// directory such as <c>Documents</c> would otherwise capture the walk and verify a folder that
+    /// merely contains the checkout.
+    /// </summary>
+    private static bool LooksLikeRepoRoot(string directory) =>
+        Directory.Exists(directory)
+        && File.Exists(Path.Combine(directory, RepoMarker))
+        && (Directory.GetFiles(directory, "*.slnx").Length > 0
+            || Directory.GetFiles(directory, "*.sln").Length > 0);
 
     private static string? ArgValue(string[] args, string name)
     {
