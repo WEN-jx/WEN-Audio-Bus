@@ -415,6 +415,77 @@ internal sealed class AudioEngine : IDisposable
         }
     }
 
+    /// <summary>
+    /// Records the level an application asked for with its own volume control.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Called from the session-event thread, like <see cref="SetSessionVolume"/>. The level is
+    /// what the application's slider says, and the graph carries the application at this level
+    /// times its fader — so the slider works while the session sits on WEN's pin underneath.
+    /// </para>
+    /// <para>
+    /// A level of zero is a real answer, not a refusal: the user dragged the application to zero,
+    /// so the track is silent until they drag it back.
+    /// </para>
+    /// </remarks>
+    public void SetExternalLevel(string key, float level)
+    {
+        float sanitized = Math.Clamp(level, 0f, 1f);
+
+        lock (_active)
+        {
+            if (_active.TryGetValue(key, out var track))
+            {
+                track.ExternalLevel = sanitized;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Stands a track down while the pin write that follows an external level change is in flight.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The frames already in flight when the application took its level back carry a scale no one
+    /// gain undoes: part of the block is at the pin, part at the application's new number. Any
+    /// single gain for that block is a hole or a burst — the crackle a volume slider produces.
+    /// Silence for the instant is the honest answer, because the application's own copy — at the
+    /// level just adopted, through the session itself — carries the moment.
+    /// </para>
+    /// <para>
+    /// The stand-down self-expires: a pin write that never lands must not silence a track
+    /// forever. <see cref="ResumeAfterRepin"/> is the normal way out; the expiry is the backstop.
+    /// </para>
+    /// </remarks>
+    public void SuppressForRepin(string key, int milliseconds = 120)
+    {
+        if (milliseconds <= 0)
+        {
+            return;
+        }
+
+        lock (_active)
+        {
+            if (_active.TryGetValue(key, out var track))
+            {
+                track.SuppressUntilTicks = Environment.TickCount64 + milliseconds;
+            }
+        }
+    }
+
+    /// <summary>Ends a stand-down: the pin holds again, the processed copy comes back.</summary>
+    public void ResumeAfterRepin(string key)
+    {
+        lock (_active)
+        {
+            if (_active.TryGetValue(key, out var track))
+            {
+                track.SuppressUntilTicks = 0;
+            }
+        }
+    }
+
     private void Run()
     {
         while (!_stop)
@@ -699,9 +770,18 @@ internal sealed class AudioEngine : IDisposable
     {
         int samples = frames * channels;
 
-        float wanted = Math.Clamp(track.Volume, 0f, 1f);
-        float divisor = Math.Clamp(track.SessionVolume, SessionCeiling, 1f);
-        float gain = Math.Clamp(wanted / divisor, 0f, MakeupGain);
+        // A pin write in flight: the frames in this block carry at least two different scales,
+        // and no single gain undoes them. Stand down for the instant — the application's own copy
+        // carries it at the level just adopted — and come back when the pin reports home.
+        if (track.SuppressUntilTicks > Environment.TickCount64)
+        {
+            Array.Clear(buffer, 0, samples);
+            return 0f;
+        }
+
+        // The level is two wishes multiplied: WEN's fader (the number the control plane asks
+        // for) and the application's own slider, adopted when it moved while carried.
+        float gain = RestoreGainFor(track.Volume, track.ExternalLevel, track.SessionVolume);
 
         if (Math.Abs(gain - 1f) < 1e-4f)
         {
@@ -746,6 +826,39 @@ internal sealed class AudioEngine : IDisposable
 
     /// <summary>The loudest a restored block is allowed to leave, so one stale divisor cannot clip.</summary>
     private const float MaxBlockPeak = 2f;
+
+    /// <summary>
+    /// The gain one block gets, from the three numbers that decide it.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The level is two wishes multiplied — WEN's fader and the application's own slider, the
+    /// latter adopted when the application moved it while carried — and the divisor is the scale
+    /// the capture already carries: the pin while the pin holds, the application's number on the
+    /// block its write won. Dividing restores the level exactly, which is why the pin can sit at
+    /// −80 dB without the application arriving 80 dB down.
+    /// </para>
+    /// <para>
+    /// Internal and static so the verify harness can drive it with synthetic numbers and no
+    /// device: every failure this formula can make is a click or a silent block, and none of it
+    /// is audible until it is violent.
+    /// </para>
+    /// </remarks>
+    internal static float RestoreGainFor(float fader, float externalLevel, float sessionVolume)
+    {
+        // Math.Clamp lets NaN through — every comparison with it is false — and a NaN gain
+        // reaches the device as samples no listener should meet. The control surfaces sanitize
+        // before this point; this is the last line, and it treats a broken number the way the
+        // rest of the path treats a zero: as the pin.
+        if (float.IsNaN(sessionVolume) || float.IsInfinity(sessionVolume))
+        {
+            sessionVolume = SessionCeiling;
+        }
+
+        float wanted = Math.Clamp(fader, 0f, 1f) * Math.Clamp(externalLevel, 0f, 1f);
+        float divisor = Math.Clamp(sessionVolume, SessionCeiling, 1f);
+        return Math.Clamp(wanted / divisor, 0f, MakeupGain);
+    }
 
     private static float Peak(float[] buffer, int samples)
     {
@@ -1267,6 +1380,35 @@ internal sealed class AudioEngine : IDisposable
         /// case a constant multiplier got wrong.
         /// </remarks>
         public float SessionVolume { get; set; } = SessionCeiling;
+
+        /// <summary>
+        /// The level the application asked for with its own volume control, 0..1.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// A carried application's session is pinned, so its own slider would otherwise be a
+        /// number the graph cancels: the gesture would change nothing and, worse, the block the
+        /// write lands in would be divided by a divisor that does not match the scale the capture
+        /// already carries. Adopting the level instead makes the slider mean what it says — the
+        /// application reaches the output at this level times WEN's fader — and the pin is put
+        /// back underneath it, so nothing double plays.
+        /// </para>
+        /// </remarks>
+        public float ExternalLevel { get; set; } = 1f;
+
+        /// <summary>
+        /// Until when this track stands down while a pin write is in flight, on
+        /// <see cref="Environment.TickCount64"/>'s clock; 0 when it does not.
+        /// </summary>
+        /// <remarks>
+        /// The frames between an application taking its level back and the pin write landing carry
+        /// a scale the divisor cannot name yet — no one gain undoes them. Rather than emit a block
+        /// that is a hole or a capped burst, the track is silent for that instant, and the
+        /// application's own untouched copy — at the level just adopted — carries the moment. The
+        /// expiry is the safety net for a pin write that never lands: the track comes back on its
+        /// own instead of staying silent behind a failed write.
+        /// </remarks>
+        public long SuppressUntilTicks { get; set; }
 
         /// <summary>
         /// Why this track is being skipped, or null when it is taking part.

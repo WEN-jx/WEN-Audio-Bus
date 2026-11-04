@@ -54,6 +54,13 @@ internal sealed class AudioSessionDiscovery : IDisposable
     /// The same observation as <see cref="SessionVolumeChanged"/>, raised on the thread the session
     /// callback arrived on, before the dispatcher sees it.
     /// </summary>
+    /// <param name="external">
+    /// False when the write was WEN's own (its event context marks the pin writes), true for
+    /// everything else — the application's own slider, the Windows volume mixer, a snapshot.
+    /// The distinction is the whole point of the parameter: a carried application's volume
+    /// gesture is the user asking for a level, while WEN's own echo is the pin coming back.
+    /// They must not be handled the same way.
+    /// </param>
     /// <remarks>
     /// <para>
     /// <b>Why a second event rather than a faster dispatcher.</b> A carried application's session
@@ -64,11 +71,12 @@ internal sealed class AudioSessionDiscovery : IDisposable
     /// </para>
     /// <para>
     /// The dispatcher hops to the UI thread and runs at a lower priority than the work that hop
-    /// queues behind, so it is not the right shape for this. Carrying only an instance id and a
-    /// number keeps the handler free of the model: it looks the id up and assigns a float.
+    /// queues behind, so it is not the right shape for this. Carrying only an instance id, a
+    /// number and the origin keeps the handler free of the model: it looks the id up and assigns
+    /// floats.
     /// </para>
     /// </remarks>
-    public event Action<string, float>? SessionVolumeObserved;
+    public event Action<string, float, bool>? SessionVolumeObserved;
 
     /// <summary>
     /// Raised (on the dispatcher thread) after every reconcile pass, whether or
@@ -732,7 +740,11 @@ internal sealed class AudioSessionDiscovery : IDisposable
         // session callback arrived on. Whoever is carrying this session needs the new number
         // before the next block: it is the divisor that undoes the capture's own scaling, and a
         // block divided by the old value is wrong by however far the two differ.
-        SessionVolumeObserved?.Invoke(instanceId, sanitized);
+        //
+        // The origin travels with it: WEN's own pin writes carry WenEventContext, and everything
+        // else — an application's slider, the volume mixer — is the user asking for a level.
+        SessionVolumeObserved?.Invoke(
+            instanceId, sanitized, eventContext != SessionVolumeControl.WenEventContext);
 
         Dispatch(() =>
         {

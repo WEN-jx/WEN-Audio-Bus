@@ -1423,13 +1423,13 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     }
 
     /// <summary>
-    /// Hands a session's new volume to the audio path the moment the session reports it.
+    /// Handles a session volume write the instant the session reports it.
     /// </summary>
     /// <remarks>
     /// Called on the thread the session callback arrived on, so it touches nothing but a
-    /// concurrent index and one assignment on the engine.
+    /// concurrent index and assignments on the engine.
     /// </remarks>
-    private void OnSessionVolumeObserved(string instanceId, float volume)
+    private void OnSessionVolumeObserved(string instanceId, float volume, bool external)
     {
         var engine = Volatile.Read(ref _audio);
         if (engine is null)
@@ -1437,9 +1437,42 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
             return;
         }
 
-        if (_carrierOf.TryGetValue(instanceId, out var key))
+        if (!_carrierOf.TryGetValue(instanceId, out var key))
         {
-            engine.SetSessionVolume(key, volume);
+            return;
+        }
+
+        bool onPin = volume <= AudioEngine.SessionCeiling * 4f;
+
+        // The divisor the engine divides the capture by: the pin while the pin holds, the
+        // application's own number on the write the application won. Either way it is the factor
+        // the capture already carries.
+        engine.SetSessionVolume(key, volume);
+
+        if (external && !onPin)
+        {
+            // The application took its level back — its own slider, the Windows volume mixer.
+            // Three things, in this order, here rather than at the next reconcile pass:
+            //
+            // 1. Adopt the level as the user's wish, so the slider does what it says: the graph
+            //    carries the application at this level times its fader, while the session goes
+            //    back onto the pin underneath.
+            // 2. Stand the processed copy down for the instant the write needs. The frames in
+            //    flight carry a scale no one gain undoes — a block divided by the wrong one is
+            //    the bang a volume slider turns into crackle. The application's own untouched
+            //    copy carries the moment, at exactly the level just adopted.
+            // 3. Write the pin back now. Until it lands, the untouched copy reaches the speakers
+            //    alongside the processed one; the next reconcile pass is seconds away, and a
+            //    slider drag produces a stream of these.
+            engine.SetExternalLevel(key, volume);
+            engine.SuppressForRepin(key);
+            _discovery.TrySetSessionVolume(instanceId, AudioEngine.SessionCeiling);
+        }
+        else if (onPin)
+        {
+            // The pin holds again — WEN's own echo, or nothing ever left it. The processed copy
+            // comes back; the expiry in the engine is only ever a backstop.
+            engine.ResumeAfterRepin(key);
         }
     }
 
