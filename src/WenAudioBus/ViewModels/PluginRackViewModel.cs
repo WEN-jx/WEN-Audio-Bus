@@ -2045,6 +2045,61 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
         CarryingChanged?.Invoke();
     }
 
+    /// <summary>
+    /// Opens one plugin's own window directly — the product's window, not a pane inside a panel.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// What a filled insert cell asks for, and what a row in the rack panel falls back to. The
+    /// decision is one place because the two entrances must not disagree about what a click on a
+    /// plugin means.
+    /// </para>
+    /// <para>
+    /// Returns false when there is no window to open — the plugin left the chain, or it has no
+    /// view — so the caller can fall back to the chain window, whose parameter list is the only
+    /// surface a viewless plugin has.
+    /// </para>
+    /// </remarks>
+    internal bool OpenPluginWindow(string trackKey, string instanceKey)
+    {
+        var stage = FindRow(trackKey)?.Chain.FindSlot(instanceKey)?.Stage;
+
+        switch (stage)
+        {
+            case RemoteVst3PluginStage remote:
+                if (remote.OpenRemoteEditor(out var remoteFailure))
+                {
+                    return true;
+                }
+
+                StatusText = string.IsNullOrWhiteSpace(remoteFailure)
+                    ? "this plugin has no window to open"
+                    : remoteFailure;
+                return false;
+
+            case Vst3PluginStage { Instance: { } instance }:
+                if (_editors.TryGetValue(instanceKey, out var existing))
+                {
+                    existing.SetVisible(true);
+                    return true;
+                }
+
+                var host = new PluginEditorHost();
+                if (host.TryOpen(instance))
+                {
+                    _editors[instanceKey] = host;
+                    return true;
+                }
+
+                StatusText = host.UnavailableReason ?? "this plugin has no window to open";
+                host.Dispose();
+                return false;
+
+            default:
+                return false;
+        }
+    }
+
     /// <summary>The editor opener for one chain.</summary>
     /// <remarks>
     /// The product loads plugins in a child process, so the plugin's own window belongs to that
@@ -2054,42 +2109,8 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     /// </remarks>
     private Action<string> OpenEditorFor(string chainKey) => instanceKey =>
     {
-        var stage = FindRow(chainKey)?.Chain.FindSlot(instanceKey)?.Stage;
-
-        switch (stage)
-        {
-            case RemoteVst3PluginStage remote:
-                if (!remote.OpenRemoteEditor(out var remoteFailure))
-                {
-                    StatusText = string.IsNullOrWhiteSpace(remoteFailure)
-                        ? "this plugin has no window to open"
-                        : remoteFailure;
-                }
-
-                break;
-
-            case Vst3PluginStage { Instance: { } instance }:
-                if (_editors.TryGetValue(instanceKey, out var existing))
-                {
-                    existing.SetVisible(true);
-                    break;
-                }
-
-                var host = new PluginEditorHost();
-                if (!host.TryOpen(instance))
-                {
-                    StatusText = host.UnavailableReason ?? "this plugin has no window to open";
-                    host.Dispose();
-                    break;
-                }
-
-                _editors[instanceKey] = host;
-                break;
-
-            default:
-                StatusText = "this plugin has no window to open";
-                break;
-        }
+        // The same decision a filled insert cell makes, through the same code.
+        OpenPluginWindow(chainKey, instanceKey);
     };
 
     private Action<string> CloseEditorFor(string chainKey) => instanceKey =>

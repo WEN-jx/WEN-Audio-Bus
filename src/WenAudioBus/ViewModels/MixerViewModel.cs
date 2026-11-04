@@ -191,6 +191,11 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         // a lot of work away from that.
         _discovery.SessionVolumeObserved += OnSessionVolumeObserved;
 
+        // Armed by the first gesture of a drag and disarmed by the last settle pass: an
+        // application that never touches its volume never wakes it.
+        _settleTimer = new System.Threading.Timer(
+            SettleGesturePins, null, System.Threading.Timeout.Infinite, System.Threading.Timeout.Infinite);
+
         // The restore coordinator sees the same model the UI does. It is
         // subscribed after Refresh so the rows are already up to date when it
         // decides whether an application still needs its saved value applied.
@@ -1452,27 +1457,84 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         if (external && !onPin)
         {
             // The application took its level back — its own slider, the Windows volume mixer.
-            // Three things, in this order, here rather than at the next reconcile pass:
             //
-            // 1. Adopt the level as the user's wish, so the slider does what it says: the graph
-            //    carries the application at this level times its fader, while the session goes
-            //    back onto the pin underneath.
-            // 2. Stand the processed copy down for the instant the write needs. The frames in
-            //    flight carry a scale no one gain undoes — a block divided by the wrong one is
-            //    the bang a volume slider turns into crackle. The application's own untouched
-            //    copy carries the moment, at exactly the level just adopted.
-            // 3. Write the pin back now. Until it lands, the untouched copy reaches the speakers
-            //    alongside the processed one; the next reconcile pass is seconds away, and a
-            //    slider drag produces a stream of these.
+            // The application's copy carries the drag. For as long as the slider is moving, the
+            // session stays where the application put it and the processed copy stands down: each
+            // step of the drag is then the application's own small step, carried end to end by the
+            // one path that has no seam in it. Writing the pin back here instead — the old
+            // behaviour — cut the application's copy off at every step, milliseconds after it
+            // started, and gave the moment to a processed copy whose capture still held frames at
+            // the old level; that handoff, once per step, is the crackle a drag used to make.
+            //
+            // The pin is written once the slider has been still for a moment, by the settle pass
+            // below. The stand-down's expiry is the backstop for a settle that never comes.
             engine.SetExternalLevel(key, volume);
-            engine.SuppressForRepin(key);
-            _discovery.TrySetSessionVolume(instanceId, AudioEngine.SessionCeiling);
+            engine.SuppressForRepin(key, HandoffGuardMilliseconds * 2);
+            _gestureAt[instanceId] = Environment.TickCount64;
+            _settleTimer.Change(SettleTickMilliseconds, SettleTickMilliseconds);
         }
         else if (onPin)
         {
             // The pin holds again — WEN's own echo, or nothing ever left it. The processed copy
-            // comes back; the expiry in the engine is only ever a backstop.
+            // comes back through the engine's drain: the frames the capture still holds from the
+            // application's level are waited out before the track's gain is allowed back up, which
+            // is what keeps the resume from dividing a stale frame by the pin.
             engine.ResumeAfterRepin(key);
+        }
+    }
+
+    /// <summary>How long a slider must be still before its session is put back on the pin.</summary>
+    private const int SettleMilliseconds = 250;
+
+    /// <summary>How often the settle pass looks for sliders that have gone quiet.</summary>
+    private const int SettleTickMilliseconds = 100;
+
+    /// <summary>How long after a gesture the reconcile pass leaves the session alone.</summary>
+    private const int HandoffGuardMilliseconds = 600;
+
+    /// <summary>The moment each carried session was last seen taking its level back.</summary>
+    /// <remarks>
+    /// Written on the session callback thread, read by the settle timer and the reconcile pass;
+    /// the tick count is the only clock all three share without a hop.
+    /// </remarks>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> _gestureAt = new();
+
+    /// <summary>
+    /// Puts sessions whose sliders have gone quiet back on the pin, one handoff per drag.
+    /// </summary>
+    /// <remarks>
+    /// A lazily armed low-frequency timer, so an application that never touches its volume never
+    /// wakes it. The write is the same one the reconcile pass makes and carries the same event
+    /// context, so its echo arrives as WEN's own and the engine drains the resume behind it.
+    /// </remarks>
+    private readonly System.Threading.Timer _settleTimer;
+
+    private void SettleGesturePins(object? state)
+    {
+        long now = Environment.TickCount64;
+
+        foreach (var pair in _gestureAt)
+        {
+            if (now - pair.Value < SettleMilliseconds)
+            {
+                continue;
+            }
+
+            // The remove races a fresh gesture only in the window where the gesture is rewriting
+            // the entry anyway; losing the race means the next gesture re-arms the timer.
+            if (!_gestureAt.TryRemove(pair.Key, out _))
+            {
+                continue;
+            }
+
+            // A session that has gone — the application closed, or stopped being carried —
+            // answers false, and nothing else happens.
+            _discovery.TrySetSessionVolume(pair.Key, AudioEngine.SessionCeiling);
+        }
+
+        if (_gestureAt.IsEmpty)
+        {
+            _settleTimer.Change(System.Threading.Timeout.Infinite, System.Threading.Timeout.Infinite);
         }
     }
 
@@ -1653,7 +1715,14 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
                 _discovery.TrySetSessionMute(session.InstanceId, false);
             }
 
-            if (session.Volume > AudioEngine.SessionCeiling * 4f)
+            // A slider that moved a moment ago is still being carried by its own application's
+            // copy; writing the pin here would hand the moment back mid-drag, with the capture
+            // still holding frames at the application's level — the same crackle the settle pass
+            // exists to avoid, only from the other direction. The settle pass owns the handoff.
+            bool gestureRecent = _gestureAt.TryGetValue(session.InstanceId, out long at)
+                && Environment.TickCount64 - at < HandoffGuardMilliseconds;
+
+            if (!gestureRecent && session.Volume > AudioEngine.SessionCeiling * 4f)
             {
                 // A real level appears while WEN is carrying this application: its own volume
                 // slider, the Windows mixer, or a snapshot restore. It is put back on the pin and
@@ -2112,6 +2181,7 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
 
         _disposed = true;
 
+        _settleTimer.Dispose();
         _discovery.ReconcilePassed -= OnReconcilePassed;
 
         // Stop the audio path and hand every carried application back before anything else is

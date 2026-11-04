@@ -95,36 +95,115 @@ internal static class VolumeGestureChecks
 
         yield return new TestCase(
             "V3-AU-PIN-005",
-            "A volume gesture re-pins the session now, adopts the level, and stands the copy down",
+            "A volume gesture is carried by the application's own copy, and the pin is written once the slider is still",
             CaseKind.Static,
             "The handler that runs on the session-callback thread, the moment a carried application moves its own volume.",
-            "Read MixerViewModel's OnSessionVolumeObserved and the event that feeds it.",
-            "The external change adopts the level, stands the processed copy down for the write, and writes the pin on this thread; the event distinguishes WEN's own echo from the application's gesture.",
+            "Read MixerViewModel's OnSessionVolumeObserved, the settle pass it arms, and the engine's resume.",
+            "The external change adopts the level and stands the processed copy down for the whole drag; the pin is not written on that thread — a settle pass writes it once the slider has been still, and the resume behind the pin's echo waits out the capture's drain. The event distinguishes WEN's own echo from the application's gesture.",
             ctx =>
             {
                 var discovery = V3PluginChecks.Source(ctx, "Core", "Audio", "AudioSessionDiscovery.cs");
                 var mixer = V3PluginChecks.Source(ctx, "ViewModels", "MixerViewModel.cs");
+                var engine = V3PluginChecks.Source(ctx, "Core", "Audio", "AudioEngine.cs");
 
-                string[] needles =
+                // The gesture handler must not write the pin where it used to: that write, once
+                // per step of a drag, is the crackle this whole case is about.
+                string handlerBody = ExtractMethod(mixer, "OnSessionVolumeObserved");
+
+                string[] gesturePath =
                 [
                     "engine.SetExternalLevel(key, volume)",
-                    "engine.SuppressForRepin(key)",
-                    "_discovery.TrySetSessionVolume(instanceId, AudioEngine.SessionCeiling)",
-                    "engine.ResumeAfterRepin(key)",
+                    "engine.SuppressForRepin(key, HandoffGuardMilliseconds * 2)",
+                    "_gestureAt[instanceId] = Environment.TickCount64",
                 ];
 
-                var missing = needles.Where(needle =>
-                        discovery?.Contains(needle) != true && mixer?.Contains(needle) != true)
+                string[] settlePath =
+                [
+                    "SettleGesturePins",
+                    "SettleMilliseconds",
+                    "_discovery.TrySetSessionVolume(pair.Key, AudioEngine.SessionCeiling)",
+                ];
+
+                string[] resumePath =
+                [
+                    "drainMilliseconds",
+                    "track.SuppressUntilTicks > Environment.TickCount64",
+                ];
+
+                string[] enginePath =
+                [
+                    "GainNow",
+                    "SlewUpCoefficient",
+                    "SlewDownCoefficient",
+                ];
+
+                var missing = gesturePath.Concat(settlePath).Concat(resumePath).Concat(enginePath)
+                    .Where(needle =>
+                        discovery?.Contains(needle) != true
+                        && mixer?.Contains(needle) != true
+                        && engine?.Contains(needle) != true)
                     .ToList();
+
+                bool pinNotWrittenInHandler =
+                    handlerBody is null
+                    || !handlerBody.Contains("_discovery.TrySetSessionVolume(instanceId", StringComparison.Ordinal);
 
                 bool originRaised = (discovery?.Contains("eventContext != SessionVolumeControl.WenEventContext") ?? false)
                     && (discovery?.Contains("SessionVolumeObserved?.Invoke") ?? false);
 
-                return missing.Count == 0 && originRaised
-                    ? CaseVerdict.Pass("the gesture is adopted, stood down, and re-pinned on the callback thread")
+                return missing.Count == 0 && pinNotWrittenInHandler && originRaised
+                    ? CaseVerdict.Pass("the drag is carried end to end; the pin is written once, after the slider is still")
                     : CaseVerdict.Fail("missing: " + string.Join(", ",
-                        missing.Concat(originRaised ? [] : ["the event does not tell WEN's echo from a gesture"])));
+                        missing.Concat(pinNotWrittenInHandler ? [] : ["the handler still writes the pin mid-drag"])
+                            .Concat(originRaised ? [] : ["the event does not tell WEN's echo from a gesture"])));
             });
+    }
+
+    /// <summary>
+    /// The body of one method of a source file, braces included, or null when the name is not there.
+    /// </summary>
+    /// <remarks>
+    /// A loose brace-count scan rather than a parse: the verifier reads files that will not compile
+    /// in its own project, and the only question asked here is whether one call appears between
+    /// one method's braces.
+    /// </remarks>
+    private static string? ExtractMethod(string? source, string name)
+    {
+        if (source is null)
+        {
+            return null;
+        }
+
+        int at = source.IndexOf(name + "(", StringComparison.Ordinal);
+        if (at < 0)
+        {
+            return null;
+        }
+
+        int open = source.IndexOf('{', at);
+        if (open < 0)
+        {
+            return null;
+        }
+
+        int depth = 0;
+        for (int i = open; i < source.Length; i++)
+        {
+            if (source[i] == '{')
+            {
+                depth++;
+            }
+            else if (source[i] == '}')
+            {
+                depth--;
+                if (depth == 0)
+                {
+                    return source[open..i];
+                }
+            }
+        }
+
+        return null;
     }
 
     private static bool NearlyEqual(float a, float b) => Math.Abs(a - b) <= Math.Max(a, b) * 1e-4f;

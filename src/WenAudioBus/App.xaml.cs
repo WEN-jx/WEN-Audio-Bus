@@ -787,6 +787,16 @@ public partial class App : Application
             return;
         }
 
+        // The plugin's own window, first and alone. A click on a filled insert cell names one
+        // plugin; the chain behind it is a different question the user did not ask. The rack
+        // window only opens when there is no window to show — the plugin left the chain, or it
+        // has no view — and then it is the useful thing to show, because the parameter list
+        // underneath the row is the only surface a viewless plugin has.
+        if (rack.OpenPluginWindow(trackKey, instanceKey))
+        {
+            return;
+        }
+
         if (_rackWindow is null)
         {
             _rackWindow = new PluginRackWindow(rack, trackKey);

@@ -475,13 +475,21 @@ internal sealed class AudioEngine : IDisposable
     }
 
     /// <summary>Ends a stand-down: the pin holds again, the processed copy comes back.</summary>
-    public void ResumeAfterRepin(string key)
+    public void ResumeAfterRepin(string key, int drainMilliseconds = 20)
     {
         lock (_active)
         {
             if (_active.TryGetValue(key, out var track))
             {
-                track.SuppressUntilTicks = 0;
+                // Only a track that is standing down needs the drain. The pin's echo is the moment
+                // the application's own copy went quiet; the capture keeps handing back frames
+                // rendered at the application's level for as long as its buffer holds them, and a
+                // frame like that divided by the pin is a burst. The drain is the price of waiting
+                // those frames out, and it is only ever paid behind a stand-down.
+                if (track.SuppressUntilTicks > Environment.TickCount64)
+                {
+                    track.SuppressUntilTicks = Environment.TickCount64 + Math.Max(0, drainMilliseconds);
+                }
             }
         }
     }
@@ -770,59 +778,90 @@ internal sealed class AudioEngine : IDisposable
     {
         int samples = frames * channels;
 
-        // A pin write in flight: the frames in this block carry at least two different scales,
-        // and no single gain undoes them. Stand down for the instant — the application's own copy
-        // carries it at the level just adopted — and come back when the pin reports home.
-        if (track.SuppressUntilTicks > Environment.TickCount64)
+        // A handoff in flight: the frames between the application taking its level back and the
+        // capture settling on the pin carry a scale no one gain undoes — the application's own
+        // copy carries that moment, at the level just adopted. The stand-down is a fast ramp down
+        // rather than a cut, so the seam where the application's copy takes over has no edge.
+        bool standingDown = track.SuppressUntilTicks > Environment.TickCount64;
+        float target = 0f;
+
+        if (!standingDown)
         {
-            Array.Clear(buffer, 0, samples);
-            return 0f;
+            // The level is two wishes multiplied: WEN's fader (the number the control plane asks
+            // for) and the application's own slider, adopted when it moved while carried.
+            target = RestoreGainFor(track.Volume, track.ExternalLevel, track.SessionVolume);
+
+            if (target > 1f)
+            {
+                float peak = 0f;
+                for (int i = 0; i < samples; i++)
+                {
+                    float value = Math.Abs(buffer[i]);
+                    if (value > peak)
+                    {
+                        peak = value;
+                    }
+                }
+
+                if (peak > 0f)
+                {
+                    float cap = MaxBlockPeak / peak;
+                    if (target > cap)
+                    {
+                        target = cap;
+                    }
+                }
+            }
         }
 
-        // The level is two wishes multiplied: WEN's fader (the number the control plane asks
-        // for) and the application's own slider, adopted when it moved while carried.
-        float gain = RestoreGainFor(track.Volume, track.ExternalLevel, track.SessionVolume);
+        // The asked-for gain arrives as steps — the three numbers behind it change on three
+        // different clocks — and a step applied to a non-silent block is a click, which is what
+        // a volume slider was turning into. So the applied gain slews: down fast, because a
+        // stand-down is only useful if it is nearly immediate; up over a few milliseconds, so a
+        // resume fades the track back in behind the application's copy going quiet. When the
+        // numbers hold still the slew converges and the loop below degenerates to the constant
+        // multiply it replaced.
+        float gain = track.GainNow;
+        float coefficient = target < gain ? SlewDownCoefficient : SlewUpCoefficient;
 
-        if (Math.Abs(gain - 1f) < 1e-4f)
+        if (Math.Abs(target - gain) < 1e-4f)
         {
-            return 1f;
-        }
-
-        if (gain > 1f)
-        {
-            float peak = 0f;
             for (int i = 0; i < samples; i++)
             {
-                float value = Math.Abs(buffer[i]);
-                if (value > peak)
-                {
-                    peak = value;
-                }
-            }
-
-            if (peak > 0f)
-            {
-                float cap = MaxBlockPeak / peak;
-                if (gain > cap)
-                {
-                    gain = cap;
-                }
+                buffer[i] *= gain;
             }
         }
-
-        // Deliberately not ramped, unlike a fader. This gain exists to cancel the divisor, and the
-        // divisor and the captured level change together — the session took its volume back and the
-        // capture got louder by exactly that factor in the same breath. A step here cancels a step
-        // there and the product does not move; a ramp here would leave the step in the capture
-        // uncancelled for the length of the ramp, which is the bang. Smoothing belongs on the fader,
-        // where the change is the user's and nothing is cancelling it.
-        for (int i = 0; i < samples; i++)
+        else
         {
-            buffer[i] *= gain;
+            for (int i = 0; i < samples; i++)
+            {
+                gain += (target - gain) * coefficient;
+                buffer[i] *= gain;
+            }
+
+            track.GainNow = gain;
+            return gain;
         }
 
+        track.GainNow = gain;
         return gain;
     }
+
+    /// <summary>
+    /// The per-sample slew toward a smaller gain: about 1.5 ms, so a stand-down is essentially
+    /// immediate without the hard edge a single-block cut would leave.
+    /// </summary>
+    private float SlewDownCoefficient =>
+        1f - MathF.Exp(-1000f / (1.5f * Math.Max(1, _sampleRate)));
+
+    /// <summary>
+    /// The per-sample slew toward a larger gain: about 8 ms, fast enough that a fader feels
+    /// immediate, slow enough that a resume fades in instead of stepping.
+    /// </summary>
+    private float SlewUpCoefficient =>
+        1f - MathF.Exp(-1000f / (8f * Math.Max(1, _sampleRate)));
+
+    private int _sampleRate = 48000;
 
     /// <summary>The loudest a restored block is allowed to leave, so one stale divisor cannot clip.</summary>
     private const float MaxBlockPeak = 2f;
@@ -918,6 +957,7 @@ internal sealed class AudioEngine : IDisposable
             {
                 // Capture and render share one format by construction: the device's.
                 _mix.SetFormat(DspFormat.Create(format.SampleRate, format.Channels, BlockFrames));
+                _sampleRate = format.SampleRate;
                 _mix.SetTrackBuffer(BlockFrames);
                 _mix.Replan();
             }
@@ -1409,6 +1449,26 @@ internal sealed class AudioEngine : IDisposable
         /// own instead of staying silent behind a failed write.
         /// </remarks>
         public long SuppressUntilTicks { get; set; }
+
+        /// <summary>
+        /// The gain this track's last sample left at, so the next block's gain can arrive there
+        /// rather than step there.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// The restore gain is decided by three numbers that change on three different clocks —
+        /// the fader on the UI thread, the adopted level and the divisor on the session callback
+        /// thread, the capture's own scale on the device's. No two of them move together, so the
+        /// gain this path asks for can step between blocks, and a step applied to a non-silent
+        /// block is a click. This field is where the path slews instead: each sample moves the
+        /// applied gain toward the asked-for one, so any step becomes a short ramp.
+        /// </para>
+        /// <para>
+        /// It starts at zero, so a track that has just begun carrying fades its first block in
+        /// rather than arriving at full gain mid-stream.
+        /// </para>
+        /// </remarks>
+        public float GainNow { get; set; }
 
         /// <summary>
         /// Why this track is being skipped, or null when it is taking part.
