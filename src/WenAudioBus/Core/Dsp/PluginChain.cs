@@ -122,6 +122,33 @@ internal sealed class PluginChain : IDisposable
     /// </summary>
     public long Revision => _revision;
 
+    /// <summary>
+    /// Whether the engine this chain was last handed to holds the chain as it is now.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Both revisions, not just the structural one: a new plugin needs a re-attach, a bypassed one
+    /// only needs re-preparing, and a chain that is behind on either is a chain whose latest edit
+    /// is not in the audio. That is the state a user describes as "the plugin does nothing", and
+    /// until this existed there was no way to ask the question from outside.
+    /// </para>
+    /// <para>
+    /// Read-only and control-plane: it takes the chain's own gate but changes nothing, so a
+    /// diagnostic can ask as often as it likes.
+    /// </para>
+    /// </remarks>
+    public bool IsAttached
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _appliedStructuralRevision == _structuralRevision
+                    && _appliedRevision == _revision;
+            }
+        }
+    }
+
     /// <summary>The chain's own latency in frames: the sum over the stages that take part.</summary>
     /// <remarks>
     /// Matches the engine's rule exactly for a chain with no faulted stage. A faulted stage is taken

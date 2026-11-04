@@ -236,6 +236,7 @@ internal static class VerifyRunner
         cases.AddRange(V3IndexChecks.All());
         cases.AddRange(V3MixerChecks.All());
         cases.AddRange(V3RoutingChecks.All());
+        cases.AddRange(PluginLivenessChecks.All());
         cases.AddRange(V3InputChecks.All());
         cases.AddRange(V3RackUiChecks.All());
         cases.AddRange(V3PluginP0Checks.All());

@@ -5,6 +5,8 @@ using WenAudioBus.Core;
 using WenAudioBus.Core.Apps;
 using WenAudioBus.Core.Audio;
 using WenAudioBus.Core.Audio.Wasapi;
+using WenAudioBus.Core.Diagnostics;
+using WenAudioBus.Core.Dsp;
 using WenAudioBus.Core.Localization;
 using WenAudioBus.Core.Settings;
 
@@ -147,6 +149,31 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     /// <summary>Guards <see cref="SyncAudio"/> against re-entry from a row it is updating.</summary>
     private bool _syncing;
 
+    /// <summary>
+    /// What each carried strip's plugins were last seen doing, and whether a remedy was tried.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Kept between passes rather than recomputed on demand for two reasons: the strip's note is
+    /// written by the same pass that discovers the state, and a fault that the host has already
+    /// tried to fix three times has to be remembered as such, or the retry becomes a loop that
+    /// flushes every delay line once a second.
+    /// </para>
+    /// <para>
+    /// Touch only from the dispatcher: the timer, the note pass and the remedy all run there.
+    /// </para>
+    /// </remarks>
+    private readonly Dictionary<string, LivenessReport> _liveness = new(StringComparer.Ordinal);
+
+    /// <summary>How many times a strip's fault has been remedied, and when it last happened.</summary>
+    private readonly Dictionary<string, (DateTime At, int Count)> _remedied = new(StringComparer.Ordinal);
+
+    /// <summary>What was wrong before the host repaired it, kept briefly so the repair is visible.</summary>
+    private readonly Dictionary<string, (DateTime At, string Text)> _mended = new(StringComparer.Ordinal);
+
+    /// <summary>After this many failures in a row the host stops retrying and keeps saying why.</summary>
+    private const int RemedyAttemptLimit = 3;
+
     private string _startupStatus = "unknown";
 
     public MixerViewModel(Dispatcher dispatcher, SettingsStore settings)
@@ -191,6 +218,14 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         Snapshots = new MixerSnapshotLibraryViewModel(
             this,
             MixerSnapshotStore.Load(_settings.DataDirectory));
+
+        // The plugin self-check. A strip whose chain never reached the engine, or whose plugin
+        // faulted out, looks exactly like a working one. It deliberately has no timer of its own:
+        // the product's budget of four is a promise about what runs while the app is idle, and a
+        // fifth one-second tick would spend it on a check that only changes when something else
+        // changes. So it rides the passes that already exist - a chain edit, a fault, and the
+        // session reconcile - which is also why it can never be the reason the app wakes up.
+        _discovery.ReconcilePassed += OnReconcilePassed;
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -1152,7 +1187,27 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         if (e.PropertyName == nameof(PluginRackViewModel.GraphText))
         {
             RefreshChainSummaries();
+
+            // The chain just changed shape, which is one of the two moments a plugin can leave the
+            // audio path without anything else noticing.
+            CheckPlugins();
         }
+    }
+
+    /// <summary>
+    /// The self-check's slow net: the reconcile pass already walks every session every ten
+    /// seconds, so a chain that broke on its own is noticed within that window without a clock of
+    /// its own.
+    /// </summary>
+    private void OnReconcilePassed()
+    {
+        if (_dispatcher.CheckAccess())
+        {
+            CheckPlugins();
+            return;
+        }
+
+        _dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(CheckPlugins));
     }
 
     /// <summary>Writes a channel strip's gain through to its chain row.</summary>
@@ -1339,10 +1394,9 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
 
                 // A chain that was asked for and not delivered is the one thing the user cannot
                 // hear the difference of: the rack is full, the sound is untouched. The strip says
-                // so instead of leaving them to guess.
-                row.ChainNote = carried || !wanted.Contains(row.Key)
-                    ? string.Empty
-                    : Strings.Current["Tip.NotCarried"];
+                // so instead of leaving them to guess. The same line carries the self-check's
+                // verdict for a strip that is carried but whose plugins are not in the path.
+                row.ChainNote = NoteFor(row.Key, carried, wanted.Contains(row.Key));
             }
 
             if (active.Count == 0)
@@ -1356,6 +1410,11 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
 
             Raise(nameof(DiagnosticsText));
             Raise(nameof(MasterTapText));
+
+            // The set of carried strips has just been decided, so the verdict can be written in the
+            // same pass: an application picked up with a chain already broken says so at once
+            // instead of at the next reconcile.
+            CheckPlugins();
         }
         finally
         {
@@ -1731,7 +1790,198 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
             // The note is composed into the diagnostics text on read, so the read has to be
             // invalidated; without this the reason would be recorded and never shown.
             Raise(nameof(DiagnosticsText));
+
+            // A fault is the one moment the self-check is known to have something to find, so it
+            // runs now rather than waiting for the reconcile pass. That is what turns "the plugin
+            // stopped working" into "the plugin threw, it has been put back".
+            CheckPlugins();
         }));
+    }
+
+    /// <summary>
+    /// Runs the plugin self-check over every carried strip, remedies what it can, and says so.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The question this answers is not "does the plugin sound right" - that needs a known signal
+    /// and the only signal available is the user's own music. It is "is the plugin in the audio path
+    /// at all", which is the failure the user actually reports: the rack is full, the controls move,
+    /// and the sound is untouched. Every case in <see cref="LivenessCause"/> is a way that has
+    /// happened here, and each one needs a different answer.
+    /// </para>
+    /// <para>
+    /// The pass is deliberately limited to strips WEN is carrying. A strip that is not carried is
+    /// already reported by the note the sync pass writes, and its chain cannot be the problem:
+    /// the audio never reaches it.
+    /// </para>
+    /// </remarks>
+    private void CheckPlugins()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        var mix = Plugins.Mix;
+        foreach (var key in _carried)
+        {
+            if (!_rows.TryGetValue(key, out var row) || mix.FindTrack(key) is not { } track)
+            {
+                continue;
+            }
+
+            var report = PluginLiveness.Inspect(key, track);
+
+            if (report.IsRemediable && TryRemedy(key, track, report) is { } after)
+            {
+                report = after;
+            }
+
+            if (!_liveness.TryGetValue(key, out var previous) || previous.Cause != report.Cause)
+            {
+                _liveness[key] = report;
+                row.ChainNote = NoteFor(key, carried: true, wanted: true);
+            }
+        }
+
+        // A strip that stopped being carried has no verdict to keep: the next time it is carried
+        // the check runs again, and until then its entry would only be a slow leak in a session
+        // that opens and closes applications all day.
+        if (_liveness.Count > _carried.Count)
+        {
+            foreach (var key in _liveness.Keys.Where(k => !_carried.Contains(k)).ToArray())
+            {
+                _liveness.Remove(key);
+                _mended.Remove(key);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Applies one report's remedy, at most a few times, and only when the last try is old enough.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The limits are not politeness. A remedy flushes delay lines, so retrying one that never
+    /// works would turn a silent fault into a click every second - a worse failure than the one
+    /// being fixed, and one the user would blame on the plugin. After three consecutive failures
+    /// the strip keeps the reason instead, which is the honest end state: something is broken that
+    /// only the user can fix, by replacing the plugin or restarting WEN.
+    /// </para>
+    /// <para>
+    /// A remedy that works resets the count, so a plugin that faults once an hour is retried once
+    /// an hour rather than being given up on.
+    /// </para>
+    /// </remarks>
+    private LivenessReport? TryRemedy(string key, DspTrack track, LivenessReport report)
+    {
+        DateTime now = DateTime.UtcNow;
+        int attempts = 0;
+
+        if (_remedied.TryGetValue(key, out var last))
+        {
+            attempts = last.Count;
+            bool givenUp = attempts >= RemedyAttemptLimit
+                && now - last.At < TimeSpan.FromMinutes(1);
+            bool tooSoon = now - last.At < TimeSpan.FromSeconds(2);
+
+            if (givenUp || tooSoon)
+            {
+                return null;
+            }
+        }
+
+        var after = ApplyUnderGate(report, track);
+        _remedied[key] = (now, after.IsFault ? attempts + 1 : 0);
+
+        if (!after.IsFault)
+        {
+            // A remedy that worked is worth one sentence, because the badge simply disappearing is
+            // indistinguishable from the user not having looked at the right moment.
+            _liveness[key] = after;
+            _mended[key] = (now, ShortCause(report.Cause));
+        }
+
+        return after;
+    }
+
+    /// <summary>
+    /// Applies a remedy with the audio gate held, because a remedy is a structural edit.
+    /// </summary>
+    /// <remarks>
+    /// Re-attaching the chain alone would be safe without the gate - the engine publishes its stage
+    /// array with an atomic write, and that is why a refresh can never leave the render thread
+    /// holding half a chain. Resetting a faulted stage is a different matter: it calls into the
+    /// stage, and a stage that is halfway through a block must not be reset under itself. The gate
+    /// is the same one every other structural edit takes, so this cannot deadlock against them.
+    /// </remarks>
+    private static LivenessReport ApplyUnderGate(LivenessReport report, DspTrack track)
+    {
+        lock (DspProcessGate.Gate)
+        {
+            return PluginLiveness.Remedy(report, track);
+        }
+    }
+
+    /// <summary>
+    /// The one line a strip shows, in priority order: not carried, then a plugin fault, then the
+    /// record of a fault the host just repaired.
+    /// </summary>
+    private string NoteFor(string key, bool carried, bool wanted)
+    {
+        if (!carried)
+        {
+            return wanted ? Strings.Current["Tip.NotCarried"] : string.Empty;
+        }
+
+        if (_liveness.TryGetValue(key, out var report) && report.IsFault)
+        {
+            return Describe(report);
+        }
+
+        if (_mended.TryGetValue(key, out var mended)
+            && DateTime.UtcNow - mended.At < TimeSpan.FromSeconds(5))
+        {
+            return string.Format(Strings.Current["Tip.LivenessMended"], mended.Text);
+        }
+
+        return string.Empty;
+    }
+
+    /// <summary>Turns a report into the sentence a user can act on.</summary>
+    private static string Describe(LivenessReport report)
+    {
+        var strings = Strings.Current;
+        string subject = report.Subject ?? "插件";
+
+        // The stage's own words are evidence, not decoration: a plugin that says why it failed is
+        // the only one that can. Bracketed so an empty detail leaves no stray punctuation.
+        string detail = string.IsNullOrWhiteSpace(report.Detail)
+            ? string.Empty
+            : "（" + report.Detail + "）";
+
+        return report.Cause switch
+        {
+            LivenessCause.Faulted => string.Format(strings["Tip.LivenessFaulted"], subject, detail),
+            LivenessCause.NotAttached => strings["Tip.LivenessNotAttached"],
+            LivenessCause.BridgeDead => string.Format(strings["Tip.LivenessBridgeDead"], subject),
+            LivenessCause.PluginFailed => string.Format(strings["Tip.LivenessPluginFailed"], subject, detail),
+            _ => string.Empty,
+        };
+    }
+
+    /// <summary>The short form of a cause, for the note that records a repair.</summary>
+    private static string ShortCause(LivenessCause cause)
+    {
+        var strings = Strings.Current;
+        return cause switch
+        {
+            LivenessCause.Faulted => strings["Liveness.Cause.Faulted"],
+            LivenessCause.NotAttached => strings["Liveness.Cause.NotAttached"],
+            LivenessCause.BridgeDead => strings["Liveness.Cause.BridgeDead"],
+            LivenessCause.PluginFailed => strings["Liveness.Cause.PluginFailed"],
+            _ => string.Empty,
+        };
     }
 
     /// <summary>
@@ -1826,6 +2076,8 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         }
 
         _disposed = true;
+
+        _discovery.ReconcilePassed -= OnReconcilePassed;
 
         // Stop the audio path and hand every carried application back before anything else is
         // torn down: while the engine is running, those sessions are relying on WEN to be audible.

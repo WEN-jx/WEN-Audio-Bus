@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using WenAudioBus.Core.Dsp;
+using WenAudioBus.Core.Localization;
 using WenAudioBus.Core.Plugins;
 using WenAudioBus.Core.Plugins.Bridge;
 
@@ -535,6 +536,33 @@ internal sealed class PluginChainViewModel : INotifyPropertyChanged
     /// <summary>How many times the engine has contained a plugin fault.</summary>
     public int FaultCount => _engine?.FaultCount ?? 0;
 
+    /// <summary>Whether a plugin is out of this chain right now because it threw.</summary>
+    public bool HasFault => _engine is { FaultedStageCount: > 0 };
+
+    /// <summary>
+    /// The line the rack shows when a plugin has been taken out of the path, and which one.
+    /// </summary>
+    /// <remarks>
+    /// The count used to be kept and never shown, which left "the plugin stopped doing anything"
+    /// looking exactly like "the plugin is subtle". The number of faults is not the interesting
+    /// part; the fact that something is out of the audio is.
+    /// </remarks>
+    public string FaultText
+    {
+        get
+        {
+            if (_engine is not { FaultedStageCount: > 0 } engine)
+            {
+                return string.Empty;
+            }
+
+            string line = string.Format(Strings.Current["Rack.FaultLine"], engine.FaultedStageCount);
+            return engine.LastFaultedStage is { Length: > 0 } name
+                ? line + "（" + name + "）"
+                : line;
+        }
+    }
+
     /// <summary>A status line for load failures and refusals.</summary>
     public string StatusText
     {
@@ -600,6 +628,8 @@ internal sealed class PluginChainViewModel : INotifyPropertyChanged
         Raise(nameof(EngineState));
         Raise(nameof(EngineStateText));
         Raise(nameof(FaultCount));
+        Raise(nameof(HasFault));
+        Raise(nameof(FaultText));
         Raise(nameof(TotalLatencyFrames));
         Raise(nameof(TotalLatencyText));
         Raise(nameof(AllLatencyKnown));
@@ -790,6 +820,8 @@ internal sealed class PluginChainViewModel : INotifyPropertyChanged
         Raise(nameof(EngineState));
         Raise(nameof(EngineStateText));
         Raise(nameof(FaultCount));
+        Raise(nameof(HasFault));
+        Raise(nameof(FaultText));
         _changed?.Invoke();
     }
 

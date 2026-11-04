@@ -335,6 +335,10 @@
                                 <Run Text="  ·  " />
                                 <Run Text="{Binding SelectedChain.Chain.EngineStateText, Mode=OneWay}" />
                             </TextBlock>
+                            <TextBlock Text="{Binding SelectedChain.Chain.FaultText}" FontSize="9.5"
+                                       Foreground="{DynamicResource WarningBrush}" Margin="0,1,0,0"
+                                       TextTrimming="CharacterEllipsis"
+                                       Visibility="{Binding SelectedChain.Chain.HasFault, Converter={StaticResource BoolToVis}}" />
                         </StackPanel>
 
                         <StackPanel Grid.Column="1" VerticalAlignment="Center">

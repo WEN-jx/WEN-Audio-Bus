@@ -230,6 +230,32 @@ public sealed class Strings : INotifyPropertyChanged
             + "in the audio path: what you hear is still Windows playing it untouched. The usual "
             + "causes are the application holding the device in exclusive mode, playing to a device "
             + "that is not the current default, or a session whose volume Windows does not hand out"),
+        ["Tip.LivenessFaulted"] = new(
+            "{0} 出错后被临时移出了音频通路，其余轨道照常播放，这条轨上剩下的插件也还在工作{1}",
+            "{0} threw and was taken out of the audio path; the other tracks keep playing and the "
+            + "rest of this track's chain still works{1}"),
+        ["Tip.LivenessNotAttached"] = new(
+            "插件链没有接进音频通路，插件此刻不改变声音。WEN 会自己再试，若一直这样，请把这个插件移出再重新加入",
+            "The chain never reached the audio path, so the plugins are not changing the sound. WEN "
+            + "keeps retrying; if it stays this way, remove the plugin and add it again"),
+        ["Tip.LivenessBridgeDead"] = new(
+            "插件 {0} 的宿主进程已退出，它此刻不处理声音。把它移出再重新加入即可恢复",
+            "The host process for {0} has exited, so it is not processing audio. Removing and "
+            + "re-adding the plugin brings it back"),
+        ["Tip.LivenessPluginFailed"] = new(
+            "插件 {0} 报了错，已经停止处理：{1}。把它移出再重新加入即可恢复",
+            "The plugin {0} reported a failure and stopped processing: {1}. Removing and re-adding "
+            + "it brings it back"),
+        ["Tip.LivenessMended"] = new(
+            "插件刚才不在音频通路上（{0}），已经自动接回",
+            "The plugins had dropped out of the audio path ({0}); they have been reconnected"),
+        ["Liveness.Cause.Faulted"] = new("插件出错后被摘掉", "the plugin was taken out after an error"),
+        ["Liveness.Cause.NotAttached"] = new("插件链没有接进通路", "the chain never reached the path"),
+        ["Liveness.Cause.BridgeDead"] = new("插件宿主进程已退出", "the plugin host process had exited"),
+        ["Liveness.Cause.PluginFailed"] = new("插件报错", "the plugin reported a failure"),
+        ["Rack.FaultLine"] = new(
+            "{0} 个插件出错后被移出了音频通路，其余插件照常工作",
+            "{0} plugin(s) were taken out of the audio path after an error; the others keep working"),
         ["Tip.Processing"] = new(
             "WEN 已经把这个应用的声音接过来：原声被压到听不见，你听到的是过完插件链之后的结果。没有这个标记，说明还没接过来，插件不会改变你听到的声音",
             "WEN has taken this application's audio over: the original is lowered out of hearing and "
