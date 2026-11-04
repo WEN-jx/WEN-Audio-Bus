@@ -147,6 +147,24 @@ internal sealed class Vst3PluginStage : DspStage, IDisposable, IBypassableStage,
     /// <summary>Why the slot is unusable, when instantiation failed.</summary>
     public string? Failure => _failure;
 
+    /// <summary>
+    /// Whether <see cref="Process"/> currently does anything at all.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The counterpart of <see cref="Failure"/>, and not the same fact. A stage can be in the chain,
+    /// listed in the rack, carrying a plugin whose editor opens, and still be a pass-through: when
+    /// the format was refused, or the instance was released, Process returns without reading the
+    /// buffer. Nothing downstream can tell that apart from a plugin that simply has a flat setting.
+    /// </para>
+    /// <para>
+    /// Written on whichever thread prepares the chain and read by the diagnostic; a bool load or
+    /// store is atomic, so no torn read is possible, and a one-block staleness is harmless for
+    /// something a human reads in a tooltip.
+    /// </para>
+    /// </remarks>
+    public bool IsPrepared => _prepared;
+
     /// <summary>What the slot currently holds.</summary>
     public PluginSlotState SlotState
     {
@@ -246,12 +264,22 @@ internal sealed class Vst3PluginStage : DspStage, IDisposable, IBypassableStage,
         var instance = _instance;
         if (instance is null)
         {
+            // Said out loud rather than returned from silently: an instance that is gone leaves
+            // the stage in the chain and the rack showing the plugin, and Process then does
+            // nothing at all. "Loaded" and "processing" are different facts, and this is the only
+            // place that can tell them apart.
+            _failure = "the plugin instance is no longer available";
             return;
         }
 
         // The plugin must be told the format before it can report latency or a tail.
         if (!instance.Configure(format))
         {
+            // The reason was already written down by the instance and then dropped here, which is
+            // what made a refused format look identical to a working plugin: the stage stayed in
+            // the chain, Process returned without touching the buffer, and the only symptom was
+            // that the sound never changed. Carrying it up is the whole fix.
+            _failure = instance.ConfigureFailure ?? "the plugin refused the audio format";
             return;
         }
 
@@ -266,6 +294,7 @@ internal sealed class Vst3PluginStage : DspStage, IDisposable, IBypassableStage,
         // engine reads this as evidence 3 and will not leave Tail until this reaches zero.
         _tailBlocksRemaining = _tailBlocksDeclared;
 
+        _failure = null;
         _prepared = true;
     }
 
@@ -434,10 +463,12 @@ internal sealed class Vst3PluginStage : DspStage, IDisposable, IBypassableStage,
 
     /// <inheritdoc />
     /// <remarks>
-    /// Under the process gate, because the value has to be copied into the audio half and the ABI
-    /// does not allow <c>setState</c> while a block is being processed. A parameter change is a
-    /// structural edit to the sound even though it is not a structural edit to the graph, and it
-    /// takes the same gate for the same reason.
+    /// The value goes to the controller and onto the parameter queue the processor reads with the
+    /// next block — the ABI's own channel. It used to be copied as a whole serialised state into
+    /// the processor, which worked only for plugins that accept <c>setState</c> mid-stream, cost a
+    /// full round trip per slider tick, gave up silently above 256 KB, and reset whatever internal
+    /// state the plugin kept. The gate is still taken because the controller call comes from the
+    /// UI thread while a block may be in flight.
     /// </remarks>
     public bool SetParameter(uint id, double normalized)
     {
@@ -448,7 +479,7 @@ internal sealed class Vst3PluginStage : DspStage, IDisposable, IBypassableStage,
 
         lock (DspProcessGate.Gate)
         {
-            return _instance.SetParameterAndApply(id, normalized, out _);
+            return _instance.SetParameter(id, normalized);
         }
     }
 

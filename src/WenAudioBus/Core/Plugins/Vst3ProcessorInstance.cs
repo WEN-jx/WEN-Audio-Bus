@@ -99,6 +99,12 @@ internal sealed class Vst3ProcessorInstance
     private string? _controllerFailure;
     private ManagedComponentHandler? _componentHandler;
 
+    /// <summary>
+    /// The channel a parameter takes to the audio half. Created with the instance because the
+    /// processor reads it every block and it must never be missing.
+    /// </summary>
+    private readonly ManagedParameterChanges _parameterChanges = new();
+
     private int _channels;
     private int _maxBlockFrames;
     private int _latencySamples;
@@ -419,6 +425,11 @@ internal sealed class Vst3ProcessorInstance
         }
 
         var handler = new ManagedComponentHandler();
+
+        // An edit made in the plugin's own window reaches the sound the same way one made in the
+        // parameter list does: the value goes on the block queue. Without this the plugin's window
+        // is a control that only the plugin can hear.
+        handler.Edited = (id, value) => _parameterChanges.Add(id, value);
 
         try
         {
@@ -751,6 +762,11 @@ internal sealed class Vst3ProcessorInstance
                 NumOutputs = 1,
                 Inputs = _inputBusBuffer,
                 Outputs = _outputBusBuffer,
+
+                // The only channel a parameter has into the processor. Handing over null - which
+                // this used to do for every block - means "nothing changed this block", so a value
+                // written to the controller reached the display and stopped there.
+                InputParameterChanges = _parameterChanges.Pointer,
             };
 
             Marshal.StructureToPtr(processData, _processDataBuffer, false);
@@ -777,6 +793,12 @@ internal sealed class Vst3ProcessorInstance
         {
             // The audio thread must never see a managed exception leave a plugin call.
             return Vst3ProcessOutcome.Faulted(0, $"{ex.GetType().Name}: {ex.Message}");
+        }
+        finally
+        {
+            // The block has consumed them. Keeping them would replay an old value on every block
+            // and quietly overwrite whatever the plugin's own editor does next.
+            _parameterChanges.Clear();
         }
     }
 
@@ -947,17 +969,38 @@ internal sealed class Vst3ProcessorInstance
         }
     }
 
-    /// <summary>Sets one parameter's normalised value.</summary>
+    /// <summary>Sets one parameter's normalised value, so that the sound follows it.</summary>
+    /// <remarks>
+    /// <para>
+    /// Two halves, and both are required. The controller is told the value, which is what the
+    /// parameter list, the plugin's own editor and a later state capture all read. The processor
+    /// is told through <see cref="ManagedParameterChanges"/>, which is the only path that reaches
+    /// the audio. Writing just the controller — what a host that leaves
+    /// <c>inputParameterChanges</c> null is doing — produces a control that moves and a sound that
+    /// does not, and there is no error to notice it by.
+    /// </para>
+    /// <para>
+    /// The change is queued even when the controller call fails: a plugin whose editing half is
+    /// missing can still be told what to do by the half that makes the sound.
+    /// </para>
+    /// </remarks>
     public bool SetParameter(uint id, double value)
     {
+        if (_disposed)
+        {
+            return false;
+        }
+
+        double clamped = Math.Clamp(value, 0.0, 1.0);
+        _parameterChanges.Add(id, clamped);
+
         lock (_gate)
         {
-            if (_disposed || _controller == IntPtr.Zero)
+            if (_controller == IntPtr.Zero)
             {
-                return false;
+                return true;
             }
 
-            double clamped = Math.Clamp(value, 0.0, 1.0);
             int result = Vst3Vtable.Function<SetParamNormalizedFn>(_controller, 15)(
                 _controller, id, clamped);
 
@@ -965,72 +1008,11 @@ internal sealed class Vst3ProcessorInstance
         }
     }
 
-    /// <summary>
-    /// Changes a parameter and makes the audio half agree with it.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// <b>Why setting the value is not enough.</b> In VST3 the editor and the audio processor are
-    /// two objects, and a parameter lives in the editor. The processor learns about a change the
-    /// normal way through <c>InputParameterChanges</c> on the next block, and this host does not
-    /// deliver those — so a value written to the editor reached the display and nothing else. A
-    /// slider that moves and does not change the sound is the exact failure this product is not
-    /// allowed to have.
-    /// </para>
-    /// <para>
-    /// <b>What it does instead.</b> Copies the editor's state into the processor, which every
-    /// plugin that serialises its parameters supports and which arrives without a message loop.
-    /// The cost is one state round trip per change, so it is bounded: above
-    /// <see cref="MaxApplyStateBytes"/> a plugin's state is too large to copy on every slider tick,
-    /// and the honest answer there is to say so rather than to stutter.
-    /// </para>
-    /// <para>
-    /// <b>Called under the process gate</b> by the stage, so this never runs while a block is
-    /// being processed — calling <c>setState</c> mid-block is not allowed by the ABI.
-    /// </para>
-    /// </remarks>
-    public bool SetParameterAndApply(uint id, double value, out bool applied)
-    {
-        lock (_gate)
-        {
-            applied = false;
+    /// <summary>Diagnostics: how many parameter changes are waiting for the next block.</summary>
+    public int PendingParameterChanges => _parameterChanges.Count;
 
-            if (_disposed || _controller == IntPtr.Zero)
-            {
-                return false;
-            }
-
-            double clamped = Math.Clamp(value, 0.0, 1.0);
-            int result = Vst3Vtable.Function<SetParamNormalizedFn>(_controller, 15)(
-                _controller, id, clamped);
-
-            if (result != Vst3Vtable.SOk)
-            {
-                return false;
-            }
-
-            using var stream = new ManagedStateStream();
-            var getState = Vst3Vtable.Function<ControllerGetStateFn>(_controller, 7);
-            if (getState(_controller, stream.Pointer) != Vst3Vtable.SOk)
-            {
-                return true;
-            }
-
-            var payload = stream.ToArray();
-            if (payload.Length == 0 || payload.Length > MaxApplyStateBytes)
-            {
-                return true;
-            }
-
-            using var replay = new ManagedStateStream(payload);
-            var setState = Vst3Vtable.Function<ComponentSetStateFn>(_component, 12);
-            applied = setState(_component, replay.Pointer) == Vst3Vtable.SOk;
-            return true;
-        }
-    }
-
-    /// <summary>How large a state may be before copying it on every change stops being reasonable.</summary>
-    public const int MaxApplyStateBytes = 256 * 1024;
+    /// <summary>Diagnostics: how many changes were refused because the table was full.</summary>
+    public int DroppedParameterChanges => _parameterChanges.Dropped;
 
     /// <summary>Copies the controller's state into the processor, if there is a controller.</summary>
     public void SyncControllerToProcessor()
@@ -1177,6 +1159,10 @@ internal sealed class Vst3ProcessorInstance
             // memory this instance is about to free.
             _componentHandler?.Dispose();
             _componentHandler = null;
+
+            // Same rule for the parameter channel: the processor may still be holding the pointer
+            // it was handed with the last block.
+            _parameterChanges.Dispose();
 
             // Child interfaces first, then the component, then the factory, then the module.
             Vst3Vtable.TryRelease(_controller);

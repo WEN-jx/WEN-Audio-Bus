@@ -194,7 +194,22 @@ internal static class Vst3InterfaceIds
     /// The handler a controller talks back to. The host must supply one before the controller is
     /// used; without it several plugins on this machine refuse to build their editor at all.
     /// </summary>
-    public static readonly byte[] IComponentHandler = Tuid.From(0x93A0BEA0, 0x3F5D4B5E, 0x8B7E4A0E, 0x1B4E6E7F);
+    /// <remarks>
+    /// <b>The value is the one in the SDK header, and it used to be a different one.</b> The four
+    /// words here read <c>0x93A0BEA0, 0x3F5D4B5E, 0x8B7E4A0E, 0x1B4E6E7F</c> — plausible-looking,
+    /// and matching nothing. A plugin asks the host object <c>queryInterface(IComponentHandler)</c>
+    /// before it calls it, so the wrong id made every controller conclude the host had no handler:
+    /// no <c>performEdit</c> ever arrived, and the plugin's own window was editing a value the
+    /// host never learned about. It fails silently by construction — the plugin does not report a
+    /// missing handler, it just behaves as if it were running without a host.
+    /// </remarks>
+    public static readonly byte[] IComponentHandler = Tuid.From(0x93A0BEA3, 0x0BD045DB, 0x8E890B0C, 0xC1E46AC6);
+
+    /// <summary>The per-block parameter changes a processor reads from <c>ProcessData</c>.</summary>
+    public static readonly byte[] IParameterChanges = Tuid.From(0xA4779663, 0x0BB64A56, 0xB44384A8, 0x466FEB9D);
+
+    /// <summary>One parameter's points inside <see cref="IParameterChanges"/>.</summary>
+    public static readonly byte[] IParamValueQueue = Tuid.From(0x01263A18, 0xED074F6F, 0x98C9D356, 0x4686F9BA);
 
     /// <summary>
     /// The link between a component and a separate controller. The ABI requires the host to connect

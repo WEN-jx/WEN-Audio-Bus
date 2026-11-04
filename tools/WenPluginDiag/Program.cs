@@ -138,6 +138,26 @@ internal static class Program
             stage.Attach(instance);
 
             stage.Prepare(format);
+
+            // ---- 6. parameters, and whether writing one reaches the sound ---------------------
+            if (options.ContainsKey("params"))
+            {
+                ListParameters(instance);
+            }
+
+            if (options.TryGetValue("param", out var spec) && spec.Length > 0)
+            {
+                // Several changes can arrive between two blocks — a band has to be switched on
+                // before its gain means anything — so they are all written first and one block is
+                // measured afterwards.
+                foreach (var one in spec.Split(',', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    WriteParameter(instance, one);
+                }
+
+                RawBlock(instance, rate, channels, block, blocks, toneDb, "RAW+PARAM");
+            }
+
             StageBlock(stage, rate, channels, block, blocks, toneDb);
         }
         finally
@@ -148,10 +168,71 @@ internal static class Program
         return 0;
     }
 
+    /// <summary>
+    /// Prints what the plugin publishes, so a parameter can be named by index on the next run.
+    /// </summary>
+    private static void ListParameters(Vst3ProcessorInstance instance)
+    {
+        var list = instance.ReadParameters(512);
+        Console.WriteLine($"PARAMS   : {list.Count} published");
+        foreach (var p in list.Take(40))
+        {
+            Console.WriteLine($"           [{p.Index,3}] {p.Id:X8}  {p.DisplayTitle}"
+                + (string.IsNullOrEmpty(p.Units) ? string.Empty : $" ({p.Units})")
+                + $"  default={p.DefaultNormalized:0.###}");
+        }
+
+        if (list.Count > 40)
+        {
+            Console.WriteLine($"           ... {list.Count - 40} more");
+        }
+    }
+
+    /// <summary>
+    /// Writes one parameter and says, separately, whether the editor took it and whether the
+    /// processor was told.
+    /// </summary>
+    /// <remarks>
+    /// The two answers are the whole point. A value accepted by the editor and never forwarded
+    /// produces a slider that moves and a sound that does not, and reporting one boolean for both
+    /// is what hides it.
+    /// </remarks>
+    private static void WriteParameter(Vst3ProcessorInstance instance, string spec)
+    {
+        var parts = spec.Split('=', 2);
+        if (parts.Length != 2
+            || !int.TryParse(parts[0].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int index)
+            || !double.TryParse(parts[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double value))
+        {
+            Console.WriteLine($"PARAM    : '{spec}' is not index=value");
+            return;
+        }
+
+        var list = instance.ReadParameters(512);
+        var info = list.FirstOrDefault(p => p.Index == index);
+        if (info is null)
+        {
+            Console.WriteLine($"PARAM    : no parameter at index {index} (0..{list.Count - 1})");
+            return;
+        }
+
+        double before = instance.GetParameter(info.Id);
+        bool accepted = instance.SetParameter(info.Id, value);
+        double after = instance.GetParameter(info.Id);
+        int queued = instance.PendingParameterChanges;
+
+        // The three numbers are the whole point. "editor accepted" says the value reached the
+        // controller; "queued" says the half that makes sound will be told with the next block;
+        // the RMS delta in the block that follows says whether it arrived. A line with the first
+        // two true and the third silent is the defect this host used to have.
+        Console.WriteLine($"PARAM    : [{index}] \"{info.DisplayTitle}\" {before:0.###} -> {after:0.###}"
+            + $"   (asked {value:0.###}; editor accepted={accepted}, queued={queued})");
+    }
+
     private const int AudioBlockFrames = 1024;
 
     private static void RawBlock(Vst3ProcessorInstance instance, int rate, int channels,
-                                 int block, int blocks, double toneDb)
+                                 int block, int blocks, double toneDb, string label = "RAW")
     {
         int samples = block * channels;
         var input = new float[samples];
@@ -184,7 +265,7 @@ internal static class Program
             }
         }
 
-        Console.WriteLine("RAW      : " + string.Join(", ", statuses.Select(p => $"{p.Key} x{p.Value}")));
+        Console.WriteLine(label.PadRight(9) + ": " + string.Join(", ", statuses.Select(p => $"{p.Key} x{p.Value}")));
         Console.WriteLine($"           in {Db(inRms):0.0} dBFS -> out {Db(outRms):0.0} dBFS"
             + (identical ? "  (output identical to input: the plugin did not change the block)" : "  (block changed)"));
     }

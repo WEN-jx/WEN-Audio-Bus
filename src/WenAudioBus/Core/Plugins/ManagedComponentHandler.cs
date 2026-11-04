@@ -96,6 +96,19 @@ internal sealed class ManagedComponentHandler : IDisposable
     /// <summary>The normalized value of that parameter.</summary>
     public double LastValue { get; private set; }
 
+    /// <summary>
+    /// Called with every edit the plugin reports, on whatever thread the plugin's window is on.
+    /// </summary>
+    /// <remarks>
+    /// <b>This is the second half of the parameter path, not a duplicate.</b> A value moved in the
+    /// plugin's own window is a value the <i>controller</i> changed; the processor still has to be
+    /// told, and the channel for that is the per-block queue the host owns. Reporting the edit here
+    /// is what puts it on that queue. It is not a call back into the controller — doing that from
+    /// inside <c>performEdit</c> is the classic host deadlock, which is why the body below records
+    /// and forwards instead of writing the value back.
+    /// </remarks>
+    public Action<uint, double>? Edited { get; set; }
+
     private static ManagedComponentHandler FromSelf(IntPtr self)
     {
         var handle = Marshal.ReadIntPtr(self, IntPtr.Size);
@@ -136,6 +149,16 @@ internal sealed class ManagedComponentHandler : IDisposable
         handler.LastParameterId = id;
         handler.LastValue = valueNormalized;
         Interlocked.Increment(ref handler._edits);
+
+        try
+        {
+            handler.Edited?.Invoke(id, valueNormalized);
+        }
+        catch (Exception)
+        {
+            // A plugin's window must not see a managed exception leave its own callback.
+        }
+
         return Vst3Vtable.SOk;
     }
 

@@ -639,6 +639,84 @@ internal static class V23BridgeChecks
             }));
 
         yield return new TestCase(
+            "V2-3-BRG-009",
+            "A parameter moved through the bridge changes the sound, not only the number it reads back",
+            CaseKind.Runtime,
+            $"The product is built and the fixture {MiniPluginFixture.Requirement} exists.",
+            "Put the isolated plugin in an engine, run a tone through it, then set its gain to a "
+            + "quarter through the same call the parameter list uses and run the next blocks.",
+            "The output level follows the parameter. A bridge that forwards the value to the "
+            + "controller and never to the processor passes every read-back check and stays "
+            + "silent about it, which is the failure this case exists to catch.",
+            ctx => WithPluginBridge(ctx, (bridge, client, descriptor) =>
+            {
+                // This is the path the product actually runs: a plugin in a child process, the
+                // value crossing a pipe, and the audio coming back. The in-process case
+                // (V3-PL-RUN-005) cannot stand in for it — the two ends of the parameter path are
+                // in different processes here, and only one of them used to be told.
+                var stage = new RemoteVst3PluginStage("remote-gain", "bridge-gain", client);
+                var format = DspFormat.Create(SampleRate, 2, BlockFrames);
+
+                using var engine = new DspEngine();
+                engine.Configure([stage], format);
+                engine.SetSourceActive(true);
+
+                var block = new float[format.SampleCount(BlockFrames)];
+
+                // The fixture delays by a fixed number of samples, so a few blocks are run before
+                // anything is measured: the first ones are still filling its delay line.
+                double before = 0;
+                for (int pass = 0; pass < 6; pass++)
+                {
+                    FillTone(block, 0.4f, pass * BlockFrames);
+                    engine.ProcessInto(block, BlockFrames);
+
+                    if (pass == 5)
+                    {
+                        before = Rms(block, 0, block.Length);
+                    }
+                }
+
+                if (!stage.SetParameter(0, 0.25))
+                {
+                    return CaseVerdict.Fail(
+                        $"the isolated plugin refused the value; readBack={stage.GetParameter(0):F3}");
+                }
+
+                double after = 0;
+                for (int pass = 6; pass < 12; pass++)
+                {
+                    FillTone(block, 0.4f, pass * BlockFrames);
+                    engine.ProcessInto(block, BlockFrames);
+
+                    if (pass == 11)
+                    {
+                        after = Rms(block, 0, block.Length);
+                    }
+                }
+
+                double ratio = before > 0 ? after / before : 0;
+
+                var evidence =
+                    $"childPid={client.ChildProcessId}; beforeRms={before:F4}; afterRms={after:F4}; "
+                    + $"ratio={ratio:F3}; readBack={stage.GetParameter(0):F3}; "
+                    + $"bridgeAlive={bridge.IsAlive}";
+
+                ctx.WriteEvidence("v2-3-brg-007-parameter-audio.json", evidence);
+
+                if (Math.Abs(ratio - 0.25) > 0.05)
+                {
+                    return CaseVerdict.Fail(
+                        $"the sound did not follow the parameter: {before:F4} -> {after:F4} "
+                        + $"(ratio {ratio:F3}, expected 0.25)", evidence);
+                }
+
+                return CaseVerdict.Pass(
+                    $"a quarter gain was heard without a reload: {before:F4} -> {after:F4} "
+                    + $"(ratio {ratio:F3})", evidence);
+            }));
+
+        yield return new TestCase(
             "V2-3-BRG-007",
             "A fresh bridge after a crash hosts the same plugin again",
             CaseKind.Runtime,
