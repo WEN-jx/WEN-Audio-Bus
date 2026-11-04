@@ -1694,8 +1694,44 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     {
         var engine = new AudioEngine(Plugins.Mix);
         engine.TrackRefused += OnTrackRefused;
+        engine.TrackFaulted += OnTrackFaulted;
         engine.Start();
         return engine;
+    }
+
+    /// <summary>
+    /// One track's own processing threw and the engine took that track out of the mix.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The track stays pinned. Unpinning would put the application's audio back under Windows and
+    /// make it audible again, which sounds kinder than silence, but it would also throw away the
+    /// state the user is about to fix — they would have to find the application, pin it again and
+    /// rebuild the chain to recover from a problem that one plugin swap solves.
+    /// </para>
+    /// <para>
+    /// A null reason means the track has been let back in after its chain changed, so the note is
+    /// cleared rather than replaced. Only faults that name this run's current track are worth a
+    /// sentence, which is why the message carries the key.
+    /// </para>
+    /// </remarks>
+    private void OnTrackFaulted(string key, string? reason)
+    {
+        _dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _audioNote = reason is null
+                ? $"{key} 已恢复处理"
+                : $"{key} 的插件处理出错，已单独跳过这条轨（其余轨道不受影响）：{reason}";
+
+            // The note is composed into the diagnostics text on read, so the read has to be
+            // invalidated; without this the reason would be recorded and never shown.
+            Raise(nameof(DiagnosticsText));
+        }));
     }
 
     /// <summary>

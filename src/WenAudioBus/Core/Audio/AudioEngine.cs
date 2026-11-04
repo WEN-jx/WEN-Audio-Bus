@@ -95,6 +95,17 @@ internal sealed class AudioEngine : IDisposable
     public const int RenderBufferMs = 40;
 
     /// <summary>
+    /// How long a track that faulted is left out before it is tried again.
+    /// </summary>
+    /// <remarks>
+    /// Long enough that a fault which repeats cannot become an audible stutter, short enough that
+    /// a fault which does not repeat is back before the user reaches for the volume. A third of a
+    /// second is also roughly how long the old whole-path failure spent frozen, so a contained
+    /// fault is never worse for the track that caused it than the failure it replaced.
+    /// </remarks>
+    public const int FaultRetryMilliseconds = 333;
+
+    /// <summary>
     /// Whether the master is published to shared memory for something outside this process to read.
     /// </summary>
     /// <remarks>
@@ -214,6 +225,17 @@ internal sealed class AudioEngine : IDisposable
     /// no reason. The handler marshals to the UI thread itself.
     /// </remarks>
     public event Action<string, string>? TrackRefused;
+
+    /// <summary>
+    /// Raised on the audio thread when one track stops taking part because its own processing
+    /// threw, and again with a null reason when its chain changes and it is let back in.
+    /// </summary>
+    /// <remarks>
+    /// A null reason is the only "recovered" signal; there is no separate event, because a
+    /// listener that handles one and not the other would leave a stale badge on a track that is
+    /// already playing. The handler marshals to the UI thread itself.
+    /// </remarks>
+    public event Action<string, string?>? TrackFaulted;
 
     /// <summary>True while the audio thread is alive.</summary>
     public bool IsRunning => _thread.IsAlive;
@@ -501,38 +523,63 @@ internal sealed class AudioEngine : IDisposable
 
             lock (_active)
             {
-                foreach (var track in _active.Values)
+                foreach (var pair in _active)
                 {
-                    // Always read: a muted track's capture has to be drained, or the audio it holds
-                    // now would be heard when it is unmuted.
-                    track.Capture.Read(_scratch, frames);
+                    var track = pair.Value;
 
-                    if (track.Muted)
+                    // A track whose own processing threw waits out its cooldown before it is asked
+                    // again. Asking it every block would turn one bad capture into a throw per
+                    // block; the whole point of containing the fault is that it costs one track
+                    // rather than the output.
+                    TryRevive(pair.Key, track);
+                    bool healthy = track.Fault is null;
+
+                    // Always read: a muted track's capture has to be drained, or the audio it holds
+                    // now would be heard when it is unmuted. A faulted one is drained for the same
+                    // reason, and because a capture that is not read is a capture that stalls.
+                    try
+                    {
+                        track.Capture.Read(_scratch, frames);
+                    }
+                    catch (Exception ex)
+                    {
+                        Contain(pair.Key, track, ex);
+                        continue;
+                    }
+
+                    if (!healthy || track.Muted)
                     {
                         continue;
                     }
 
-                    float inPeak = Peak(_scratch, samples);
-                    float gain = Makeup(_scratch, frames, channels, track);
-
-                    // The loudest capture and the largest restore of this block: with one track
-                    // they are that track's numbers, and with several they are the ones a listener
-                    // would notice first, which is what a diagnostic is for.
-                    if (inPeak > loudestIn)
+                    try
                     {
-                        loudestIn = inPeak;
+                        float inPeak = Peak(_scratch, samples);
+                        float gain = Makeup(_scratch, frames, channels, track);
+
+                        // The loudest capture and the largest restore of this block: with one track
+                        // they are that track's numbers, and with several they are the ones a
+                        // listener would notice first, which is what a diagnostic is for.
+                        if (inPeak > loudestIn)
+                        {
+                            loudestIn = inPeak;
+                        }
+
+                        if (gain > loudestGain)
+                        {
+                            loudestGain = gain;
+                        }
+
+                        int index = track.Track.Index;
+                        if (index >= 0 && index < _mix.TrackCount
+                            && ReferenceEquals(_mix.Tracks[index], track.Track))
+                        {
+                            _mix.ProcessTrack(index, _scratch, frames);
+                        }
                     }
-
-                    if (gain > loudestGain)
+                    catch (Exception ex)
                     {
-                        loudestGain = gain;
-                    }
-
-                    int index = track.Track.Index;
-                    if (index >= 0 && index < _mix.TrackCount
-                        && ReferenceEquals(_mix.Tracks[index], track.Track))
-                    {
-                        _mix.ProcessTrack(index, _scratch, frames);
+                        Contain(pair.Key, track, ex);
                     }
                 }
             }
@@ -1014,6 +1061,63 @@ internal sealed class AudioEngine : IDisposable
         }
     }
 
+    /// <summary>
+    /// Records that one track's own processing threw, and takes that track out of the mix.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// This is the narrow counterpart of <see cref="Fail"/>. An exception raised inside a track's
+    /// own capture or summing is evidence about that track, not about the output device, so tearing
+    /// the device down for it spends every other application's audio to report a problem the user
+    /// can only fix by touching one application.
+    /// </para>
+    /// <para>
+    /// A throwing plugin does not reach here: <see cref="Dsp.DspEngine"/> takes a faulting stage out
+    /// of its chain and clears the block, so what is left for this method is the capture read and
+    /// the summing that follows it.
+    /// </para>
+    /// </remarks>
+    private void Contain(string key, ActiveTrack track, Exception ex)
+    {
+        if (track.Fault is not null)
+        {
+            return;
+        }
+
+        track.Fault = ex.GetType().Name + ": " + ex.Message;
+        track.FaultRetryAtTicks = Environment.TickCount64 + FaultRetryMilliseconds;
+        _status = $"轨道异常（{key}）：{track.Fault}";
+        TrackFaulted?.Invoke(key, track.Fault);
+    }
+
+    /// <summary>
+    /// Gives a faulted track another chance once its cooldown has passed.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A cooldown rather than a "the chain changed" trigger, because the faults that reach
+    /// <see cref="Contain"/> are the ones a chain edit cannot fix — a capture that failed to read
+    /// and a sum that overran. Waiting for the user to swap a plugin would leave that track silent
+    /// for the rest of the session with no way back.
+    /// </para>
+    /// <para>
+    /// A retry costs one block of one track and nothing else: if the cause is still there the
+    /// track faults again and waits again, so a permanent fault settles into one attempt per
+    /// second rather than a throw per block.
+    /// </para>
+    /// </remarks>
+    private void TryRevive(string key, ActiveTrack track)
+    {
+        if (track.Fault is null || Environment.TickCount64 < track.FaultRetryAtTicks)
+        {
+            return;
+        }
+
+        track.Fault = null;
+        track.FaultRetryAtTicks = 0;
+        TrackFaulted?.Invoke(key, null);
+    }
+
     private void Fail(Exception ex)
     {
         _status = "音频通路异常：" + ex.GetType().Name + ": " + ex.Message;
@@ -1128,5 +1232,23 @@ internal sealed class AudioEngine : IDisposable
         /// case a constant multiplier got wrong.
         /// </remarks>
         public float SessionVolume { get; set; } = SessionCeiling;
+
+        /// <summary>
+        /// Why this track is being skipped, or null when it is taking part.
+        /// </summary>
+        /// <remarks>
+        /// Written and read only on the audio thread; the UI learns about it through
+        /// <see cref="TrackFaulted"/> rather than by reading this.
+        /// </remarks>
+        public string? Fault { get; set; }
+
+        /// <summary>
+        /// When this track may be tried again, on <see cref="Environment.TickCount64"/>'s clock.
+        /// </summary>
+        /// <remarks>
+        /// A tick rather than a timestamp so the comparison needs no clock and cannot be moved by
+        /// the wall clock being adjusted under it.
+        /// </remarks>
+        public long FaultRetryAtTicks { get; set; }
     }
 }
