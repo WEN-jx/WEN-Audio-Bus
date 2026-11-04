@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 using WenAudioBus.Core.Dsp;
 using WenAudioBus.Core.Plugins;
@@ -35,7 +36,8 @@ internal static class Program
         if (!options.TryGetValue("module", out var modulePath) || modulePath.Length == 0)
         {
             Console.Error.WriteLine("usage: WenPluginDiag --module <path-to.vst3-or-dll> [--class <tuid>] "
-                + "[--rate 48000] [--channels 2] [--block 1024] [--blocks 8] [--tone-db -20]");
+                + "[--rate 48000] [--channels 2] [--block 1024] [--blocks 8] [--tone-db -20] "
+                + "[--params] [--param index=value,...] [--editor]");
             return 2;
         }
 
@@ -132,6 +134,12 @@ internal static class Program
                 RawBlock(instance, rate, channels, block, blocks, toneDb);
             }
 
+            // ---- 4b. the plugin's own interface -------------------------------------------------
+            if (configured && options.ContainsKey("editor"))
+            {
+                EditorProbe(instance);
+            }
+
             // ---- 5. the product path: the stage ------------------------------------------------
             var stage = new Vst3PluginStage(chosen.Name, "diag#0");
             stage.SetPluginClass(chosen);
@@ -166,6 +174,81 @@ internal static class Program
         }
 
         return 0;
+    }
+
+    /// <summary>
+    /// Asks the plugin for its own interface and reports what it answered.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The rack draws the same small slider list under every plugin, and that list is a fallback,
+    /// not the interface: a plugin whose editor can be created is shown as its editor, embedded in
+    /// the rack's pane. When somebody reports "the interface is the same for every plugin", this
+    /// is the question that separates the two answers - the plugin refused to build a view, or the
+    /// host never asked properly.
+    /// </para>
+    /// <para>
+    /// The view is created and released here without being attached to a window. Creation is the
+    /// part that fails for a broken controller or a missing <c>IComponentHandler</c>; attaching
+    /// only needs a parent handle, which the panel supplies. A view that is created but reports no
+    /// usable size is still a working editor - the host falls back to 640 by 400.
+    /// </para>
+    /// </remarks>
+    private static void EditorProbe(Vst3ProcessorInstance instance)
+    {
+        Console.WriteLine($"EDITOR   : controller {(instance.HasController ? "present" : "ABSENT")}");
+
+        if (!instance.TryCreateView("editor", out var view))
+        {
+            Console.WriteLine($"EDITOR   : no view - {instance.ViewFailure ?? "no reason reported"}");
+            return;
+        }
+
+        try
+        {
+            var platformPointer = Marshal.StringToHGlobalAnsi("HWND");
+            int platform;
+            try
+            {
+                platform = Vst3Vtable.Function<IsPlatformTypeSupportedFn>(view, 3)(view, platformPointer);
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(platformPointer);
+            }
+
+            var rectPointer = Marshal.AllocHGlobal(Marshal.SizeOf<ViewRectAbi>());
+            string sizeText;
+            try
+            {
+                var rect = new ViewRectAbi { Right = 0, Bottom = 0 };
+                Marshal.StructureToPtr(rect, rectPointer, false);
+                int got = Vst3Vtable.Function<ViewGetSizeFn>(view, 9)(view, rectPointer);
+                if (got == Vst3Vtable.SOk)
+                {
+                    var measured = Marshal.PtrToStructure<ViewRectAbi>(rectPointer);
+                    sizeText = $"{measured.Right - measured.Left}x{measured.Bottom - measured.Top}";
+                }
+                else
+                {
+                    sizeText = $"none (getSize said {Vst3Vtable.Describe(got)})";
+                }
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(rectPointer);
+            }
+
+            bool resizable = Vst3Vtable.Function<ViewCanResizeFn>(view, 13)(view) == Vst3Vtable.SOk;
+
+            Console.WriteLine($"EDITOR   : view created"
+                + $"; HWND {(platform == Vst3Vtable.SOk ? "supported" : "REFUSED")}"
+                + $"; size {sizeText}; resizable={(resizable ? "yes" : "no")}");
+        }
+        finally
+        {
+            Vst3Vtable.TryRelease(view);
+        }
     }
 
     /// <summary>

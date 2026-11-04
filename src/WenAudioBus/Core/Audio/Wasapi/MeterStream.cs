@@ -30,6 +30,7 @@ internal sealed class MeterStream : IPeakSource, IDisposable
     private readonly IAudioClient _client;
     private readonly IAudioCaptureClient _capture;
     private readonly int _channels;
+    private readonly SampleEncoding _encoding;
     private readonly Thread _worker;
     private readonly ManualResetEventSlim _stop = new(false);
 
@@ -38,11 +39,13 @@ internal sealed class MeterStream : IPeakSource, IDisposable
     private volatile bool _reading;
     private int _disposed;
 
-    private MeterStream(IAudioClient client, IAudioCaptureClient capture, int channels, string deviceId)
+    private MeterStream(IAudioClient client, IAudioCaptureClient capture, int channels,
+                        string deviceId, SampleEncoding encoding)
     {
         _client = client;
         _capture = capture;
         _channels = Math.Max(1, channels);
+        _encoding = encoding;
         DeviceId = deviceId;
 
         _worker = new Thread(Loop)
@@ -108,11 +111,11 @@ internal sealed class MeterStream : IPeakSource, IDisposable
             var format = WasapiFormat.FromPointer(pFormat);
             Marshal.FreeCoTaskMem(pFormat);
 
-            if (!format.IsFloat || format.ContainerBits != 32)
+            if (!format.IsSupported)
             {
-                // A meter does not have to convert: a device that does not speak float in shared
-                // mode gets no wave rather than a wrong one.
-                failure = "the device does not speak 32-bit float";
+                // A meter reads a level, not a stream: there is nothing to convert into, and a
+                // device whose samples cannot be read is a device whose picture cannot be drawn.
+                failure = "the device's sample format cannot be read: " + format.Describe();
                 format.Free();
                 Marshal.ReleaseComObject(client);
                 return null;
@@ -158,7 +161,7 @@ internal sealed class MeterStream : IPeakSource, IDisposable
                 return null;
             }
 
-            var stream = new MeterStream(client, capture, channels, deviceId);
+            var stream = new MeterStream(client, capture, channels, deviceId, format.Encoding);
             stream._worker.Start();
             return stream;
         }
@@ -222,7 +225,7 @@ internal sealed class MeterStream : IPeakSource, IDisposable
 
                             if (samples > 0)
                             {
-                                Marshal.Copy(data, buffer, 0, samples);
+                                SampleCodec.Decode(data, buffer, 0, samples, _encoding);
 
                                 for (int i = 0; i < samples; i++)
                                 {

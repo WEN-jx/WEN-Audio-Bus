@@ -48,6 +48,8 @@ internal abstract class CaptureStream : IDisposable
     private readonly IAudioCaptureClient _capture;
     private readonly int _channels;
     private readonly float[] _ring;
+    private readonly SampleEncoding _encoding;
+    private readonly int _bytesPerSample;
 
     private int _read;
     private int _write;
@@ -55,12 +57,15 @@ internal abstract class CaptureStream : IDisposable
 
     private bool _disposed;
 
-    protected CaptureStream(IAudioClient client, IAudioCaptureClient capture, int channels)
+    protected CaptureStream(IAudioClient client, IAudioCaptureClient capture, int channels,
+                            SampleEncoding encoding)
     {
         _client = client;
         _capture = capture;
         _channels = channels;
         _ring = new float[RingFrames * channels];
+        _encoding = encoding;
+        _bytesPerSample = SampleCodec.BytesPerSample(encoding);
     }
 
     /// <summary>Total frames pulled from the device since the stream opened.</summary>
@@ -140,7 +145,8 @@ internal abstract class CaptureStream : IDisposable
             if (!silent && data != IntPtr.Zero)
             {
                 int skip = (frameCount - RingFrames) * _channels;
-                Marshal.Copy(data + (skip * sizeof(float)), _ring, 0, RingFrames * _channels);
+                SampleCodec.Decode(data + (skip * _bytesPerSample), _ring, 0,
+                    RingFrames * _channels, _encoding);
                 _read = 0;
                 _write = 0;
                 _count = RingFrames;
@@ -166,7 +172,7 @@ internal abstract class CaptureStream : IDisposable
 
         if (second > 0)
         {
-            WriteSegment(silent ? IntPtr.Zero : data + (first * _channels * sizeof(float)),
+            WriteSegment(silent ? IntPtr.Zero : data + (first * _channels * _bytesPerSample),
                 silent, 0, second);
         }
 
@@ -185,7 +191,7 @@ internal abstract class CaptureStream : IDisposable
             return;
         }
 
-        Marshal.Copy(data, _ring, offset, samples);
+        SampleCodec.Decode(data, _ring, offset, samples, _encoding);
         HeardAudio |= HasSignal(_ring, offset, samples);
     }
 
@@ -278,8 +284,8 @@ internal abstract class CaptureStream : IDisposable
 internal sealed class ProcessCaptureStream : CaptureStream
 {
     private ProcessCaptureStream(uint processId, IAudioClient client, IAudioCaptureClient capture,
-                                 int channels)
-        : base(client, capture, channels)
+                                 int channels, SampleEncoding encoding)
+        : base(client, capture, channels, encoding)
     {
         ProcessId = processId;
     }
@@ -339,7 +345,7 @@ internal sealed class ProcessCaptureStream : CaptureStream
                 return null;
             }
 
-            return new ProcessCaptureStream(processId, client, capture, format.Channels);
+            return new ProcessCaptureStream(processId, client, capture, format.Channels, format.Encoding);
         }
         catch (Exception ex)
         {
@@ -391,8 +397,9 @@ internal sealed class EndpointCaptureStream : CaptureStream
         IAudioClient client,
         IAudioCaptureClient capture,
         int deviceChannels,
-        int mixChannels)
-        : base(client, capture, deviceChannels)
+        int mixChannels,
+        SampleEncoding encoding)
+        : base(client, capture, deviceChannels, encoding)
     {
         DeviceId = deviceId;
         _device = device;
@@ -450,9 +457,12 @@ internal sealed class EndpointCaptureStream : CaptureStream
             var deviceFormat = WasapiFormat.FromPointer(pFormat);
             Marshal.FreeCoTaskMem(pFormat);
 
-            if (!deviceFormat.IsFloat || deviceFormat.ContainerBits != 32)
+            // The container is converted, not refused: a 24-bit interface is an ordinary interface,
+            // and turning its samples into floats is a lossless read. The rate is the different
+            // matter that still refuses — see the class remarks.
+            if (!deviceFormat.IsSupported)
             {
-                failure = "这个输入设备的格式不是 32 位浮点：" + deviceFormat.Describe();
+                failure = "这个输入设备的样本格式无法转换：" + deviceFormat.Describe();
                 deviceFormat.Free();
                 Marshal.ReleaseComObject(client);
                 return null;
@@ -510,7 +520,8 @@ internal sealed class EndpointCaptureStream : CaptureStream
             }
 
             return new EndpointCaptureStream(
-                deviceId, device, client, capture, deviceFormat.Channels, mixFormat.Channels);
+                deviceId, device, client, capture, deviceFormat.Channels, mixFormat.Channels,
+                deviceFormat.Encoding);
         }
         catch (Exception ex)
         {
@@ -571,16 +582,30 @@ internal sealed class EndpointCaptureStream : CaptureStream
 /// The default output device, shared mode, event driven.
 /// </summary>
 /// <remarks>
+/// <para>
 /// Shared mode is the whole point: WEN plays its mix on the same device as everything else, so
 /// the user keeps hearing every application that is not being processed. The stream asks the
-/// device for its own mix format and never converts, because capture and render then agree on
-/// rate and channel count by construction.
+/// device for its own mix format, because that is the only format shared mode accepts, and it is
+/// therefore the format the graph is built at: capture and render agree on rate and channel count
+/// by construction.
+/// </para>
+/// <para>
+/// <b>The one thing that is converted is the container.</b> Rate and channel count are the device's
+/// and are never touched — a mismatch in either would play at the wrong speed or leave a channel
+/// silent. But the card's sample container is a property of the card, not of the audio: 16-bit
+/// integer, 24-bit, 32-bit float. Refusing the ones that are not float meant the product simply did
+/// not run on those machines, which is the worst outcome of the three available. So the samples are
+/// written in whatever container the device asked for, correctly scaled, clamped and — where the
+/// container is coarse enough for it to matter — dithered. See <see cref="SampleCodec"/>.
+/// </para>
 /// </remarks>
 internal sealed class RenderStream : IDisposable
 {
     private readonly IAudioClient _client;
     private readonly IAudioRenderClient _render;
+    private readonly SampleEncoding _encoding;
 
+    private uint _dither;
     private bool _disposed;
 
     private RenderStream(IAudioClient client, IAudioRenderClient render, WasapiFormat format,
@@ -591,6 +616,7 @@ internal sealed class RenderStream : IDisposable
         Format = format;
         BufferFrames = bufferFrames;
         EventHandle = eventHandle;
+        _encoding = format.Encoding;
     }
 
     public WasapiFormat Format { get; }
@@ -642,9 +668,9 @@ internal sealed class RenderStream : IDisposable
             var format = WasapiFormat.FromPointer(pFormat);
             Marshal.FreeCoTaskMem(pFormat);
 
-            if (!format.IsFloat || format.ContainerBits != 32)
+            if (!format.IsSupported)
             {
-                failure = "the device mix format is not 32-bit float: " + format.Describe();
+                failure = "the device mix format cannot be converted: " + format.Describe();
                 format.Free();
                 Marshal.ReleaseComObject(client);
                 return null;
@@ -773,7 +799,7 @@ internal sealed class RenderStream : IDisposable
             return false;
         }
 
-        Marshal.Copy(source, 0, destination, frames * channels);
+        SampleCodec.Encode(source, 0, destination, frames * channels, _encoding, ref _dither);
 
         hr = _render.ReleaseBuffer((uint)frames, 0);
         return hr >= 0;

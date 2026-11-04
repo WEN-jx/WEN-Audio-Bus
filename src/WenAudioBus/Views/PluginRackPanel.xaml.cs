@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using WenAudioBus.Core.Dsp;
 using WenAudioBus.ViewModels;
 
@@ -142,6 +143,40 @@ public partial class PluginRackPanel : UserControl
     }
 
     /// <summary>
+    /// Opens a plugin's own interface from a press anywhere on its row.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The row is what the eye lands on, so it is the control. The alternative — a small button
+    /// among six others — made the panel look like every plugin had the same fixed interface,
+    /// because the only thing on screen was the generic slider list underneath.
+    /// </para>
+    /// <para>
+    /// A press on one of the row's buttons never arrives here: <see cref="ButtonBase"/> captures
+    /// the mouse and marks the event handled, which is exactly the behaviour wanted. The same is
+    /// true of the sliders in the parameter list and of the latency text box.
+    /// </para>
+    /// </remarks>
+    private void OnPluginRowClicked(object sender, MouseButtonEventArgs e)
+    {
+        if (SlotOf(sender) is not { } slot)
+        {
+            return;
+        }
+
+        // Already showing this one. Pressing it again is not a request to tear the interface down
+        // and build it again, which would also throw away anything typed into it.
+        if (ReferenceEquals(_embeddedSlot, slot) && EditorPane.Visibility == Visibility.Visible)
+        {
+            e.Handled = true;
+            return;
+        }
+
+        OpenEditorFor(slot.InstanceKey);
+        e.Handled = true;
+    }
+
+    /// <summary>
     /// Opens one plugin of the selected chain, the same way the row's own button does.
     /// </summary>
     /// <remarks>
@@ -198,6 +233,11 @@ public partial class PluginRackPanel : UserControl
             EditorSurface.Child = null;
             EditorPane.Visibility = Visibility.Collapsed;
             _embeddedSlot = null;
+
+            // The press asked for this plugin's interface and there is none, so the row opens the
+            // list that can still do the job. Without this the click lands on an empty panel and
+            // the only explanation is a status line further up the row.
+            slot.ShowParameters = true;
             slot.OpenEditor();
         };
 

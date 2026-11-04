@@ -252,13 +252,120 @@ internal sealed class WasapiFormat
     public int Channels;
     public int SampleRate;
     public int ContainerBits;
+
+    /// <summary>
+    /// Bits of the container the device actually uses. Equal to <see cref="ContainerBits"/> unless
+    /// the format is extensible and says otherwise: 24 bits in a 32-bit slot is a real layout, and
+    /// the top byte is then padding rather than more resolution.
+    /// </summary>
+    public int ValidBits;
+
     public int BlockAlign;
     public bool IsFloat;
     public int RawSize;
     public IntPtr Raw;
 
-    public string Describe() =>
-        $"{SampleRate} Hz / {Channels} ch / {ContainerBits}-bit {(IsFloat ? "float" : "pcm")}";
+    /// <summary>Bytes per sample, from the block alignment rather than from a guess.</summary>
+    public int ContainerBytes =>
+        Channels > 0 && BlockAlign >= Channels ? BlockAlign / Channels : 0;
+
+    /// <summary>Which container the device writes, as something that can be converted.</summary>
+    /// <remarks>
+    /// Derived from the block alignment, not from the declared bit count: a driver that says 24 and
+    /// packs three bytes and a driver that says 24 and left-justifies into four are different
+    /// layouts, and only the alignment tells them apart.
+    /// </remarks>
+    public SampleEncoding Encoding
+    {
+        get
+        {
+            if (IsFloat && ContainerBytes == 4)
+            {
+                return SampleEncoding.Float32;
+            }
+
+            return ContainerBytes switch
+            {
+                1 => SampleEncoding.UInt8,
+                2 => SampleEncoding.Int16,
+                3 => SampleEncoding.Int24,
+                4 => SampleEncoding.Int32,
+                _ => SampleEncoding.Int32,
+            };
+        }
+    }
+
+    /// <summary>
+    /// Whether this format is one the conversion layer can carry.
+    /// </summary>
+    /// <remarks>
+    /// False for the cases that exist in the type system but not on a Windows endpoint: 64-bit
+    /// float, and a block alignment that does not divide into whole samples. Saying so plainly is
+    /// better than converting it into something plausible.
+    /// </remarks>
+    public bool IsSupported =>
+        Channels > 0
+        && BlockAlign > 0
+        && BlockAlign % Channels == 0
+        && (IsFloat ? ContainerBytes == 4 : ContainerBytes is >= 1 and <= 4);
+
+    public string Describe()
+    {
+        string kind = IsFloat ? "float" : "pcm";
+        string valid = ValidBits > 0 && ValidBits != ContainerBits
+            ? $" ({ValidBits} valid bits in {ContainerBytes} bytes)"
+            : string.Empty;
+
+        return $"{SampleRate} Hz / {Channels} ch / {ContainerBits}-bit {kind}{valid}";
+    }
+
+    /// <summary>
+    /// A 32-bit float extent of the same shape, for a stream whose format this host chooses.
+    /// </summary>
+    /// <remarks>
+    /// A process loopback is initialised with a format the caller supplies, and the engine supplies
+    /// the render stream's. That is right when the card runs float, and wrong when it does not: the
+    /// application's audio is float inside the mixer no matter what container the card consumes,
+    /// and asking a loopback for a 16-bit integer format is a request a driver is free to refuse.
+    /// So the loopback is asked for float, and the conversion happens once, at the render end.
+    /// </remarks>
+    public static WasapiFormat CreateFloat(int sampleRate, int channels)
+    {
+        const int size = 40; // WAVEFORMATEX (18) + cbSize (22)
+
+        IntPtr raw = Marshal.AllocHGlobal(size);
+        for (int i = 0; i < size; i++)
+        {
+            Marshal.WriteByte(raw, i, 0);
+        }
+
+        int blockAlign = channels * 4;
+
+        Marshal.WriteInt16(raw, 0, unchecked((short)WasapiConstants.WaveFormatExtensible));
+        Marshal.WriteInt16(raw, 2, (short)channels);
+        Marshal.WriteInt32(raw, 4, sampleRate);
+        Marshal.WriteInt32(raw, 8, sampleRate * blockAlign);
+        Marshal.WriteInt16(raw, 12, (short)blockAlign);
+        Marshal.WriteInt16(raw, 14, 32);          // wBitsPerSample
+        Marshal.WriteInt16(raw, 16, 22);          // cbSize
+        Marshal.WriteInt16(raw, 18, 32);          // wValidBitsPerSample
+        Marshal.WriteInt32(raw, 20, channels == 2 ? 3 : 0); // SPEAKER_FRONT_LEFT|RIGHT
+
+        Marshal.StructureToPtr(WasapiConstants.SubFormatFloat, raw + 24, false);
+
+        return new WasapiFormat
+        {
+            Tag = WasapiConstants.WaveFormatExtensible,
+            Channels = channels,
+            SampleRate = sampleRate,
+            ContainerBits = 32,
+            ValidBits = 32,
+            BlockAlign = blockAlign,
+            IsFloat = true,
+            RawSize = size,
+            Raw = raw,
+        };
+    }
 
     public static WasapiFormat FromPointer(IntPtr p)
     {
@@ -269,6 +376,7 @@ internal sealed class WasapiFormat
             Channels = wfx.Channels,
             SampleRate = (int)wfx.SamplesPerSec,
             ContainerBits = wfx.BitsPerSample,
+            ValidBits = wfx.BitsPerSample,
             BlockAlign = wfx.BlockAlign,
             RawSize = 18 + wfx.Size,
         };
@@ -277,6 +385,14 @@ internal sealed class WasapiFormat
         {
             var subFormat = Marshal.PtrToStructure<Guid>(p + 24);
             format.IsFloat = subFormat == WasapiConstants.SubFormatFloat;
+
+            // wValidBitsPerSample sits at offset 18, before the channel mask. Zero is legal and
+            // means "the same as the container".
+            int valid = Marshal.ReadInt16(p, 18);
+            if (valid > 0)
+            {
+                format.ValidBits = valid;
+            }
         }
         else
         {
@@ -310,6 +426,7 @@ internal sealed class WasapiFormat
             Channels = Channels,
             SampleRate = SampleRate,
             ContainerBits = ContainerBits,
+            ValidBits = ValidBits,
             BlockAlign = BlockAlign,
             IsFloat = IsFloat,
             RawSize = RawSize,

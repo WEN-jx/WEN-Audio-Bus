@@ -69,8 +69,10 @@ internal readonly record struct AudioTrackRequest(
 /// <para>
 /// <b>What it deliberately does not do.</b> It does not choose a device, does not change the
 /// device's format, does not use exclusive mode, and does not resample: capture and render both
-/// use the device's own mix format, so a mismatch cannot arise silently. If the device's format
-/// is not 32-bit float, the engine refuses to start and the product stays a control surface.
+/// use the device's own mix format, so a rate or channel mismatch cannot arise silently. The one
+/// thing that is converted is the sample container — 16-bit integer, 24-bit, 32-bit float are all
+/// written correctly, because the card's container is a property of the card and refusing it only
+/// meant the product did not run on those machines. See <see cref="SampleCodec"/>.
 /// </para>
 /// </remarks>
 internal sealed class AudioEngine : IDisposable
@@ -873,9 +875,17 @@ internal sealed class AudioEngine : IDisposable
                 }
             }
 
+            // A process loopback is opened with a format this host chooses, so it is asked for
+            // float whatever container the card consumes. The application's audio is float inside
+            // the mixer regardless, and an integer format on a loopback is a request a driver may
+            // refuse; the card's own container is honoured once, at the render end.
+            WasapiFormat captureFormat = request.DeviceId is null
+                ? WasapiFormat.CreateFloat(_render.Format.SampleRate, _render.Format.Channels)
+                : _render.Format.Copy();
+
             _openQueue.Enqueue(new PendingOpen(
                 request.Key, request.ProcessId, request.Muted, request.Volume, request.SessionVolume,
-                _render.Format.Copy(), request.DeviceId));
+                captureFormat, request.DeviceId));
             _openSignal.Set();
         }
 
@@ -927,7 +937,32 @@ internal sealed class AudioEngine : IDisposable
 
         _status = $"音频通路运行中 · {_mix.Format.SampleRate} Hz / {_mix.Format.Channels} ch · "
             + $"承载 {ActiveCount()} 条轨道 · 缓冲 {_render.BufferFrames} 帧"
+            + $" · 输出 {DescribeContainer(_render.Format)}"
             + (PendingOpens > 0 ? $" · 打开中 {PendingOpens}" : string.Empty);
+    }
+
+    /// <summary>
+    /// Names the container the device is being written in.
+    /// </summary>
+    /// <remarks>
+    /// Said out loud because it is the one number a user cannot hear and sometimes needs to see:
+    /// a card running 16-bit integer is the difference between "WEN converts" and "WEN refused",
+    /// and it is the first thing to check when the output has a noise floor it did not have before.
+    /// </remarks>
+    private static string DescribeContainer(WasapiFormat format)
+    {
+        if (format.Encoding == SampleEncoding.Float32)
+        {
+            return "32 位浮点";
+        }
+
+        string text = $"{format.ContainerBits} 位整数（已转换";
+        if (SampleCodec.NeedsDither(format.Encoding))
+        {
+            text += "，已抖动";
+        }
+
+        return text + "）";
     }
 
     // ------------------------------------------------------------------

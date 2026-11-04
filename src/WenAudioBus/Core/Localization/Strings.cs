@@ -519,6 +519,9 @@ public sealed class Strings : INotifyPropertyChanged
         ["Tip.Editor"] = new(
             "打开插件自己的窗口",
             "Open the plugin's own window"),
+        ["Tip.RowEditor"] = new(
+            "点这一行，显示这个插件自己的界面",
+            "Press this row to show the plugin's own interface"),
         ["Tip.Parameters"] = new(
             "通用参数列表（插件没有窗口时也能用）",
             "A generic parameter list, which works even when the plugin has no window"),
