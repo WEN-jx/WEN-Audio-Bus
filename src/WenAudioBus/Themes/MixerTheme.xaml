@@ -1099,31 +1099,18 @@
     </DataTemplate>
 
     <!--
-        One session under an application track. Deliberately small: it appears only when there
-        is more than one, and the track's own fader stays the one that moves the whole
-        application. A row that cannot be written is still drawn, with the reason under it,
-        so one silent session cannot make the rest of the application look broken.
+        One session under an application track. It appears only when there is more than one,
+        so a strip can say "this application plays to three endpoints" without turning into a
+        wall of controls. The row is information, not a control: the strip's own fader is the
+        only thing that moves the sound (see the note inside the template).
     -->
-    <Style x:Key="MiniSessionSlider" TargetType="Slider">
-        <Setter Property="Minimum" Value="0" />
-        <Setter Property="Maximum" Value="1" />
-        <Setter Property="SmallChange" Value="0.01" />
-        <Setter Property="LargeChange" Value="0.05" />
-        <Setter Property="Height" Value="10" />
-        <Setter Property="Margin" Value="0" />
-        <Setter Property="VerticalAlignment" Value="Center" />
-        <Setter Property="Background" Value="Transparent" />
-        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
-    </Style>
-
     <!--
         The sessions under one application, drawn small.
 
         These are the least important thing on a strip and there can be three of them: an
         application that plays to several endpoints gets one session per endpoint, each with
-        its own number and its own slider. Left at the size of a control they pushed the fader
-        up to a stub, which is the one thing on a strip that has to keep its length. They are a
-        footnote now - the strip's own fader writes all of them anyway.
+        its own number. Left at the size of a control they pushed the fader up to a stub, which
+        is the one thing on a strip that has to keep its length.
     -->
     <DataTemplate x:Key="SessionRowTemplate">
         <Border Margin="0,1,0,1" Padding="2,1" CornerRadius="3"
@@ -1147,12 +1134,22 @@
                            Text="{Binding VolumeText}"
                            FontSize="7.5" Foreground="{Binding VolumeBrush}" />
 
-                <Slider Grid.Row="1" Grid.ColumnSpan="2"
-                        Style="{StaticResource MiniSessionSlider}"
-                        AutomationProperties.AutomationId="WenSessionFader"
-                        Value="{Binding Volume, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                        IsEnabled="{Binding VolumeAvailable}"
-                        ToolTip="只调这一条 Session" />
+                <!--
+                    No fader here, deliberately.
+
+                    A session's volume is the Windows session volume, and a session WEN carries
+                    has that volume pinned at 1e-4 and multiplied back by 10000 inside the mix.
+                    Both halves are needed — the pin is what stops the application from being
+                    heard twice — but they mean a fader written to the session moves the pin and
+                    the compensation by the same amount, so the product is unchanged and the
+                    sound does not move. That was measured: the slider travelled and nothing else
+                    did. A control that cannot do what it looks like it does is worse than no
+                    control, so this one is gone and the strip's own fader — which writes WEN's
+                    gain, not Windows' — is the one that works.
+                -->
+                <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Margin="0,1,0,0"
+                           Text="跟随轨道推子"
+                           FontSize="7.5" Foreground="{DynamicResource FaintTextBrush}" />
 
                 <TextBlock Grid.Row="2" Grid.ColumnSpan="2"
                            Text="{Binding Note}"

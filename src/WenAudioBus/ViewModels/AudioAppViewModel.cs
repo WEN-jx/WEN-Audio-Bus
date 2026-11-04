@@ -1147,7 +1147,7 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
         VolumeControlAvailability.MultipleSessions =>
             snapshot.SessionsDisagree
                 ? $"多 Session（{snapshot.SessionCount}）· 各会话当前值不同，拖动轨道会统一写入全部"
-                : $"多 Session（{snapshot.SessionCount}）· 拖动轨道统一写入全部，单条可单独调",
+                : $"多 Session（{snapshot.SessionCount}）· 拖动轨道统一写入全部",
         VolumeControlAvailability.SessionHasNoVolume => "该 Session 未提供音量控制",
         _ => "无活动 Session",
     };
