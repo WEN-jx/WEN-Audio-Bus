@@ -1467,10 +1467,12 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
             // the old level; that handoff, once per step, is the crackle a drag used to make.
             //
             // The pin is written once the slider has been still for a moment, by the settle pass
-            // below. The stand-down's expiry is the backstop for a settle that never comes.
+            // below, and the write is a ramp rather than a cut — the pop a wheel step ended with
+            // was the application's own copy being severed at full level in one write. The
+            // stand-down's expiry is the backstop for a settle that never comes.
             engine.SetExternalLevel(key, volume);
             engine.SuppressForRepin(key, HandoffGuardMilliseconds * 2);
-            _gestureAt[instanceId] = Environment.TickCount64;
+            _gesturePins[instanceId] = new GesturePin(Environment.TickCount64, volume);
             _settleTimer.Change(SettleTickMilliseconds, SettleTickMilliseconds);
         }
         else if (onPin)
@@ -1492,20 +1494,25 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     /// <summary>How long after a gesture the reconcile pass leaves the session alone.</summary>
     private const int HandoffGuardMilliseconds = 600;
 
-    /// <summary>The moment each carried session was last seen taking its level back.</summary>
+    /// <summary>The moment a slider was last seen moving, and the level it left behind.</summary>
     /// <remarks>
-    /// Written on the session callback thread, read by the settle timer and the reconcile pass;
-    /// the tick count is the only clock all three share without a hop.
+    /// Written on the session callback thread, read by the settle pass and the reconcile pass;
+    /// the tick count is the only clock all three share without a hop. The level travels with
+    /// the moment because the settle pass has to ramp from where the slider stopped, and the
+    /// only other way to learn it is a read that can race the very write it is measuring.
     /// </remarks>
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> _gestureAt = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, GesturePin> _gesturePins = new();
+
+    private readonly record struct GesturePin(long At, float From);
 
     /// <summary>
-    /// Puts sessions whose sliders have gone quiet back on the pin, one handoff per drag.
+    /// Puts sessions whose sliders have gone quiet back on the pin, one ramped handoff per drag.
     /// </summary>
     /// <remarks>
     /// A lazily armed low-frequency timer, so an application that never touches its volume never
-    /// wakes it. The write is the same one the reconcile pass makes and carries the same event
-    /// context, so its echo arrives as WEN's own and the engine drains the resume behind it.
+    /// wakes it. The writes carry the same event context as the reconcile pass's, so their echoes
+    /// arrive as WEN's own; the last one is the pin itself, and the engine drains the resume
+    /// behind it.
     /// </remarks>
     private readonly System.Threading.Timer _settleTimer;
 
@@ -1513,29 +1520,65 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     {
         long now = Environment.TickCount64;
 
-        foreach (var pair in _gestureAt)
+        foreach (var pair in _gesturePins)
         {
-            if (now - pair.Value < SettleMilliseconds)
+            if (now - pair.Value.At < SettleMilliseconds)
             {
                 continue;
             }
 
             // The remove races a fresh gesture only in the window where the gesture is rewriting
             // the entry anyway; losing the race means the next gesture re-arms the timer.
-            if (!_gestureAt.TryRemove(pair.Key, out _))
+            if (!_gesturePins.TryRemove(pair.Key, out _))
             {
                 continue;
             }
 
-            // A session that has gone — the application closed, or stopped being carried —
-            // answers false, and nothing else happens.
-            _discovery.TrySetSessionVolume(pair.Key, AudioEngine.SessionCeiling);
+            RampSessionToPin(pair.Key, pair.Value.From);
         }
 
-        if (_gestureAt.IsEmpty)
+        if (_gesturePins.IsEmpty)
         {
             _settleTimer.Change(System.Threading.Timeout.Infinite, System.Threading.Timeout.Infinite);
         }
+    }
+
+    /// <summary>
+    /// Walks one session from the level its slider left down onto the pin, in small steps.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Why a ramp and not one write.</b> The session volume is the application's own copy's
+    /// fader. One write from a real level to the pin severs whatever the application is playing
+    /// at that instant — a full-level signal cut to silence is a pop, and a wheel step used to
+    /// end with exactly that pop. Stepping down about 3 dB every couple of milliseconds turns
+    /// the severance into a fifty-millisecond fade, which the ear reads as the volume settling
+    /// rather than as an event.
+    /// </para>
+    /// <para>
+    /// The processed copy is stood down for the whole ramp — its capture is changing scale
+    /// underneath it with every step — and comes back behind the last write's echo, through the
+    /// engine's drain. A fresh gesture aborts the ramp: the slider has spoken again, and the
+    /// session belongs to it until the next quiet spell.
+    /// </para>
+    /// </remarks>
+    private void RampSessionToPin(string instanceId, float from)
+    {
+        // The last write is always the pin itself, so its echo — not an intermediate value — is
+        // what tells the engine the capture is about to settle.
+        while (from > AudioEngine.SessionCeiling * 4f)
+        {
+            if (_gesturePins.ContainsKey(instanceId))
+            {
+                return;
+            }
+
+            from = MathF.Max(from * 0.7f, AudioEngine.SessionCeiling);
+            _discovery.TrySetSessionVolume(instanceId, from);
+            System.Threading.Thread.Sleep(2);
+        }
+
+        _discovery.TrySetSessionVolume(instanceId, AudioEngine.SessionCeiling);
     }
 
     /// <summary>
@@ -1719,8 +1762,8 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
             // copy; writing the pin here would hand the moment back mid-drag, with the capture
             // still holding frames at the application's level — the same crackle the settle pass
             // exists to avoid, only from the other direction. The settle pass owns the handoff.
-            bool gestureRecent = _gestureAt.TryGetValue(session.InstanceId, out long at)
-                && Environment.TickCount64 - at < HandoffGuardMilliseconds;
+            bool gestureRecent = _gesturePins.TryGetValue(session.InstanceId, out var gesture)
+                && Environment.TickCount64 - gesture.At < HandoffGuardMilliseconds;
 
             if (!gestureRecent && session.Volume > AudioEngine.SessionCeiling * 4f)
             {

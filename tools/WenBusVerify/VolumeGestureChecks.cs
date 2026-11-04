@@ -114,14 +114,15 @@ internal static class VolumeGestureChecks
                 [
                     "engine.SetExternalLevel(key, volume)",
                     "engine.SuppressForRepin(key, HandoffGuardMilliseconds * 2)",
-                    "_gestureAt[instanceId] = Environment.TickCount64",
+                    "_gesturePins[instanceId] = new GesturePin(Environment.TickCount64, volume)",
                 ];
 
                 string[] settlePath =
                 [
                     "SettleGesturePins",
                     "SettleMilliseconds",
-                    "_discovery.TrySetSessionVolume(pair.Key, AudioEngine.SessionCeiling)",
+                    "RampSessionToPin",
+                    "_discovery.TrySetSessionVolume(instanceId, AudioEngine.SessionCeiling)",
                 ];
 
                 string[] resumePath =
