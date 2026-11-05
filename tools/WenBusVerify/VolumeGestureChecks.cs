@@ -429,6 +429,31 @@ internal static class VolumeGestureChecks
                     : CaseVerdict.Fail("engine told=" + engineTold + ", envelope is block peak=" + envelopeIsPeak
                         + ", no second drain=" + noSecondDrain);
             });
+
+        yield return new TestCase(
+            "V3-AU-PIN-014",
+            "The wheel is a volume gesture on the panel's master fader, and nothing else",
+            CaseKind.Static,
+            "The slider control, and the compact panel's master row.",
+            "Read ClickSlider and CompactWindow.",
+            "The wheel steps the value only where the slider opts in — off everywhere else, because the channel strips sit inside a scrolling list and a wheel that both scrolls and adjusts would change a track's volume on the way past. Where it is on, the step goes through the same begin/end pair a drag does, so the model treats a wheel like a hand on the fader.",
+            ctx =>
+            {
+                var slider = V3PluginChecks.Source(ctx, "Controls", "ClickSlider.cs") ?? string.Empty;
+                var compact = V3PluginChecks.Source(ctx, "Views", "CompactWindow.xaml") ?? string.Empty;
+
+                string wheel = ExtractMethod(slider, "protected override void OnMouseWheel") ?? string.Empty;
+
+                bool optIn = slider.Contains("PropertyMetadata(false)", StringComparison.Ordinal);
+                bool gesture = wheel.Contains("BeginUserDrag()", StringComparison.Ordinal)
+                    && wheel.Contains("EndDrag()", StringComparison.Ordinal)
+                    && wheel.Contains("WheelAdjustsValue", StringComparison.Ordinal);
+                bool onTheMaster = compact.Contains("WheelAdjustsValue=\"True\"", StringComparison.Ordinal);
+
+                return optIn && gesture && onTheMaster
+                    ? CaseVerdict.Pass("opt-in by default; the master row opts in; the step is a drag")
+                    : CaseVerdict.Fail("opt-in=" + optIn + ", gesture=" + gesture + ", master=" + onTheMaster);
+            });
     }
 
     /// <summary>

@@ -22,8 +22,10 @@ namespace WenAudioBus.Controls;
 /// than two that drift apart.
 /// </para>
 /// <para>
-/// The mouse wheel deliberately does nothing: a channel — and the master volume
-/// — must not change while the user is scrolling the panel.
+/// The mouse wheel does nothing unless <see cref="WheelAdjustsValue"/> is set, and that is the
+/// default because a channel — and the master volume — must not change while the user is
+/// scrolling the panel. Where the wheel has nothing else to do (the compact panel's master row)
+/// the property turns it into a gesture.
 /// </para>
 /// <para>
 /// While a gesture is in progress the row is told about it
@@ -195,11 +197,74 @@ internal sealed class ClickSlider : Slider
     }
 
     /// <summary>
-    /// Consumes the wheel without touching the value, so the parent panel keeps
-    /// scrolling normally and volume never changes by scrolling.
+    /// Whether the wheel steps this slider's value.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Off by default, and that default is load-bearing: the channel strips live inside a
+    /// scrolling list, and a wheel that both scrolls and adjusts would change a track's volume
+    /// every time the user scrolled past its fader.
+    /// </para>
+    /// <para>
+    /// On where the slider is the only thing under the pointer and the wheel has nothing else to
+    /// do — the compact panel's master row, which is where a user reaches for the volume without
+    /// opening the mixer.
+    /// </para>
+    /// </remarks>
+    public static readonly DependencyProperty WheelAdjustsValueProperty =
+        DependencyProperty.Register(
+            nameof(WheelAdjustsValue),
+            typeof(bool),
+            typeof(ClickSlider),
+            new PropertyMetadata(false));
+
+    public bool WheelAdjustsValue
+    {
+        get => (bool)GetValue(WheelAdjustsValueProperty);
+        set => SetValue(WheelAdjustsValueProperty, value);
+    }
+
+    /// <summary>
+    /// How many notches cover the slider's whole travel. Forty notches is two and a half percent
+    /// a step, which is the size of one press of the keyboard's volume key.
+    /// </summary>
+    private const double WheelNotches = 40.0;
+
+    /// <summary>
+    /// The wheel as a gesture: it goes through the same begin/end pair a drag does, so the model
+    /// knows a hand is on the fader and leaves the session alone while it is there.
     /// </summary>
     protected override void OnMouseWheel(MouseWheelEventArgs e)
     {
-        // Intentionally not calling base: no wheel-driven volume.
+        if (!WheelAdjustsValue || !IsEnabled || e.Delta == 0)
+        {
+            // Consumed and ignored: the parent panel keeps scrolling normally, and a slider that
+            // does not take the wheel never changes a level by it. Not calling base is deliberate
+            // — the base moves nothing either, and a slider inside a scroller must not start
+            // bubbling a wheel the scroller should have had.
+            return;
+        }
+
+        double travel = Maximum - Minimum;
+
+        if (!double.IsFinite(travel) || travel <= 0)
+        {
+            return;
+        }
+
+        double next = Value + (Math.Sign(e.Delta) * travel / WheelNotches);
+        next = Math.Clamp(next, Minimum, Maximum);
+
+        if (next == Value)
+        {
+            e.Handled = true;
+            return;
+        }
+
+        BeginUserDrag();
+        Value = next;
+        EndDrag();
+
+        e.Handled = true;
     }
 }

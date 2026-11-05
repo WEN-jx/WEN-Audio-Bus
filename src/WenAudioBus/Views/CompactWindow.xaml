@@ -87,6 +87,7 @@
                 <controls:ClickSlider Grid.Column="2" Width="150" Margin="10,0,10,0"
                                       Style="{StaticResource MasterVolumeSlider}"
                                       VerticalAlignment="Center"
+                                      WheelAdjustsValue="True"
                                       Value="{Binding Volume, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                       IsEnabled="{Binding VolumeAvailable}"
                                       ToolTip="{Binding [Tip.SystemVolume], Source={x:Static loc:Strings.Current}}" />
