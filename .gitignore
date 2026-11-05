@@ -110,3 +110,6 @@ TestResults/
 *.~*
 Thumbs.db
 desktop.ini
+
+# WPF build leftovers
+*_wpftmp.csproj
