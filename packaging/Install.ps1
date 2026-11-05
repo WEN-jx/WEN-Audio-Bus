@@ -35,7 +35,7 @@ $ErrorActionPreference = 'Stop'
 $ProductName   = 'WEN Audio Bus'
 $ExeName       = 'WENAudioBus.exe'
 $UninstallName = 'Uninstall.ps1'
-$Version       = '3.0.24'
+$Version       = '3.0.25'
 $Publisher     = 'WEN'
 # The product keeps its settings in a fixed directory of its own. Setup and
 # removal must never read, move or delete it.

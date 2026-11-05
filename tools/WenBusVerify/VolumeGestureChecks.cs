@@ -364,6 +364,71 @@ internal static class VolumeGestureChecks
                     ? CaseVerdict.Pass("a fade in flight is left to finish; the drain still applies to the other path")
                     : CaseVerdict.Fail("guarded=" + guarded + ", drain kept=" + drains);
             });
+
+        yield return new TestCase(
+            "V3-AU-PIN-012",
+            "Inside the fade the measured scale is the block's own peak, or it reads two blocks behind",
+            CaseKind.Model,
+            "A thirty-millisecond fade in three blocks, the music steady, the session walking from 0.5 to the pin; the scale measured once from the block peak and once from a follower with a fourteen-millisecond release.",
+            "Compare each measurement with the scale the frames actually carried at that block.",
+            "The block peak recovers the scale exactly at every block. The follower is within a few percent on the first and then far above it, because a twenty-decibel drop per block cannot be followed by any release at all — and a scale read high asks for a gain far too low, which is the track falling away and catching itself.",
+            _ =>
+            {
+                const float from = 0.5f;
+                const float music = 0.4f;
+                const int blocks = 3;
+                const float blockMilliseconds = 10.7f;
+                const float release = 14f;
+
+                float startPeak = from * music;
+                float worstPeak = 0f;
+                float worstFollower = 0f;
+                float follower = startPeak;
+
+                for (int i = 1; i <= blocks; i++)
+                {
+                    float scale = from * MathF.Pow(AudioEngine.SessionCeiling / from, (float)i / blocks);
+                    float blockPeak = scale * music;
+
+                    float measured = AudioEngine.HandoffScaleFor(from, startPeak, blockPeak) ?? 0f;
+                    worstPeak = MathF.Max(worstPeak, MathF.Abs(measured - scale) / scale);
+
+                    follower = MathF.Max(blockPeak, follower * MathF.Exp(-blockMilliseconds / release));
+                    float lagged = AudioEngine.HandoffScaleFor(from, startPeak, follower) ?? 0f;
+                    worstFollower = MathF.Max(worstFollower, MathF.Abs(lagged - scale) / scale);
+                }
+
+                bool ok = worstPeak < 0.01f && worstFollower > 0.2f;
+                return ok
+                    ? CaseVerdict.Pass($"block peak within {worstPeak:0.0000}; the follower is off by {worstFollower:0.0000}")
+                    : CaseVerdict.Fail($"block peak within {worstPeak:0.0000}; the follower is off by {worstFollower:0.0000}");
+            });
+
+        yield return new TestCase(
+            "V3-AU-PIN-013",
+            "The engine sees the level the walk wrote, and the closed fade is not drained a second time",
+            CaseKind.Static,
+            "The walk that steps a session onto the pin, the engine's fade, and the resume that follows the final write.",
+            "Read RampSessionToPin, Makeup and ResumeAfterRepin.",
+            "Every step hands the engine the level it just wrote — the mixer's own report arrives milliseconds late, which inside a thirty-millisecond fade is a dozen decibels of stale divisor. Inside the fade the envelope is the block's own peak, and a track whose fade has just closed is not drained again: the twenty milliseconds of silence that drain would buy is the catch heard right after the wheel stops.",
+            ctx =>
+            {
+                var mixer = V3PluginChecks.Source(ctx, "ViewModels", "MixerViewModel.cs");
+                var engine = V3PluginChecks.Source(ctx, "Core", "Audio", "AudioEngine.cs");
+
+                string walk = ExtractMethod(mixer, "private void RampSessionToPin") ?? string.Empty;
+                string makeup = ExtractMethod(engine, "private float Makeup") ?? string.Empty;
+                string resume = ExtractMethod(engine, "public void ResumeAfterRepin") ?? string.Empty;
+
+                bool engineTold = walk.Contains("engine.SetSessionVolume(key, from)", StringComparison.Ordinal);
+                bool envelopeIsPeak = makeup.Contains("track.Envelope = Peak();", StringComparison.Ordinal);
+                bool noSecondDrain = resume.Contains("FadeSettledMilliseconds", StringComparison.Ordinal);
+
+                return engineTold && envelopeIsPeak && noSecondDrain
+                    ? CaseVerdict.Pass("the engine is told each step, the fade measures the block, the closed fade is left alone")
+                    : CaseVerdict.Fail("engine told=" + engineTold + ", envelope is block peak=" + envelopeIsPeak
+                        + ", no second drain=" + noSecondDrain);
+            });
     }
 
     /// <summary>

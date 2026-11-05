@@ -1638,6 +1638,16 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
             from = MathF.Max(start * MathF.Pow(step, i), AudioEngine.SessionCeiling);
             _discovery.TrySetSessionVolume(instanceId, from);
 
+            // The engine's idea of the level has to move with the write, not with the echo of it.
+            // The mixer reports a session's volume a few milliseconds after the write lands, and
+            // inside a thirty-millisecond fade a few milliseconds is a dozen decibels of stale
+            // divisor — enough for the processed copy to be asked for a gain far below the one it
+            // needs, which is the track falling away and then catching itself.
+            if (engine is not null && key is not null)
+            {
+                engine.SetSessionVolume(key, from);
+            }
+
             long due = began + (stepTicks * i);
             while (System.Diagnostics.Stopwatch.GetTimestamp() < due)
             {

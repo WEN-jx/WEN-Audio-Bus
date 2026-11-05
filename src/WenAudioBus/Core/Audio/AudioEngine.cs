@@ -496,6 +496,15 @@ internal sealed class AudioEngine : IDisposable
                     return;
                 }
 
+                // A fade that has just closed has already waited the frames out: its own exit
+                // condition is the frames reaching the pin, so the capture holds nothing at the
+                // old level any more. Draining again here is twenty milliseconds of nothing —
+                // heard as the track catching for an instant right after the wheel stops.
+                if (Environment.TickCount64 - track.HandoffEndedTicks < FadeSettledMilliseconds)
+                {
+                    return;
+                }
+
                 // Only a track that is standing down needs the drain. The pin's echo is the moment
                 // the application's own copy went quiet; the capture keeps handing back frames
                 // rendered at the application's level for as long as its buffer holds them, and a
@@ -547,6 +556,7 @@ internal sealed class AudioEngine : IDisposable
             {
                 track.SuppressUntilTicks = 0;
                 track.HandoffFrom = start;
+                track.HandoffEndedTicks = 0;
 
                 // The frames still carry the level the application left, so the envelope built
                 // during the stand-down is the reference the handoff's ratios are taken against.
@@ -564,6 +574,16 @@ internal sealed class AudioEngine : IDisposable
     /// each other.
     /// </remarks>
     private const int HandoffWindowMilliseconds = 120;
+
+    /// <summary>
+    /// How long after a fade has closed the pin's echo is told to leave the track alone.
+    /// </summary>
+    /// <remarks>
+    /// The echo arrives a few milliseconds after the final write, and the fade's own exit is the
+    /// frames reaching the pin. A quarter of a second is wider than any gap between the two, and
+    /// narrow enough that an unrelated re-pin later on still gets its drain.
+    /// </remarks>
+    private const int FadeSettledMilliseconds = 250;
 
     private void Run()
     {
@@ -884,23 +904,27 @@ internal sealed class AudioEngine : IDisposable
         }
 
         // The envelope the audio path measures for itself. Instant attack, because a level that has
-        // just dropped must be seen on the block it dropped on. Two releases, because a handoff
-        // asks two different questions of it:
+        // just dropped must be seen on the block it dropped on.
         //
-        //   - before the fade opens, "how loud was the track while the application's copy was
-        //     carrying?" — that is the reference the ratio is taken against, and a reference that
-        //     sags with the music makes the ratio read high, so it lets go slowly;
-        //   - during the fade, "how far has the scale come down?" — and that has to be followed
-        //     within the fade, or the measured scale lags the real one and the handoff ends up
-        //     quiet, so it lets go in a few milliseconds.
-        if (standingDown || track.HandoffFrom > 0f)
+        // Before the fade opens it lets go slowly: what it is measuring there is the reference the
+        // fade's ratio is taken against, and a reference that sags with the music makes the ratio
+        // read high.
+        //
+        // Once the fade is open it does not let go at all — the envelope becomes the block's own
+        // peak. It has to, because inside a thirty-millisecond fade the scale drops twenty-odd
+        // decibels per block, and any release at all leaves the follower reading the level of two
+        // blocks ago. The measured scale then stays far above the real one, the fade asks for a
+        // gain that is far below the one it needs, and the processed copy never arrives: the track
+        // is heard falling away to nothing and then snapping back — the dull "catch" at the end of
+        // a wheel step.
+        if (track.HandoffFrom > 0f)
+        {
+            track.Envelope = Peak();
+        }
+        else if (standingDown)
         {
             float blockMilliseconds = 1000f * frames / Math.Max(1, _sampleRate);
-            float releaseMilliseconds = track.HandoffFrom > 0f
-                ? HandoffEnvelopeReleaseMilliseconds
-                : EnvelopeReleaseMilliseconds;
-
-            float release = MathF.Exp(-blockMilliseconds / releaseMilliseconds);
+            float release = MathF.Exp(-blockMilliseconds / EnvelopeReleaseMilliseconds);
             track.Envelope = MathF.Max(Peak(), track.Envelope * release);
         }
 
@@ -933,6 +957,16 @@ internal sealed class AudioEngine : IDisposable
             float frameScale = HandoffScaleFor(track.HandoffFrom, track.HandoffPeak, track.Envelope)
                 ?? appScale;
 
+            // A scale the frames cannot be at. The session only ever walks down through a fade, so
+            // the frames are between where the session is now and where it started: below that
+            // band the measurement is reading the music rather than the scale (a quiet bar inside
+            // the fade), and the gain it would ask for is one the frames do not need — the only
+            // direction a measurement can be loud in. Holding it to the band makes a misread a
+            // dip, in both directions.
+            float bandLow = MathF.Min(appScale, track.HandoffFrom);
+            float bandHigh = MathF.Max(appScale, track.HandoffFrom);
+            frameScale = Math.Clamp(frameScale, bandLow, bandHigh);
+
             if (frameScale <= SessionCeiling * 1.05f || Environment.TickCount64 > track.HandoffUntilTicks)
             {
                 // The session has reached the pin, or the ramp never will: either way the window
@@ -940,6 +974,7 @@ internal sealed class AudioEngine : IDisposable
                 // two paths ask for the same gain, so the hand-back is not a step.
                 track.HandoffFrom = 0f;
                 track.HandoffPeak = 0f;
+                track.HandoffEndedTicks = Environment.TickCount64;
             }
             else
             {
@@ -1046,16 +1081,9 @@ internal sealed class AudioEngine : IDisposable
     /// Slow on purpose. What is being measured here is the reference a handoff's ratio is taken
     /// against, so it has to be the level the track was really at, not the level the last note
     /// left it at; a reference that sags makes the ratio read high and the handoff arrive quiet.
+    /// Once the fade opens there is no release at all — see <see cref="Makeup"/>.
     /// </remarks>
     private const float EnvelopeReleaseMilliseconds = 200f;
-
-    /// <summary>How fast the same follower lets go once the fade has opened.</summary>
-    /// <remarks>
-    /// Fast on purpose, and for the opposite reason: during the fade the envelope is the only
-    /// thing that says how far the scale has come down, and a follower that lags turns that into
-    /// a handoff that is still catching up after the fade has closed.
-    /// </remarks>
-    private const float HandoffEnvelopeReleaseMilliseconds = 14f;
 
     /// <summary>
     /// The scale the captured frames actually carry, measured rather than assumed.
@@ -1781,6 +1809,18 @@ internal sealed class AudioEngine : IDisposable
         /// attenuated for as long as it carried.
         /// </remarks>
         public long HandoffUntilTicks { get; set; }
+
+        /// <summary>
+        /// When the last fade closed of its own accord, on <see cref="Environment.TickCount64"/>'s
+        /// clock — zero if none has.
+        /// </summary>
+        /// <remarks>
+        /// A fade closes on the frames reaching the pin, so a track that has just closed one is a
+        /// track whose capture is already up to date. The resume that arrives with the pin's echo
+        /// has to know that, or it will drain frames that are not there and leave twenty
+        /// milliseconds of silence where the fade had just finished cleanly.
+        /// </remarks>
+        public long HandoffEndedTicks { get; set; }
 
         /// <summary>
         /// The capture's own level, smoothed: a peak follower with an instant attack and a slow
