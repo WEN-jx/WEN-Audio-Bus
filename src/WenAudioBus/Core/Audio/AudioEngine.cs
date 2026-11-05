@@ -470,6 +470,10 @@ internal sealed class AudioEngine : IDisposable
             if (_active.TryGetValue(key, out var track))
             {
                 track.SuppressUntilTicks = Environment.TickCount64 + milliseconds;
+
+                // A gesture cancels an open handoff: the slider has spoken again, and the window
+                // it would have finished belongs to a level nobody asked for any more.
+                track.HandoffFrom = 0f;
             }
         }
     }
@@ -493,6 +497,52 @@ internal sealed class AudioEngine : IDisposable
             }
         }
     }
+
+    /// <summary>
+    /// Ends a stand-down into a cross-fade: the processed copy climbs exactly as fast as the
+    /// application's own copy is being walked down beneath it.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Why not <see cref="ResumeAfterRepin"/> alone.</b> That path waits for the pin's echo and
+    /// then drains the capture before the gain is allowed back up, which is right when the session
+    /// was cut in one write: the frames in flight are at the application's level and dividing them
+    /// by the pin is a burst. A session being <i>walked</i> down never has a frame at a scale more
+    /// than one step from the divisor, so there is nothing to drain — and waiting would leave a
+    /// hole, because the application's copy is already fading while the processed copy is still
+    /// silent. That hole is what a handoff used to sound like: a click, or a stutter.
+    /// </para>
+    /// <para>
+    /// <b>Why the level and not a duration.</b> Two copies of the same audio have to sum to a
+    /// constant through the cross-fade, so the processed copy's window is the exact complement of
+    /// the application's, which is the session level: <c>1 − level ÷ start</c>. Anything shaped by
+    /// time instead — an exponential climb, a slew — only matches at one rate and drifts into a
+    /// dip or a bump whenever the ramp's own rate differs, which is why the handoff used to duck
+    /// and then come back.
+    /// </para>
+    /// </remarks>
+    /// <param name="key">The track carrying the application.</param>
+    /// <param name="fromLevel">The session level the handoff starts from — the level the
+    /// application's slider was left at.</param>
+    public void ResumeForHandoff(string key, float fromLevel)
+    {
+        float start = float.IsFinite(fromLevel)
+            ? Math.Clamp(fromLevel, SessionCeiling, 1f)
+            : 1f;
+
+        lock (_active)
+        {
+            if (_active.TryGetValue(key, out var track))
+            {
+                track.SuppressUntilTicks = 0;
+                track.HandoffFrom = start;
+                track.HandoffUntilTicks = Environment.TickCount64 + HandoffWindowMilliseconds;
+            }
+        }
+    }
+
+    /// <summary>How long a handoff window may stay open before it goes to unity on its own.</summary>
+    private const int HandoffWindowMilliseconds = 1500;
 
     private void Run()
     {
@@ -814,6 +864,30 @@ internal sealed class AudioEngine : IDisposable
             }
         }
 
+        // An open handoff window: the processed copy is the complement of the application's own
+        // copy, so the two sum to whatever the track carried into the handoff — no hole where one
+        // went quiet, no bump where they overlap. The window is computed from the divisor, like
+        // the restore itself, so a divisor that lags moves both and cancels instead of showing up
+        // as a dip.
+        bool handoff = false;
+
+        if (track.HandoffFrom > 0f && !standingDown)
+        {
+            float window = HandoffWindowFor(track.SessionVolume, track.HandoffFrom);
+
+            if (window >= 0.999f || Environment.TickCount64 > track.HandoffUntilTicks)
+            {
+                // The session has reached the pin, or the ramp never will: either way the window
+                // is done and the track goes back to being restored normally.
+                track.HandoffFrom = 0f;
+            }
+            else
+            {
+                target *= window;
+                handoff = true;
+            }
+        }
+
         // The asked-for gain arrives as steps — the three numbers behind it change on three
         // different clocks — and a step applied to a non-silent block is a click, which is what
         // a volume slider was turning into. So the applied gain slews: down fast, because a
@@ -821,26 +895,29 @@ internal sealed class AudioEngine : IDisposable
         // resume fades the track back in behind the application's copy going quiet. When the
         // numbers hold still the slew converges and the loop below degenerates to the constant
         // multiply it replaced.
+        //
+        // A handoff is the exception, and deliberately so: its window is already a ramp, shaped
+        // as the exact complement of the copy it replaces. Slewing on top of that would lag the
+        // climb behind the falling session — an eight-decibel duck that snaps back when the ramp
+        // ends, which is what a settled wheel step used to sound like.
         float gain = track.GainNow;
         float coefficient = target < gain ? SlewDownCoefficient : SlewUpCoefficient;
 
-        if (Math.Abs(target - gain) < 1e-4f)
+        if (handoff || Math.Abs(target - gain) < 1e-4f)
         {
             for (int i = 0; i < samples; i++)
             {
-                buffer[i] *= gain;
-            }
-        }
-        else
-        {
-            for (int i = 0; i < samples; i++)
-            {
-                gain += (target - gain) * coefficient;
-                buffer[i] *= gain;
+                buffer[i] *= target;
             }
 
-            track.GainNow = gain;
-            return gain;
+            track.GainNow = target;
+            return target;
+        }
+
+        for (int i = 0; i < samples; i++)
+        {
+            gain += (target - gain) * coefficient;
+            buffer[i] *= gain;
         }
 
         track.GainNow = gain;
@@ -858,6 +935,10 @@ internal sealed class AudioEngine : IDisposable
     /// The per-sample slew toward a larger gain: about 8 ms, fast enough that a fader feels
     /// immediate, slow enough that a resume fades in instead of stepping.
     /// </summary>
+    /// <remarks>
+    /// A handoff does not use this: its window is already a ramp of the right shape, and a slew
+    /// on top of it would lag the climb into a dip (see <see cref="Makeup"/>).
+    /// </remarks>
     private float SlewUpCoefficient =>
         1f - MathF.Exp(-1000f / (8f * Math.Max(1, _sampleRate)));
 
@@ -865,6 +946,38 @@ internal sealed class AudioEngine : IDisposable
 
     /// <summary>The loudest a restored block is allowed to leave, so one stale divisor cannot clip.</summary>
     private const float MaxBlockPeak = 2f;
+
+    /// <summary>
+    /// The processed copy's share of a handoff, given the divisor it is dividing by.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>The shape the handoff has to have.</b> Two copies of the same audio are audible at the
+    /// handoff: the application's own copy, whose level <i>is</i> the session volume, and the
+    /// processed copy, restored from the capture. For their sum to hold where it was, the second
+    /// must take exactly what the first gives up — one is <c>level</c>, so the other is
+    /// <c>1 − level ÷ start</c>.
+    /// </para>
+    /// <para>
+    /// Everything else follows from that. The window is a function of the divisor rather than of
+    /// time, so a divisor that arrives late moves the restore and the window together and cancels
+    /// instead of ducking. It starts at zero — the moment the handoff opens, the application's
+    /// copy is still at full and the processed one must contribute nothing — and reaches one
+    /// exactly when the session reaches the pin, which is the moment the application's copy is
+    /// gone.
+    /// </para>
+    /// </remarks>
+    internal static float HandoffWindowFor(float divisor, float fromLevel)
+    {
+        if (!(fromLevel > 0f) || !float.IsFinite(fromLevel))
+        {
+            return 1f;
+        }
+
+        float level = Math.Clamp(divisor, SessionCeiling, 1f);
+        float start = Math.Clamp(fromLevel, SessionCeiling, 1f);
+        return Math.Clamp(1f - (level / start), 0f, 1f);
+    }
 
     /// <summary>
     /// The gain one block gets, from the three numbers that decide it.
@@ -1469,6 +1582,36 @@ internal sealed class AudioEngine : IDisposable
         /// </para>
         /// </remarks>
         public float GainNow { get; set; }
+
+        /// <summary>
+        /// The session level this track's handoff started from, or 0 when no handoff window is open.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// A handoff is a cross-fade between two copies of the same audio: the application's own
+        /// copy, which is the session volume, and the processed copy. Keeping their sum constant
+        /// needs one thing — the processed copy must be scaled by exactly <c>1 − level ÷ this</c>,
+        /// because that is the complement of the application's copy. Doing it this way also means
+        /// the window is computed from the same divisor the restore is, so a stale divisor moves
+        /// both together and cancels instead of showing up as a dip.
+        /// </para>
+        /// <para>
+        /// Written by the thread arming the handoff, read on the audio thread, cleared by the
+        /// audio thread once the window has closed.
+        /// </para>
+        /// </remarks>
+        public float HandoffFrom { get; set; }
+
+        /// <summary>
+        /// When an open handoff window gives up and goes to unity, on
+        /// <see cref="Environment.TickCount64"/>'s clock.
+        /// </summary>
+        /// <remarks>
+        /// The backstop for a ramp that never reaches the pin — a session that closed, a write
+        /// that failed. Without it the window would sit part-open and leave the track quietly
+        /// attenuated for as long as it carried.
+        /// </remarks>
+        public long HandoffUntilTicks { get; set; }
 
         /// <summary>
         /// Why this track is being skipped, or null when it is taking part.

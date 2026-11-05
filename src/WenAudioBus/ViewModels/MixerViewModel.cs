@@ -1494,6 +1494,21 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     /// <summary>How long after a gesture the reconcile pass leaves the session alone.</summary>
     private const int HandoffGuardMilliseconds = 600;
 
+    /// <summary>How long each step of the handoff ramp holds, in milliseconds.</summary>
+    private const int HandoffStepMilliseconds = 3;
+
+    /// <summary>
+    /// One step of the handoff ramp: about 1 dB.
+    /// </summary>
+    /// <remarks>
+    /// Small on purpose. The session's new level reaches the capture a few milliseconds after it
+    /// reaches this process, so a step is also the size of the disagreement between the capture's
+    /// scale and the divisor the restore divides by — and a disagreement of one step is what the
+    /// handoff can absorb without a tick. A step of 3 dB was audible as a roughness under the
+    /// music; 1 dB is below what a fade is heard to do.
+    /// </remarks>
+    private const float HandoffStepFactor = 0.89f;
+
     /// <summary>The moment a slider was last seen moving, and the level it left behind.</summary>
     /// <remarks>
     /// Written on the session callback thread, read by the settle pass and the reconcile pass;
@@ -1544,26 +1559,44 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     }
 
     /// <summary>
-    /// Walks one session from the level its slider left down onto the pin, in small steps.
+    /// Walks one session from the level its slider left down onto the pin, and brings the
+    /// processed copy up through the same window.
     /// </summary>
     /// <remarks>
     /// <para>
     /// <b>Why a ramp and not one write.</b> The session volume is the application's own copy's
     /// fader. One write from a real level to the pin severs whatever the application is playing
     /// at that instant — a full-level signal cut to silence is a pop, and a wheel step used to
-    /// end with exactly that pop. Stepping down about 3 dB every couple of milliseconds turns
-    /// the severance into a fifty-millisecond fade, which the ear reads as the volume settling
-    /// rather than as an event.
+    /// end with exactly that pop. Stepping down about 3 dB every few milliseconds turns the
+    /// severance into a fade, which the ear reads as the volume settling rather than as an event.
     /// </para>
     /// <para>
-    /// The processed copy is stood down for the whole ramp — its capture is changing scale
-    /// underneath it with every step — and comes back behind the last write's echo, through the
-    /// engine's drain. A fresh gesture aborts the ramp: the slider has spoken again, and the
-    /// session belongs to it until the next quiet spell.
+    /// <b>Why the processed copy rises with the first step.</b> Resuming it after the last write —
+    /// what this used to do — leaves the moment between the application's copy reaching the pin
+    /// and the processed copy arriving with nothing playing at all: twenty-five milliseconds of
+    /// silence in the middle of a track, heard as a stutter. The two copies are the same audio, so
+    /// the handoff is a cross-fade: the climb starts here, and its length is the rate the session
+    /// is stepped down at (see <see cref="HandoffFadeInMilliseconds"/>), which makes the sum of
+    /// the two hold where it was.
+    /// </para>
+    /// <para>
+    /// A fresh gesture aborts the ramp: the slider has spoken again, and the session belongs to it
+    /// until the next quiet spell.
     /// </para>
     /// </remarks>
     private void RampSessionToPin(string instanceId, float from)
     {
+        var engine = Volatile.Read(ref _audio);
+        string? key = _carrierOf.TryGetValue(instanceId, out var carried) ? carried : null;
+
+        if (engine is not null && key is not null)
+        {
+            // The climb starts now, not after the last write. Its shape is the complement of the
+            // session walking down — that is what the level given here is for — so the two copies
+            // sum to the level the track carried in, with no hole and no bump.
+            engine.ResumeForHandoff(key, from);
+        }
+
         // The last write is always the pin itself, so its echo — not an intermediate value — is
         // what tells the engine the capture is about to settle.
         while (from > AudioEngine.SessionCeiling * 4f)
@@ -1573,9 +1606,9 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
                 return;
             }
 
-            from = MathF.Max(from * 0.7f, AudioEngine.SessionCeiling);
+            from = MathF.Max(from * HandoffStepFactor, AudioEngine.SessionCeiling);
             _discovery.TrySetSessionVolume(instanceId, from);
-            System.Threading.Thread.Sleep(2);
+            System.Threading.Thread.Sleep(HandoffStepMilliseconds);
         }
 
         _discovery.TrySetSessionVolume(instanceId, AudioEngine.SessionCeiling);

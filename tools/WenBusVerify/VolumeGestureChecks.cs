@@ -122,6 +122,8 @@ internal static class VolumeGestureChecks
                     "SettleGesturePins",
                     "SettleMilliseconds",
                     "RampSessionToPin",
+                    "engine.ResumeForHandoff(key, from)",
+                    "HandoffStepFactor",
                     "_discovery.TrySetSessionVolume(instanceId, AudioEngine.SessionCeiling)",
                 ];
 
@@ -136,6 +138,7 @@ internal static class VolumeGestureChecks
                     "GainNow",
                     "SlewUpCoefficient",
                     "SlewDownCoefficient",
+                    "HandoffWindowFor",
                 ];
 
                 var missing = gesturePath.Concat(settlePath).Concat(resumePath).Concat(enginePath)
@@ -157,6 +160,40 @@ internal static class VolumeGestureChecks
                     : CaseVerdict.Fail("missing: " + string.Join(", ",
                         missing.Concat(pinNotWrittenInHandler ? [] : ["the handler still writes the pin mid-drag"])
                             .Concat(originRaised ? [] : ["the event does not tell WEN's echo from a gesture"])));
+            });
+
+        yield return new TestCase(
+            "V3-AU-PIN-006",
+            "The handoff has no hole and no bump: the two copies sum to the level the track carried in",
+            CaseKind.Model,
+            "A slider left at 0.5; the session walked from 0.5 down to the pin in the steps the product uses.",
+            "For each step, add the application's own copy (the level) to the processed copy (the restore gain times the capture) through the handoff window.",
+            "The sum stays at 0.5 for every step, which is the whole point of shaping the window as 1 − level ÷ start instead of by time.",
+            _ =>
+            {
+                const float start = 0.5f;
+                float level = start;
+                float worst = 0f;
+                int steps = 0;
+
+                while (level > AudioEngine.SessionCeiling)
+                {
+                    // What the two copies contribute at this divisor: the application's own copy
+                    // is the session level itself, and the processed copy is the capture restored
+                    // by the handoff gain.
+                    float gain = AudioEngine.RestoreGainFor(1f, start, level)
+                        * AudioEngine.HandoffWindowFor(level, start);
+
+                    float sum = level + (gain * level);
+                    worst = MathF.Max(worst, MathF.Abs(sum - start));
+                    steps++;
+                    level = MathF.Max(level * 0.89f, AudioEngine.SessionCeiling);
+                }
+
+                bool ok = steps > 10 && worst < start * 0.01f;
+                return ok
+                    ? CaseVerdict.Pass($"{steps} steps, worst deviation {worst:0.000000} of {start}")
+                    : CaseVerdict.Fail($"{steps} steps, worst deviation {worst:0.000000} of {start}");
             });
     }
 
