@@ -474,6 +474,7 @@ internal sealed class AudioEngine : IDisposable
                 // A gesture cancels an open handoff: the slider has spoken again, and the window
                 // it would have finished belongs to a level nobody asked for any more.
                 track.HandoffFrom = 0f;
+                track.HandoffPeak = 0f;
             }
         }
     }
@@ -536,6 +537,10 @@ internal sealed class AudioEngine : IDisposable
             {
                 track.SuppressUntilTicks = 0;
                 track.HandoffFrom = start;
+
+                // The frames still carry the level the application left, so the envelope built
+                // during the stand-down is the reference the handoff's ratios are taken against.
+                track.HandoffPeak = track.Envelope;
                 track.HandoffUntilTicks = Environment.TickCount64 + HandoffWindowMilliseconds;
             }
         }
@@ -833,6 +838,47 @@ internal sealed class AudioEngine : IDisposable
         // copy carries that moment, at the level just adopted. The stand-down is a fast ramp down
         // rather than a cut, so the seam where the application's copy takes over has no edge.
         bool standingDown = track.SuppressUntilTicks > Environment.TickCount64;
+
+        // The block's peak is measured for two reasons only — the envelope a handoff reads the
+        // frames by, and the cap on a restore that runs past unity — so it is measured only when
+        // one of those is in play. On a track that is simply carrying, this is the pass that used
+        // to not exist.
+        float peakMeasured = -1f;
+
+        float Peak()
+        {
+            if (peakMeasured >= 0f)
+            {
+                return peakMeasured;
+            }
+
+            float peak = 0f;
+
+            for (int i = 0; i < samples; i++)
+            {
+                float value = Math.Abs(buffer[i]);
+                if (value > peak)
+                {
+                    peak = value;
+                }
+            }
+
+            peakMeasured = peak;
+            return peak;
+        }
+
+        // The envelope the audio path measures for itself: instant attack, slow release. Instant,
+        // because a level that has just dropped must be seen on the block it dropped on; slow,
+        // because the music's own notes are not level changes and must not be read as any. It is
+        // only needed where a handoff is about to read it — during the stand-down that precedes
+        // one, and during the handoff itself.
+        if (standingDown || track.HandoffFrom > 0f)
+        {
+            float blockMilliseconds = 1000f * frames / Math.Max(1, _sampleRate);
+            float release = MathF.Exp(-blockMilliseconds / EnvelopeReleaseMilliseconds);
+            track.Envelope = MathF.Max(Peak(), track.Envelope * release);
+        }
+
         float target = 0f;
 
         if (!standingDown)
@@ -843,50 +889,51 @@ internal sealed class AudioEngine : IDisposable
 
             if (target > 1f)
             {
-                float peak = 0f;
-                for (int i = 0; i < samples; i++)
+                float cap = MaxBlockPeak / MathF.Max(Peak(), 1e-12f);
+                if (target > cap)
                 {
-                    float value = Math.Abs(buffer[i]);
-                    if (value > peak)
-                    {
-                        peak = value;
-                    }
-                }
-
-                if (peak > 0f)
-                {
-                    float cap = MaxBlockPeak / peak;
-                    if (target > cap)
-                    {
-                        target = cap;
-                    }
+                    target = cap;
                 }
             }
         }
 
         // An open handoff window: the processed copy is the complement of the application's own
         // copy, so the two sum to whatever the track carried into the handoff — no hole where one
-        // went quiet, no bump where they overlap. The window is computed from the divisor, like
-        // the restore itself, so a divisor that lags moves both and cancels instead of showing up
-        // as a dip.
+        // went quiet, no bump where they overlap.
+        //
+        // The complement is in amplitude, not in seconds and not in a fraction of the ask: the
+        // application contributes the scale the frames carry, so the processed copy has to
+        // contribute the ask minus that scale, which is a gain of ask ÷ scale − 1. Anything else
+        // leaves a residue of the application's copy in the sum — a fade shaped as a fraction of
+        // the ask leaves `scale × (1 − want ÷ from)` of it, which is the fader's own attenuation
+        // arriving as a swell and leaving as a snap at the end of every wheel step.
+        //
+        // The scale comes from the capture's envelope rather than from the session volume,
+        // because the two are not the same instant: the volume is known in milliseconds, the
+        // frames carrying it arrive whenever the application's buffers allow. Dividing the
+        // measured frames by a number that has already moved is what a burst is.
         bool handoff = false;
 
         if (track.HandoffFrom > 0f && !standingDown)
         {
-            float window = HandoffWindowFor(track.SessionVolume, track.HandoffFrom);
+            float scale = HandoffScaleFor(track.HandoffFrom, track.HandoffPeak, track.Envelope)
+                ?? Math.Clamp(track.SessionVolume, SessionCeiling, 1f);
 
-            if (window >= 0.999f || Environment.TickCount64 > track.HandoffUntilTicks)
+            if (scale <= SessionCeiling * 1.05f || Environment.TickCount64 > track.HandoffUntilTicks)
             {
                 // The session has reached the pin, or the ramp never will: either way the window
-                // is done and the track goes back to being restored normally.
+                // is done and the track goes back to being restored normally. At this point the
+                // two paths ask for the same gain, so the hand-back is not a step.
                 track.HandoffFrom = 0f;
+                track.HandoffPeak = 0f;
             }
             else
             {
-                target *= window;
+                target = HandoffGainFor(track.Volume, track.ExternalLevel, scale);
                 handoff = true;
             }
         }
+
 
         // The asked-for gain arrives as steps — the three numbers behind it change on three
         // different clocks — and a step applied to a non-silent block is a click, which is what
@@ -947,36 +994,86 @@ internal sealed class AudioEngine : IDisposable
     /// <summary>The loudest a restored block is allowed to leave, so one stale divisor cannot clip.</summary>
     private const float MaxBlockPeak = 2f;
 
+    /// <summary>How fast the capture's peak follower lets go, in milliseconds.</summary>
+    /// <remarks>
+    /// Long enough to ride out the music's own notes and not be read as a level change, short
+    /// enough that a two-hundred-millisecond fade is followed rather than lagged. Both matter:
+    /// the follower is the only clock the handoff has.
+    /// </remarks>
+    private const float EnvelopeReleaseMilliseconds = 45f;
+
     /// <summary>
-    /// The processed copy's share of a handoff, given the divisor it is dividing by.
+    /// The scale the captured frames actually carry, measured rather than assumed.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <b>The shape the handoff has to have.</b> Two copies of the same audio are audible at the
-    /// handoff: the application's own copy, whose level <i>is</i> the session volume, and the
-    /// processed copy, restored from the capture. For their sum to hold where it was, the second
-    /// must take exactly what the first gives up — one is <c>level</c>, so the other is
-    /// <c>1 − level ÷ start</c>.
+    /// A handoff knows two things about the frames it is about to process: the scale they carried
+    /// when the handoff opened (<paramref name="startPeak"/>, the envelope built while the
+    /// application's own copy was carrying) and the scale they carry now
+    /// (<paramref name="peak"/>). Their ratio is how far the session has been walked down, so the
+    /// frames' scale is <c>from × now ÷ start</c>.
     /// </para>
     /// <para>
-    /// Everything else follows from that. The window is a function of the divisor rather than of
-    /// time, so a divisor that arrives late moves the restore and the window together and cancels
-    /// instead of ducking. It starts at zero — the moment the handoff opens, the application's
-    /// copy is still at full and the processed one must contribute nothing — and reaches one
-    /// exactly when the session reaches the pin, which is the moment the application's copy is
-    /// gone.
+    /// Returns null when the measurement cannot be trusted — silence on either end, or a value
+    /// that is not a number — and the caller falls back to the control plane's own number. That
+    /// fallback is right whenever the capture is not behind the write, which is most of the time;
+    /// this measurement is what covers the times it is.
     /// </para>
     /// </remarks>
-    internal static float HandoffWindowFor(float divisor, float fromLevel)
+    internal static float? HandoffScaleFor(float fromLevel, float startPeak, float peak)
     {
-        if (!(fromLevel > 0f) || !float.IsFinite(fromLevel))
+        if (!(fromLevel > 0f) || !(startPeak > 0f) || !(peak > 0f))
         {
-            return 1f;
+            return null;
         }
 
-        float level = Math.Clamp(divisor, SessionCeiling, 1f);
-        float start = Math.Clamp(fromLevel, SessionCeiling, 1f);
-        return Math.Clamp(1f - (level / start), 0f, 1f);
+        if (!float.IsFinite(fromLevel) || !float.IsFinite(startPeak) || !float.IsFinite(peak))
+        {
+            return null;
+        }
+
+        float scale = fromLevel * (peak / startPeak);
+        return float.IsFinite(scale) ? Math.Clamp(scale, 0f, 1f) : null;
+    }
+
+    /// <summary>
+    /// The processed copy's gain for a handoff, given the scale the frames carry.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Why the complement is an amplitude and not a fraction.</b> Two copies of the same audio
+    /// are audible at the handoff: the application's own, whose amplitude in the frames is the
+    /// scale, and the processed copy, which is that same scale times this gain. Their sum has to
+    /// be the ask — the level the track is supposed to deliver — so the gain is
+    /// <c>ask ÷ scale − 1</c>. Shaping it as a fraction of the ask instead leaves
+    /// <c>scale × (1 − ask ÷ from)</c> of the application's copy in the sum, which is a swell of
+    /// exactly the fader's attenuation arriving at every wheel step and leaving again at the end
+    /// of the fade — heard as "louder now", then as a snap.
+    /// </para>
+    /// <para>
+    /// The result is self-limiting: the processed amplitude it produces is
+    /// <c>scale × gain = ask − scale</c>, which cannot exceed the ask whatever the measurement
+    /// says. A bad envelope can only make the handoff quiet, never loud.
+    /// </para>
+    /// </remarks>
+    internal static float HandoffGainFor(float fader, float externalLevel, float scale)
+    {
+        float ask = fader * externalLevel;
+
+        if (!float.IsFinite(ask))
+        {
+            return 0f;
+        }
+
+        float level = Math.Clamp(scale, SessionCeiling, 1f);
+        float gain = (ask / level) - 1f;
+
+        if (!float.IsFinite(gain))
+        {
+            return 0f;
+        }
+
+        return Math.Clamp(gain, 0f, MakeupGain);
     }
 
     /// <summary>
@@ -1612,6 +1709,45 @@ internal sealed class AudioEngine : IDisposable
         /// attenuated for as long as it carried.
         /// </remarks>
         public long HandoffUntilTicks { get; set; }
+
+        /// <summary>
+        /// The capture's own level, smoothed: a peak follower with an instant attack and a slow
+        /// release, in the units the samples carry.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// This is the only measurement in the path that comes from the audio itself rather than
+        /// from the control plane, and it is what makes a handoff independent of how far behind
+        /// the capture is. The session volume reaches this process in milliseconds; the frames
+        /// carrying it can arrive tens or hundreds of milliseconds later, depending on what the
+        /// application buffers. Any gain computed from the control-plane number during that gap is
+        /// wrong by exactly the gap — which is a burst when the number leads the frames.
+        /// </para>
+        /// <para>
+        /// The envelope does not have that problem: it is measured on the frames being processed,
+        /// so it is always the truth about them, late or not. See <see cref="HandoffPeak"/>.
+        /// </para>
+        /// </remarks>
+        public float Envelope { get; set; }
+
+        /// <summary>
+        /// <see cref="Envelope"/> at the moment the open handoff started — the scale the frames
+        /// still carried when the application stopped supplying the level.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// A ratio against this is the session scale the frames actually carry:
+        /// <c>from × envelope ÷ peak</c>. That is what the processed copy divides by during the
+        /// handoff, instead of the control-plane session volume.
+        /// </para>
+        /// <para>
+        /// It is taken from the envelope and not from one block's peak because the stand-down that
+        /// precedes a handoff lasts a quarter of a second: the envelope has been watching the
+        /// application's own copy at this scale for that whole time, so it is already an average
+        /// of the music rather than one instant of it.
+        /// </para>
+        /// </remarks>
+        public float HandoffPeak { get; set; }
 
         /// <summary>
         /// Why this track is being skipped, or null when it is taking part.

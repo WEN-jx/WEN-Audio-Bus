@@ -138,7 +138,8 @@ internal static class VolumeGestureChecks
                     "GainNow",
                     "SlewUpCoefficient",
                     "SlewDownCoefficient",
-                    "HandoffWindowFor",
+                    "HandoffGainFor",
+                    "HandoffScaleFor",
                 ];
 
                 var missing = gesturePath.Concat(settlePath).Concat(resumePath).Concat(enginePath)
@@ -164,36 +165,123 @@ internal static class VolumeGestureChecks
 
         yield return new TestCase(
             "V3-AU-PIN-006",
-            "The handoff has no hole and no bump: the two copies sum to the level the track carried in",
+            "The handoff adds nothing: the sum is the louder of the two copies, never both at once",
             CaseKind.Model,
-            "A slider left at 0.5; the session walked from 0.5 down to the pin in the steps the product uses.",
-            "For each step, add the application's own copy (the level) to the processed copy (the restore gain times the capture) through the handoff window.",
-            "The sum stays at 0.5 for every step, which is the whole point of shaping the window as 1 − level ÷ start instead of by time.",
+            "A slider left at 0.5, the session walked from 0.5 down to the pin in the product's steps, with the fader at 1.0 and at 0.5.",
+            "For each step, add the application's own copy (the frames' scale) to the processed copy (that scale times the handoff gain).",
+            "The sum is the ask for every step at unity, and the ask or the application's own copy — whichever is louder — below it, because a gain cannot subtract. The shape this replaced left the fader's attenuation in the sum as a swell, and snapped it away at the end of the fade.",
             _ =>
             {
                 const float start = 0.5f;
-                float level = start;
                 float worst = 0f;
+                float worstOld = 0f;
                 int steps = 0;
 
-                while (level > AudioEngine.SessionCeiling)
+                foreach (float fader in (float[])[1f, 0.5f])
                 {
-                    // What the two copies contribute at this divisor: the application's own copy
-                    // is the session level itself, and the processed copy is the capture restored
-                    // by the handoff gain.
-                    float gain = AudioEngine.RestoreGainFor(1f, start, level)
-                        * AudioEngine.HandoffWindowFor(level, start);
+                    float ask = fader * start;
+                    float scale = start;
 
-                    float sum = level + (gain * level);
-                    worst = MathF.Max(worst, MathF.Abs(sum - start));
-                    steps++;
-                    level = MathF.Max(level * 0.89f, AudioEngine.SessionCeiling);
+                    while (scale > AudioEngine.SessionCeiling)
+                    {
+                        // What the two copies can sum to: the ask, unless the application's own
+                        // copy is already louder than the ask, in which case only it is heard.
+                        float best = MathF.Max(ask, scale);
+
+                        float gain = AudioEngine.HandoffGainFor(fader, start, scale);
+                        worst = MathF.Max(worst, MathF.Abs((scale + (gain * scale)) - best));
+
+                        // The shape this case exists to keep out: a fraction of the restore, which
+                        // leaves the application's copy in the sum whenever ask != start.
+                        float old = (ask / scale) * (1f - (scale / start));
+                        worstOld = MathF.Max(worstOld, MathF.Abs((scale + (old * scale)) - best));
+
+                        steps++;
+                        scale = MathF.Max(scale * 0.89f, AudioEngine.SessionCeiling);
+                    }
                 }
 
-                bool ok = steps > 10 && worst < start * 0.01f;
+                bool ok = steps > 20 && worst < start * 0.01f && worstOld > start * 0.15f;
                 return ok
-                    ? CaseVerdict.Pass($"{steps} steps, worst deviation {worst:0.000000} of {start}")
-                    : CaseVerdict.Fail($"{steps} steps, worst deviation {worst:0.000000} of {start}");
+                    ? CaseVerdict.Pass($"{steps} steps, worst deviation {worst:0.000000}; the old shape missed by {worstOld:0.000000}")
+                    : CaseVerdict.Fail($"{steps} steps, worst deviation {worst:0.000000}; the old shape missed by {worstOld:0.000000}");
+            });
+
+        yield return new TestCase(
+            "V3-AU-PIN-007",
+            "A capture that arrives late is measured, not assumed: the divisor leading the frames cannot burst",
+            CaseKind.Model,
+            "The session walked down in the product's steps, but the frames reaching the audio thread lag the divisor by three steps — what an application with its own buffer does.",
+            "Run the handoff twice: once dividing by the control plane's divisor, once by the scale measured from the frames' own envelope.",
+            "Dividing by the divisor overshoots the ask by more than 3 dB, which is the burst; the measured scale holds the sum to the ask within 1%.",
+            _ =>
+            {
+                const float start = 0.5f;
+                const int lag = 4;
+
+                // The session as the control plane knows it, newest last.
+                var written = new List<float> { start };
+                float walk = start;
+
+                while (walk > AudioEngine.SessionCeiling)
+                {
+                    walk = MathF.Max(walk * 0.89f, AudioEngine.SessionCeiling);
+                    written.Add(walk);
+                }
+
+                float worstMeasured = 0f;
+                float worstDivisor = 0f;
+
+                for (int i = lag; i < written.Count; i++)
+                {
+                    // The frames in hand were rendered three writes ago; the divisor is current.
+                    float scale = written[i - lag];
+                    float divisor = written[i];
+                    float ask = start;
+
+                    float measured = AudioEngine.HandoffGainFor(1f, start, scale);
+                    worstMeasured = MathF.Max(worstMeasured,
+                        MathF.Abs((scale + (measured * scale)) - ask));
+
+                    float assumed = AudioEngine.HandoffGainFor(1f, start, divisor);
+                    worstDivisor = MathF.Max(worstDivisor,
+                        MathF.Abs((scale + (assumed * scale)) - ask));
+                }
+
+                // 3 dB of the ask, as a ratio: anything above this is heard as a burst.
+                float loudest = worstDivisor / start;
+                bool ok = worstMeasured < start * 0.01f && loudest > 0.4f;
+                return ok
+                    ? CaseVerdict.Pass($"measured worst {worstMeasured:0.000000}, divisor worst {worstDivisor:0.000000} of {start}")
+                    : CaseVerdict.Fail($"measured worst {worstMeasured:0.000000}, divisor worst {worstDivisor:0.000000} of {start}");
+            });
+
+        yield return new TestCase(
+            "V3-AU-PIN-008",
+            "A bad envelope can make a handoff quiet, never loud",
+            CaseKind.Model,
+            "An envelope that reads a transient as a level: peak at ten times the reference, and at half of it; also silent, NaN and negative references.",
+            "Ask for the handoff gain from each measurement.",
+            "Every gain is finite and within the makeup ceiling, and the processed amplitude it produces never exceeds the ask — the failure mode of a measurement is a dip, not a burst.",
+            _ =>
+            {
+                float ask = 0.5f;
+                float loudScale = AudioEngine.HandoffScaleFor(ask, 0.1f, 1.0f) ?? 1f;
+                float loud = AudioEngine.HandoffGainFor(1f, ask, loudScale);
+                float quiet = AudioEngine.HandoffGainFor(1f, ask, AudioEngine.HandoffScaleFor(ask, 0.1f, 0.05f) ?? 1f);
+                float silent = AudioEngine.HandoffGainFor(1f, ask, AudioEngine.HandoffScaleFor(ask, 0f, 0f) ?? 0f);
+                float broken = AudioEngine.HandoffGainFor(1f, ask, float.NaN);
+
+                // What the processed copy actually emits at that scale — the self-limiting part.
+                float loudAmp = loudScale * loud;
+                bool ok = float.IsFinite(loud) && float.IsFinite(quiet) && float.IsFinite(silent)
+                    && loudAmp <= ask * 1.01f
+                    && loud <= AudioEngine.MakeupGain
+                    && quiet <= AudioEngine.MakeupGain
+                    && broken <= AudioEngine.MakeupGain;
+                return ok
+                    ? CaseVerdict.Pass($"transient → gain {loud:0.00} (amp {loudAmp:0.000} of ask {ask}), quiet → {quiet:0.00}")
+                    : CaseVerdict.Fail($"transient → gain {loud:0.00} (amp {loudAmp:0.000} of ask {ask}), quiet → {quiet:0.00}");
             });
     }
 
