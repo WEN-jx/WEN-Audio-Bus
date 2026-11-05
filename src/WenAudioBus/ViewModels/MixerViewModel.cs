@@ -1494,20 +1494,38 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     /// <summary>How long after a gesture the reconcile pass leaves the session alone.</summary>
     private const int HandoffGuardMilliseconds = 600;
 
-    /// <summary>How long each step of the handoff ramp holds, in milliseconds.</summary>
-    private const int HandoffStepMilliseconds = 3;
-
     /// <summary>
-    /// One step of the handoff ramp: about 1 dB.
+    /// How long the whole walk from the application's level down onto the pin lasts, in
+    /// milliseconds.
     /// </summary>
     /// <remarks>
-    /// Small on purpose. The session's new level reaches the capture a few milliseconds after it
-    /// reaches this process, so a step is also the size of the disagreement between the capture's
-    /// scale and the divisor the restore divides by — and a disagreement of one step is what the
-    /// handoff can absorb without a tick. A step of 3 dB was audible as a roughness under the
-    /// music; 1 dB is below what a fade is heard to do.
+    /// <para>
+    /// Short on purpose, and the number that matters most. The walk is a cross-fade: for as long
+    /// as it lasts, two copies of the same audio are audible at once — the application's own, and
+    /// the processed copy, which carries the capture's delay. A few milliseconds of that is a
+    /// seam no one hears. A quarter of a second of it, which is what a one-decibel-per-step walk
+    /// takes from a real level down to the pin, is an echo: the track seems to repeat itself, and
+    /// the listener hears a delay effect that nothing in the product ever asked for.
+    /// </para>
+    /// <para>
+    /// Long enough to cover the other thing the walk is for: the application's own copy has to be
+    /// gone before the processed copy is the only one left, and the session takes a moment to
+    /// travel through the mixer. Thirty milliseconds is that moment plus a margin.
+    /// </para>
     /// </remarks>
-    private const float HandoffStepFactor = 0.89f;
+    private const int HandoffMilliseconds = 30;
+
+    /// <summary>
+    /// How many writes the walk is cut into.
+    /// </summary>
+    /// <remarks>
+    /// The step size is what decides whether the walk is heard as a fade or as a ladder: each step
+    /// is a level jump on the application's own copy, and a jump of more than a couple of
+    /// decibels is a tick. About a decibel and a quarter per step over thirty milliseconds puts
+    /// every jump below what a fade is heard to do, and still leaves the fade short enough that
+    /// the two copies never overlap long enough to be an echo.
+    /// </remarks>
+    private const int HandoffSteps = 24;
 
     /// <summary>The moment a slider was last seen moving, and the level it left behind.</summary>
     /// <remarks>
@@ -1597,20 +1615,38 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
             engine.ResumeForHandoff(key, from);
         }
 
-        // The last write is always the pin itself, so its echo — not an intermediate value — is
-        // what tells the engine the capture is about to settle.
-        while (from > AudioEngine.SessionCeiling * 4f)
+        float start = MathF.Max(from, AudioEngine.SessionCeiling);
+        float step = MathF.Pow(AudioEngine.SessionCeiling / start, 1f / HandoffSteps);
+
+        // The clock, not Thread.Sleep. The default timer resolution is 15.6 ms, and twenty-four
+        // sleeps of it would stretch this thirty-millisecond fade into half a second — which is
+        // exactly the echo the constant exists to prevent. The spin runs on the settle timer's
+        // own thread for a few milliseconds a step, and the audio thread outranks it.
+        long frequency = System.Diagnostics.Stopwatch.Frequency;
+        long began = System.Diagnostics.Stopwatch.GetTimestamp();
+        long stepTicks = Math.Max(1L, frequency * HandoffMilliseconds / (1000L * HandoffSteps));
+
+        for (int i = 1; i < HandoffSteps; i++)
         {
             if (_gesturePins.ContainsKey(instanceId))
             {
+                // A fresh gesture aborts the walk: the slider has spoken again, and the session
+                // belongs to it until the next quiet spell.
                 return;
             }
 
-            from = MathF.Max(from * HandoffStepFactor, AudioEngine.SessionCeiling);
+            from = MathF.Max(start * MathF.Pow(step, i), AudioEngine.SessionCeiling);
             _discovery.TrySetSessionVolume(instanceId, from);
-            System.Threading.Thread.Sleep(HandoffStepMilliseconds);
+
+            long due = began + (stepTicks * i);
+            while (System.Diagnostics.Stopwatch.GetTimestamp() < due)
+            {
+                System.Threading.Thread.SpinWait(400);
+            }
         }
 
+        // The last write is always the pin itself, so its echo — not an intermediate value — is
+        // what tells the engine the capture is about to settle.
         _discovery.TrySetSessionVolume(instanceId, AudioEngine.SessionCeiling);
     }
 

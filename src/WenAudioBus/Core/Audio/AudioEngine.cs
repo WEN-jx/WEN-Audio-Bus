@@ -486,6 +486,16 @@ internal sealed class AudioEngine : IDisposable
         {
             if (_active.TryGetValue(key, out var track))
             {
+                // A fade in flight already owns the hand-back. Its last step writes the pin, and
+                // the echo of that write arrives here — extending the stand-down on it would
+                // silence the processed copy for the drain while the application's own copy is
+                // already at the pin, which is the one stretch of a settle that would have nothing
+                // playing in it. The fade ends on its own; the drain is for the other path.
+                if (track.HandoffFrom > 0f)
+                {
+                    return;
+                }
+
                 // Only a track that is standing down needs the drain. The pin's echo is the moment
                 // the application's own copy went quiet; the capture keeps handing back frames
                 // rendered at the application's level for as long as its buffer holds them, and a
@@ -547,7 +557,13 @@ internal sealed class AudioEngine : IDisposable
     }
 
     /// <summary>How long a handoff window may stay open before it goes to unity on its own.</summary>
-    private const int HandoffWindowMilliseconds = 1500;
+    /// <remarks>
+    /// A backstop, not a budget. The walk itself is thirty milliseconds; this is four times that,
+    /// which is enough to cover a fade whose measurement never quite reaches the pin and short
+    /// enough that a stuck window is a blink rather than a second of two copies beating against
+    /// each other.
+    /// </remarks>
+    private const int HandoffWindowMilliseconds = 120;
 
     private void Run()
     {
@@ -867,15 +883,24 @@ internal sealed class AudioEngine : IDisposable
             return peak;
         }
 
-        // The envelope the audio path measures for itself: instant attack, slow release. Instant,
-        // because a level that has just dropped must be seen on the block it dropped on; slow,
-        // because the music's own notes are not level changes and must not be read as any. It is
-        // only needed where a handoff is about to read it — during the stand-down that precedes
-        // one, and during the handoff itself.
+        // The envelope the audio path measures for itself. Instant attack, because a level that has
+        // just dropped must be seen on the block it dropped on. Two releases, because a handoff
+        // asks two different questions of it:
+        //
+        //   - before the fade opens, "how loud was the track while the application's copy was
+        //     carrying?" — that is the reference the ratio is taken against, and a reference that
+        //     sags with the music makes the ratio read high, so it lets go slowly;
+        //   - during the fade, "how far has the scale come down?" — and that has to be followed
+        //     within the fade, or the measured scale lags the real one and the handoff ends up
+        //     quiet, so it lets go in a few milliseconds.
         if (standingDown || track.HandoffFrom > 0f)
         {
             float blockMilliseconds = 1000f * frames / Math.Max(1, _sampleRate);
-            float release = MathF.Exp(-blockMilliseconds / EnvelopeReleaseMilliseconds);
+            float releaseMilliseconds = track.HandoffFrom > 0f
+                ? HandoffEnvelopeReleaseMilliseconds
+                : EnvelopeReleaseMilliseconds;
+
+            float release = MathF.Exp(-blockMilliseconds / releaseMilliseconds);
             track.Envelope = MathF.Max(Peak(), track.Envelope * release);
         }
 
@@ -886,40 +911,29 @@ internal sealed class AudioEngine : IDisposable
             // The level is two wishes multiplied: WEN's fader (the number the control plane asks
             // for) and the application's own slider, adopted when it moved while carried.
             target = RestoreGainFor(track.Volume, track.ExternalLevel, track.SessionVolume);
-
-            if (target > 1f)
-            {
-                float cap = MaxBlockPeak / MathF.Max(Peak(), 1e-12f);
-                if (target > cap)
-                {
-                    target = cap;
-                }
-            }
         }
 
         // An open handoff window: the processed copy is the complement of the application's own
         // copy, so the two sum to whatever the track carried into the handoff — no hole where one
         // went quiet, no bump where they overlap.
         //
-        // The complement is in amplitude, not in seconds and not in a fraction of the ask: the
-        // application contributes the scale the frames carry, so the processed copy has to
-        // contribute the ask minus that scale, which is a gain of ask ÷ scale − 1. Anything else
-        // leaves a residue of the application's copy in the sum — a fade shaped as a fraction of
-        // the ask leaves `scale × (1 − want ÷ from)` of it, which is the fader's own attenuation
-        // arriving as a swell and leaving as a snap at the end of every wheel step.
-        //
-        // The scale comes from the capture's envelope rather than from the session volume,
-        // because the two are not the same instant: the volume is known in milliseconds, the
-        // frames carrying it arrive whenever the application's buffers allow. Dividing the
-        // measured frames by a number that has already moved is what a burst is.
+        // The complement is in amplitude, not in seconds and not in a fraction of the ask, and it
+        // is taken against two different numbers: the application's own copy is at the session's
+        // current volume, while the capture is at whatever scale its frames were rendered with.
+        // Conflating the two is what made a fade duck: the frames lag the divisor by the mixer's
+        // own working, and dividing the ask by the lagging scale alone leaves the sum short.
         bool handoff = false;
 
         if (track.HandoffFrom > 0f && !standingDown)
         {
-            float scale = HandoffScaleFor(track.HandoffFrom, track.HandoffPeak, track.Envelope)
-                ?? Math.Clamp(track.SessionVolume, SessionCeiling, 1f);
+            // What the application's own copy contributes this instant, and what the frames were
+            // rendered at — measured, because the two are not the same number while a write is
+            // still walking through the mixer.
+            float appScale = Math.Clamp(track.SessionVolume, SessionCeiling, 1f);
+            float frameScale = HandoffScaleFor(track.HandoffFrom, track.HandoffPeak, track.Envelope)
+                ?? appScale;
 
-            if (scale <= SessionCeiling * 1.05f || Environment.TickCount64 > track.HandoffUntilTicks)
+            if (frameScale <= SessionCeiling * 1.05f || Environment.TickCount64 > track.HandoffUntilTicks)
             {
                 // The session has reached the pin, or the ramp never will: either way the window
                 // is done and the track goes back to being restored normally. At this point the
@@ -929,28 +943,46 @@ internal sealed class AudioEngine : IDisposable
             }
             else
             {
-                target = HandoffGainFor(track.Volume, track.ExternalLevel, scale);
+                target = HandoffGainFor(track.Volume, track.ExternalLevel, appScale, frameScale);
                 handoff = true;
             }
         }
 
 
+        // The peak cap, on whichever path produced the gain. A handoff's gain is derived from a
+        // measurement of the frames, and a measurement that reads low asks for a gain that is
+        // larger than the frames need — the one direction a bad envelope can be loud in. The cap
+        // is what makes "a bad measurement is a dip, never a burst" true of the whole function
+        // rather than of one branch of it.
+        if (target > 1f)
+        {
+            float cap = MaxBlockPeak / MathF.Max(Peak(), 1e-12f);
+            if (target > cap)
+            {
+                target = cap;
+            }
+        }
+
+
         // The asked-for gain arrives as steps — the three numbers behind it change on three
-        // different clocks — and a step applied to a non-silent block is a click, which is what
-        // a volume slider was turning into. So the applied gain slews: down fast, because a
+        // different clocks — and a step applied to a non-silent block is a click, which is what a
+        // volume slider was turning into. So the applied gain slews: down fast, because a
         // stand-down is only useful if it is nearly immediate; up over a few milliseconds, so a
         // resume fades the track back in behind the application's copy going quiet. When the
         // numbers hold still the slew converges and the loop below degenerates to the constant
         // multiply it replaced.
         //
-        // A handoff is the exception, and deliberately so: its window is already a ramp, shaped
-        // as the exact complement of the copy it replaces. Slewing on top of that would lag the
-        // climb behind the falling session — an eight-decibel duck that snaps back when the ramp
-        // ends, which is what a settled wheel step used to sound like.
+        // A handoff climbs faster than a resume. Its window is a matter of milliseconds — a
+        // cross-fade between two copies of the same audio that any listener hears as an echo if
+        // it lasts — so the climb has to be finished inside it. Slow it down to the resume's
+        // eight milliseconds and the processed copy arrives long after the fade has closed, heard
+        // as the track repeating itself.
         float gain = track.GainNow;
-        float coefficient = target < gain ? SlewDownCoefficient : SlewUpCoefficient;
+        float coefficient = target < gain
+            ? SlewDownCoefficient
+            : (handoff ? HandoffSlewCoefficient : SlewUpCoefficient);
 
-        if (handoff || Math.Abs(target - gain) < 1e-4f)
+        if (Math.Abs(target - gain) < 1e-4f)
         {
             for (int i = 0; i < samples; i++)
             {
@@ -982,25 +1014,48 @@ internal sealed class AudioEngine : IDisposable
     /// The per-sample slew toward a larger gain: about 8 ms, fast enough that a fader feels
     /// immediate, slow enough that a resume fades in instead of stepping.
     /// </summary>
-    /// <remarks>
-    /// A handoff does not use this: its window is already a ramp of the right shape, and a slew
-    /// on top of it would lag the climb into a dip (see <see cref="Makeup"/>).
-    /// </remarks>
     private float SlewUpCoefficient =>
         1f - MathF.Exp(-1000f / (8f * Math.Max(1, _sampleRate)));
+
+    /// <summary>
+    /// The per-sample slew toward a larger gain <i>inside a handoff</i>: about 1 ms.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The fade is only open for a few tens of milliseconds, because two copies of the same audio
+    /// with a capture's worth of delay between them stop being a cross-fade and become an echo as
+    /// soon as it lasts. The processed copy therefore has to be at full by the time the fade
+    /// closes, and this is the slew that gets it there.
+    /// </para>
+    /// <para>
+    /// A millisecond is still a fade, not a step: the gain applied per sample moves by roughly a
+    /// thousandth of the remaining distance, which is what keeps the join free of the click a
+    /// block-sized jump would leave.
+    /// </para>
+    /// </remarks>
+    private float HandoffSlewCoefficient =>
+        1f - MathF.Exp(-1000f / (1f * Math.Max(1, _sampleRate)));
 
     private int _sampleRate = 48000;
 
     /// <summary>The loudest a restored block is allowed to leave, so one stale divisor cannot clip.</summary>
-    private const float MaxBlockPeak = 2f;
+    internal const float MaxBlockPeak = 2f;
 
-    /// <summary>How fast the capture's peak follower lets go, in milliseconds.</summary>
+    /// <summary>How fast the capture's peak follower lets go while the application's copy carries.</summary>
     /// <remarks>
-    /// Long enough to ride out the music's own notes and not be read as a level change, short
-    /// enough that a two-hundred-millisecond fade is followed rather than lagged. Both matter:
-    /// the follower is the only clock the handoff has.
+    /// Slow on purpose. What is being measured here is the reference a handoff's ratio is taken
+    /// against, so it has to be the level the track was really at, not the level the last note
+    /// left it at; a reference that sags makes the ratio read high and the handoff arrive quiet.
     /// </remarks>
-    private const float EnvelopeReleaseMilliseconds = 45f;
+    private const float EnvelopeReleaseMilliseconds = 200f;
+
+    /// <summary>How fast the same follower lets go once the fade has opened.</summary>
+    /// <remarks>
+    /// Fast on purpose, and for the opposite reason: during the fade the envelope is the only
+    /// thing that says how far the scale has come down, and a follower that lags turns that into
+    /// a handoff that is still catching up after the fade has closed.
+    /// </remarks>
+    private const float HandoffEnvelopeReleaseMilliseconds = 14f;
 
     /// <summary>
     /// The scale the captured frames actually carry, measured rather than assumed.
@@ -1037,26 +1092,39 @@ internal sealed class AudioEngine : IDisposable
     }
 
     /// <summary>
-    /// The processed copy's gain for a handoff, given the scale the frames carry.
+    /// The processed copy's gain for a handoff, given the two scales the moment actually has.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <b>Why the complement is an amplitude and not a fraction.</b> Two copies of the same audio
-    /// are audible at the handoff: the application's own, whose amplitude in the frames is the
-    /// scale, and the processed copy, which is that same scale times this gain. Their sum has to
-    /// be the ask — the level the track is supposed to deliver — so the gain is
-    /// <c>ask ÷ scale − 1</c>. Shaping it as a fraction of the ask instead leaves
-    /// <c>scale × (1 − ask ÷ from)</c> of the application's copy in the sum, which is a swell of
-    /// exactly the fader's attenuation arriving at every wheel step and leaving again at the end
-    /// of the fade — heard as "louder now", then as a snap.
+    /// <b>Two copies, two scales.</b> The application's own copy is in the output right now, at
+    /// whatever the session holds <i>this instant</i> (<paramref name="appScale"/>). The processed
+    /// copy is the capture, and the capture carries the scale of the frames it was rendered with
+    /// (<paramref name="frameScale"/>) — normally the same number, but not while the application's
+    /// write is still walking through the mixer. Their sum has to be the ask, so the processed
+    /// amplitude is <c>ask − appScale</c> and the gain that produces it from frames scaled at
+    /// <c>frameScale</c> is <c>(ask − appScale) ÷ frameScale</c>.
     /// </para>
     /// <para>
-    /// The result is self-limiting: the processed amplitude it produces is
-    /// <c>scale × gain = ask − scale</c>, which cannot exceed the ask whatever the measurement
-    /// says. A bad envelope can only make the handoff quiet, never loud.
+    /// <b>Why one scale would not do.</b> The previous shape divided the ask by the frames' scale
+    /// alone, which is only right when the two numbers are equal. When the frames lag — the frames
+    /// still at 0.5 while the session has already been walked to 0.3 — the app's own copy is
+    /// contributing 0.3 and the processed one was asked for <c>0.5 ÷ 0.5 − 1 = 0</c>, so the sum
+    /// fell to 0.3: a dip that deepened with every step, heard as the track ducking and then
+    /// climbing back at the end of the fade.
+    /// </para>
+    /// <para>
+    /// The result is self-limiting in the direction that matters: the amplitude it produces is
+    /// <c>frameScale × gain = ask − appScale</c>, which cannot exceed the ask whatever the
+    /// measurement says. A bad envelope can only make the handoff quiet, never loud.
     /// </para>
     /// </remarks>
-    internal static float HandoffGainFor(float fader, float externalLevel, float scale)
+    /// <param name="fader">WEN's own fader.</param>
+    /// <param name="externalLevel">The application's level, adopted when its slider moved.</param>
+    /// <param name="appScale">What the application's own copy is at right now — the session's
+    /// current volume, which is the number the mixer is applying this very block.</param>
+    /// <param name="frameScale">What the captured frames were rendered at, measured rather than
+    /// assumed.</param>
+    internal static float HandoffGainFor(float fader, float externalLevel, float appScale, float frameScale)
     {
         float ask = fader * externalLevel;
 
@@ -1065,8 +1133,12 @@ internal sealed class AudioEngine : IDisposable
             return 0f;
         }
 
-        float level = Math.Clamp(scale, SessionCeiling, 1f);
-        float gain = (ask / level) - 1f;
+        float own = Math.Clamp(float.IsFinite(appScale) ? appScale : 1f, 0f, 1f);
+        float frames = Math.Clamp(float.IsFinite(frameScale) ? frameScale : SessionCeiling, SessionCeiling, 1f);
+
+        // A gain cannot subtract: when the application's own copy is already louder than the ask,
+        // the processed copy stays out and the walk down carries the difference.
+        float gain = (ask - own) / frames;
 
         if (!float.IsFinite(gain))
         {

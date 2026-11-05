@@ -123,7 +123,8 @@ internal static class VolumeGestureChecks
                     "SettleMilliseconds",
                     "RampSessionToPin",
                     "engine.ResumeForHandoff(key, from)",
-                    "HandoffStepFactor",
+                    "HandoffMilliseconds",
+                    "HandoffSteps",
                     "_discovery.TrySetSessionVolume(instanceId, AudioEngine.SessionCeiling)",
                 ];
 
@@ -188,7 +189,9 @@ internal static class VolumeGestureChecks
                         // copy is already louder than the ask, in which case only it is heard.
                         float best = MathF.Max(ask, scale);
 
-                        float gain = AudioEngine.HandoffGainFor(fader, start, scale);
+                        // Both scales equal: the application's copy and the frames are at the
+                        // same number, which is the case the fade spends most of its life in.
+                        float gain = AudioEngine.HandoffGainFor(fader, start, scale, scale);
                         worst = MathF.Max(worst, MathF.Abs((scale + (gain * scale)) - best));
 
                         // The shape this case exists to keep out: a fraction of the restore, which
@@ -209,11 +212,11 @@ internal static class VolumeGestureChecks
 
         yield return new TestCase(
             "V3-AU-PIN-007",
-            "A capture that arrives late is measured, not assumed: the divisor leading the frames cannot burst",
+            "Frames that lag the session are paired with the scale they carry, not with the divisor",
             CaseKind.Model,
-            "The session walked down in the product's steps, but the frames reaching the audio thread lag the divisor by three steps — what an application with its own buffer does.",
-            "Run the handoff twice: once dividing by the control plane's divisor, once by the scale measured from the frames' own envelope.",
-            "Dividing by the divisor overshoots the ask by more than 3 dB, which is the burst; the measured scale holds the sum to the ask within 1%.",
+            "A slider left at 0.5, the session walked down to the pin, but the frames reaching the audio thread still rendered four steps earlier — what the mixer's own working does.",
+            "Run the fade twice at every step: once giving the gain the frames' measured scale alone, once giving it both that scale and the session's current level.",
+            "The two-scale gain holds the sum to the ask within 1%; the one-scale shape falls short by exactly the lag, which is the dip heard as the track ducking and climbing back at the end of every wheel step.",
             _ =>
             {
                 const float start = 0.5f;
@@ -229,59 +232,137 @@ internal static class VolumeGestureChecks
                     written.Add(walk);
                 }
 
-                float worstMeasured = 0f;
-                float worstDivisor = 0f;
+                float worstTwo = 0f;
+                float worstOne = 0f;
 
                 for (int i = lag; i < written.Count; i++)
                 {
-                    // The frames in hand were rendered three writes ago; the divisor is current.
-                    float scale = written[i - lag];
-                    float divisor = written[i];
+                    // The frames in hand were rendered four writes ago; the session is current.
+                    float frames = written[i - lag];
+                    float session = written[i];
                     float ask = start;
 
-                    float measured = AudioEngine.HandoffGainFor(1f, start, scale);
-                    worstMeasured = MathF.Max(worstMeasured,
-                        MathF.Abs((scale + (measured * scale)) - ask));
+                    float two = AudioEngine.HandoffGainFor(1f, start, session, frames);
+                    worstTwo = MathF.Max(worstTwo, MathF.Abs((frames * two) + session - ask));
 
-                    float assumed = AudioEngine.HandoffGainFor(1f, start, divisor);
-                    worstDivisor = MathF.Max(worstDivisor,
-                        MathF.Abs((scale + (assumed * scale)) - ask));
+                    // The shape this case exists to keep out: the ask divided by the frames' scale
+                    // alone, which leaves the sum short by whatever the session has moved since.
+                    float one = MathF.Max(0f, (ask / frames) - 1f);
+                    worstOne = MathF.Max(worstOne, MathF.Abs((frames * one) + session - ask));
                 }
 
-                // 3 dB of the ask, as a ratio: anything above this is heard as a burst.
-                float loudest = worstDivisor / start;
-                bool ok = worstMeasured < start * 0.01f && loudest > 0.4f;
+                bool ok = worstTwo < start * 0.01f && worstOne > start * 0.15f;
                 return ok
-                    ? CaseVerdict.Pass($"measured worst {worstMeasured:0.000000}, divisor worst {worstDivisor:0.000000} of {start}")
-                    : CaseVerdict.Fail($"measured worst {worstMeasured:0.000000}, divisor worst {worstDivisor:0.000000} of {start}");
+                    ? CaseVerdict.Pass($"two scales worst {worstTwo:0.000000}; one scale misses by {worstOne:0.000000} of {start}")
+                    : CaseVerdict.Fail($"two scales worst {worstTwo:0.000000}; one scale misses by {worstOne:0.000000} of {start}");
             });
 
         yield return new TestCase(
             "V3-AU-PIN-008",
-            "A bad envelope can make a handoff quiet, never loud",
+            "A measurement that reads low is capped, so it is a dip and never a burst",
             CaseKind.Model,
-            "An envelope that reads a transient as a level: peak at ten times the reference, and at half of it; also silent, NaN and negative references.",
-            "Ask for the handoff gain from each measurement.",
-            "Every gain is finite and within the makeup ceiling, and the processed amplitude it produces never exceeds the ask — the failure mode of a measurement is a dip, not a burst.",
+            "Frames whose real peak is 0.5 but whose envelope reads a tenth of that; ask 0.5; also NaN and a silent reference.",
+            "Ask for the fade gain, then apply the peak cap the audio path applies to every gain.",
+            "Uncapped the gain would put five times the ask on the wire; capped, the block leaves at the ceiling exactly, and every broken input still comes back finite.",
             _ =>
             {
-                float ask = 0.5f;
-                float loudScale = AudioEngine.HandoffScaleFor(ask, 0.1f, 1.0f) ?? 1f;
-                float loud = AudioEngine.HandoffGainFor(1f, ask, loudScale);
-                float quiet = AudioEngine.HandoffGainFor(1f, ask, AudioEngine.HandoffScaleFor(ask, 0.1f, 0.05f) ?? 1f);
-                float silent = AudioEngine.HandoffGainFor(1f, ask, AudioEngine.HandoffScaleFor(ask, 0f, 0f) ?? 0f);
-                float broken = AudioEngine.HandoffGainFor(1f, ask, float.NaN);
+                const float blockPeak = 0.5f;
+                const float ask = 0.5f;
 
-                // What the processed copy actually emits at that scale — the self-limiting part.
-                float loudAmp = loudScale * loud;
-                bool ok = float.IsFinite(loud) && float.IsFinite(quiet) && float.IsFinite(silent)
-                    && loudAmp <= ask * 1.01f
-                    && loud <= AudioEngine.MakeupGain
-                    && quiet <= AudioEngine.MakeupGain
-                    && broken <= AudioEngine.MakeupGain;
+                float gain = AudioEngine.HandoffGainFor(1f, ask, 0f, blockPeak * 0.1f);
+                float uncapped = blockPeak * gain;
+                float capped = MathF.Min(gain, AudioEngine.MaxBlockPeak / blockPeak);
+                float leaves = blockPeak * capped;
+
+                float broken = AudioEngine.HandoffGainFor(1f, ask, float.NaN, float.NaN);
+                float silent = AudioEngine.HandoffGainFor(1f, ask, ask, 0f);
+
+                bool ok = float.IsFinite(gain) && float.IsFinite(broken) && float.IsFinite(silent)
+                    && gain <= AudioEngine.MakeupGain
+                    && uncapped > AudioEngine.MaxBlockPeak
+                    && leaves <= AudioEngine.MaxBlockPeak + 1e-5f;
                 return ok
-                    ? CaseVerdict.Pass($"transient → gain {loud:0.00} (amp {loudAmp:0.000} of ask {ask}), quiet → {quiet:0.00}")
-                    : CaseVerdict.Fail($"transient → gain {loud:0.00} (amp {loudAmp:0.000} of ask {ask}), quiet → {quiet:0.00}");
+                    ? CaseVerdict.Pass($"gain {gain:0.00} would leave at {uncapped:0.00}, the cap holds it at {leaves:0.00}")
+                    : CaseVerdict.Fail($"gain {gain:0.00} would leave at {uncapped:0.00}, the cap holds it at {leaves:0.00}");
+            });
+
+        yield return new TestCase(
+            "V3-AU-PIN-009",
+            "The fade is milliseconds, not a quarter of a second: two copies overlapping that long is an echo",
+            CaseKind.Static,
+            "The settle pass that walks a session back onto the pin, and the engine's backstop for a fade that never closes.",
+            "Read the walk's budget and its timing, and the engine's window limit.",
+            "The walk is thirty milliseconds over twenty-four writes, paced by a stopwatch rather than by Thread.Sleep — the default timer resolution would stretch thirty sleeps into half a second. The engine's backstop is a hundred and twenty milliseconds, not a second and a half.",
+            ctx =>
+            {
+                var mixer = V3PluginChecks.Source(ctx, "ViewModels", "MixerViewModel.cs");
+                var engine = V3PluginChecks.Source(ctx, "Core", "Audio", "AudioEngine.cs");
+
+                string walk = ExtractMethod(mixer, "private void RampSessionToPin") ?? string.Empty;
+
+                bool budgeted = mixer?.Contains("HandoffMilliseconds = 30", StringComparison.Ordinal) == true
+                    && mixer?.Contains("HandoffSteps = 24", StringComparison.Ordinal) == true;
+
+                bool pacedByClock = walk.Contains("Stopwatch.GetTimestamp()", StringComparison.Ordinal)
+                    && walk.Contains("Thread.SpinWait", StringComparison.Ordinal)
+                    && !walk.Contains("Thread.Sleep(", StringComparison.Ordinal);
+
+                bool backstop = engine?.Contains("HandoffWindowMilliseconds = 120", StringComparison.Ordinal) == true;
+
+                // The step size the old walk used is gone: one decibel per three milliseconds is
+                // ninety decibels of fade, which is two hundred and seventy milliseconds of two
+                // copies beating against each other.
+                bool noLadder = mixer?.Contains("HandoffStepFactor", StringComparison.Ordinal) != true;
+
+                return budgeted && pacedByClock && backstop && noLadder
+                    ? CaseVerdict.Pass("thirty milliseconds, twenty-four writes, paced by the clock; backstop 120 ms")
+                    : CaseVerdict.Fail("budget=" + budgeted + ", clock=" + pacedByClock
+                        + ", backstop=" + backstop + ", ladder gone=" + noLadder);
+            });
+
+        yield return new TestCase(
+            "V3-AU-PIN-010",
+            "One block, two scales: the session has moved but the frames have not, and the sum still lands on the ask",
+            CaseKind.Model,
+            "The application's own copy already walked to 0.25 while the frames in hand were still rendered at 0.5; fader and own level at unity.",
+            "Compute the fade gain for that block both ways.",
+            "The two-scale gain puts 0.75 of processed copy beside 0.25 of the application's, summing to 1.0. The one-scale shape puts 0.5 beside it and sums to 0.75 — a quarter of the track missing for as long as the lag lasts.",
+            _ =>
+            {
+                const float session = 0.25f;
+                const float frames = 0.5f;
+                const float ask = 1f;
+
+                float gain = AudioEngine.HandoffGainFor(1f, 1f, session, frames);
+                float sum = (frames * gain) + session;
+
+                float one = MathF.Max(0f, (ask / frames) - 1f);
+                float sumOne = (frames * one) + session;
+
+                bool ok = MathF.Abs(sum - ask) < ask * 0.01f && sumOne < ask * 0.85f;
+                return ok
+                    ? CaseVerdict.Pass($"gain {gain:0.00} → sum {sum:0.000}; the one-scale shape sums to {sumOne:0.000}")
+                    : CaseVerdict.Fail($"gain {gain:0.00} → sum {sum:0.000}; the one-scale shape sums to {sumOne:0.000}");
+            });
+
+        yield return new TestCase(
+            "V3-AU-PIN-011",
+            "The pin's echo does not silence the copy a fade is already carrying",
+            CaseKind.Static,
+            "The engine's resume, called when the echo of the final pin write arrives.",
+            "Read ResumeAfterRepin.",
+            "A track with a fade in flight is left alone: extending the stand-down there would silence the processed copy for the drain while the application's own copy is already at the pin — the one stretch of a settle with nothing playing in it.",
+            ctx =>
+            {
+                var engine = V3PluginChecks.Source(ctx, "Core", "Audio", "AudioEngine.cs");
+                string body = ExtractMethod(engine, "ResumeAfterRepin") ?? string.Empty;
+
+                bool guarded = body.Contains("track.HandoffFrom > 0f", StringComparison.Ordinal);
+                bool drains = body.Contains("SuppressUntilTicks", StringComparison.Ordinal);
+
+                return guarded && drains
+                    ? CaseVerdict.Pass("a fade in flight is left to finish; the drain still applies to the other path")
+                    : CaseVerdict.Fail("guarded=" + guarded + ", drain kept=" + drains);
             });
     }
 
