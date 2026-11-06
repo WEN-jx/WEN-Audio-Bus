@@ -196,6 +196,11 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         _settleTimer = new System.Threading.Timer(
             SettleGesturePins, null, System.Threading.Timeout.Infinite, System.Threading.Timeout.Infinite);
 
+        // Armed by the first pin and disarmed by the last release: a user who never asks WEN to
+        // carry anything never starts this clock.
+        _pinWatch = new System.Threading.Timer(
+            WatchPins, null, System.Threading.Timeout.Infinite, System.Threading.Timeout.Infinite);
+
         // The restore coordinator sees the same model the UI does. It is
         // subscribed after Refresh so the rows are already up to date when it
         // decides whether an application still needs its saved value applied.
@@ -339,6 +344,10 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
                  + Environment.NewLine
                  + $"audio path  {(_audio is null ? "未启动" : _audio.Status)}   ·   carried {_carried.Count}"
                  + (_carried.Count > 0 ? $" [{string.Join(", ", _carried.Select(key => _rows.TryGetValue(key, out var carriedRow) ? carriedRow.DisplayName : key))}]" : string.Empty)
+                 + $"   ·   pinned {_pinned.Count}"
+                 + (_pinned.Count > 0
+                     ? "（被接管的应用在 Windows 混音器里显示为 0，那是接管而不是静音：WEN 在它自己的图里把电平给回来，松开或退出时写回）"
+                     : string.Empty)
                  + $"   ·   refused {_refused.Count}   ·   blocks {_audio?.Blocks ?? 0}"
                  + $"   ·   stalls {_audio?.Stalls ?? 0} (max {_audio?.MaxStallMs ?? 0:0} ms)"
                  + $"   ·   opening {_audio?.PendingOpens ?? 0}"
@@ -1549,6 +1558,42 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     /// </remarks>
     private readonly System.Threading.Timer _settleTimer;
 
+    /// <summary>How long a pin may stand before the audio path has to be carrying it.</summary>
+    /// <remarks>
+    /// Generous on purpose. A process loopback takes a few tens of milliseconds to open, and the
+    /// engine opens the output device before it opens any capture, so a first carry is normally
+    /// audible within a tenth of a second. Three seconds is long enough that only a path which is
+    /// not going to start at all trips this, and short enough that a user does not sit in front of
+    /// a silent application wondering why.
+    /// </remarks>
+    internal const int PinGraceMilliseconds = 3000;
+
+    /// <summary>When each pin was first seen standing without its capture.</summary>
+    private readonly Dictionary<string, long> _pinStanding = new(StringComparer.Ordinal);
+
+    private int _pinWatchArmed;
+
+    /// <summary>
+    /// Watches the one thing a pin must never do: outlive the audio path that justifies it.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A pin lowers another application's Windows volume to −80 dB. That is only honest while WEN
+    /// is actually carrying that application, because the processed copy is what the user hears
+    /// instead. If the output device cannot be opened, or the capture never starts, there is no
+    /// processed copy — and the application is then simply silent, with its volume slider at the
+    /// bottom and nothing on screen connecting the two. On a machine where the audio path cannot
+    /// start at all, that is what "WEN turned my player down" looks like.
+    /// </para>
+    /// <para>
+    /// The audit releases such a pin and refuses that application for the rest of the run, which is
+    /// the same end state a refused capture produces: its own audio, at its own level, and a note
+    /// saying why. It is armed only while something is pinned, so a session that never carries
+    /// anything never runs a timer.
+    /// </para>
+    /// </remarks>
+    private readonly System.Threading.Timer _pinWatch;
+
     private void SettleGesturePins(object? state)
     {
         long now = Environment.TickCount64;
@@ -1574,6 +1619,130 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         {
             _settleTimer.Change(System.Threading.Timeout.Infinite, System.Threading.Timeout.Infinite);
         }
+    }
+
+    // ------------------------------------------------------------------
+    // The pin audit
+    // ------------------------------------------------------------------
+
+    /// <summary>Wakes the audit while anything is pinned, and does nothing when nothing is.</summary>
+    private void ArmPinWatch()
+    {
+        if (Interlocked.Exchange(ref _pinWatchArmed, 1) == 0)
+        {
+            _pinWatch.Change(1000, 1000);
+        }
+    }
+
+    private void DisarmPinWatch()
+    {
+        if (Interlocked.Exchange(ref _pinWatchArmed, 0) == 1)
+        {
+            _pinWatch.Change(System.Threading.Timeout.Infinite, System.Threading.Timeout.Infinite);
+        }
+    }
+
+    /// <summary>The timer's half: the audit itself runs on the dispatcher with everything else.</summary>
+    private void WatchPins(object? state)
+    {
+        if (_disposed || _dispatcher.HasShutdownStarted)
+        {
+            return;
+        }
+
+        _dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(AuditPins));
+    }
+
+    /// <summary>
+    /// Releases any pin that the audio path has not picked up, and says so.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The question is not "is there sound" — an application is allowed to be quiet — but "is the
+    /// path carrying this application at all". <see cref="AudioEngine.IsCarrying"/> answers exactly
+    /// that: the capture is open and its frames are being summed. A pin outlives a working path
+    /// only by a few dozen milliseconds, so a pin that has stood for the whole grace period is a
+    /// pin that will never be justified.
+    /// </para>
+    /// <para>
+    /// The application is refused for the rest of the run after that, like a capture failure: WEN
+    /// has just proven it cannot carry it, and pinning again every few seconds would turn a silent
+    /// application into one that fades out repeatedly, which is worse than either.
+    /// </para>
+    /// </remarks>
+    private void AuditPins()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (_pinned.Count == 0)
+        {
+            _pinStanding.Clear();
+            DisarmPinWatch();
+            return;
+        }
+
+        long now = Environment.TickCount64;
+        List<string>? release = null;
+
+        foreach (var key in _pinned.Keys.ToList())
+        {
+            if (_audio is not null && _audio.IsCarrying(key))
+            {
+                // Carried: the pin is doing its job, and the clock restarts for the next time it
+                // is not.
+                _pinStanding.Remove(key);
+                continue;
+            }
+
+            if (!_pinStanding.TryGetValue(key, out long since))
+            {
+                _pinStanding[key] = now;
+                continue;
+            }
+
+            if (now - since < PinGraceMilliseconds)
+            {
+                continue;
+            }
+
+            (release ??= []).Add(key);
+        }
+
+        if (release is null)
+        {
+            return;
+        }
+
+        var names = new List<string>(release.Count);
+
+        foreach (var key in release)
+        {
+            _pinStanding.Remove(key);
+
+            if (_rows.TryGetValue(key, out var row))
+            {
+                names.Add(row.DisplayName);
+                _refused[key] = row.ProcessId;
+            }
+            else
+            {
+                _refused[key] = 0;
+            }
+
+            // The pin goes back before the refusal is reported: an application left silent while
+            // the note is being written is still silent.
+            Unpin(key);
+        }
+
+        string why = _audio is null
+            ? "音频通路没有启动"
+            : _audio.Status;
+
+        _audioNote = $"无法接管 {string.Join("、", names)}，已把音量放回：{why}";
+        SyncAudio();
     }
 
     /// <summary>
@@ -1770,6 +1939,10 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
             row.SeedGainForCapture(seed);
         }
 
+        // From here on this application's Windows volume is WEN's, so the audit has something to
+        // watch: if the audio path never carries it, the pin has to come back.
+        ArmPinWatch();
+
         return true;
     }
 
@@ -1829,6 +2002,41 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         }
 
         _divisor[key] = observed;
+
+        // A session this pass has never recorded is still lowered below, so it has to be written
+        // into the record first. Windows hands out a new session id whenever an application's audio
+        // goes idle for long enough or it moves to another device, and a session that was lowered
+        // without a record is one no release will ever raise: the application would stay at the pin
+        // long after WEN let go of it, with its Windows volume sitting at the bottom of the slider
+        // and nothing on screen saying why.
+        bool recorded = false;
+
+        foreach (var session in live)
+        {
+            if (record.Any(pinned => pinned.InstanceId == session.InstanceId))
+            {
+                continue;
+            }
+
+            record.Add(new PinnedSession
+            {
+                InstanceId = session.InstanceId,
+                Volume = PrePinLevelFor(session, record),
+                Mute = session.Mute,
+            });
+
+            recorded = true;
+        }
+
+        if (recorded)
+        {
+            PersistPinnedSessions();
+
+            foreach (var added in record)
+            {
+                _carrierOf[added.InstanceId] = key;
+            }
+        }
 
         foreach (var session in live)
         {
@@ -1896,6 +2104,14 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
             written = target;
         }
 
+        // The record is not the whole story. Windows retires a session when an application goes
+        // quiet for long enough and hands out a new id when it plays again, so an application can
+        // be sitting on the pin in a session this record has never heard of. Anything left on the
+        // exact level WEN writes and nothing else does is WEN's, so it is raised too — otherwise
+        // the release would leave the application at −80 dB for the rest of the machine's uptime,
+        // which is the one failure this whole design must never have.
+        written ??= SweepPinnedSessions(row, record, level);
+
         // The row's own copy of the session volume is the pin until this point, so it is replaced
         // with the level that was just written back. Without this the pin would be saved as the
         // application's volume and as its chain's fader, which is how one run left a chain at 0.01%.
@@ -1905,6 +2121,97 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         }
 
         PersistPinnedSessions();
+
+        _pinStanding.Remove(key);
+
+        if (_pinned.Count == 0 && _pinWatchArmed != 0)
+        {
+            DisarmPinWatch();
+        }
+    }
+
+    /// <summary>
+    /// Raises every session of one application that is still sitting on WEN's pin.
+    /// </summary>
+    /// <remarks>
+    /// Runs when a carry is released, after the recorded sessions have been written back. A session
+    /// created while WEN was carrying was pinned by the reconcile pass but may predate this build's
+    /// habit of recording it, and a session can also outlive its record by being recreated under a
+    /// new id. Both end the same way without this pass: the application comes back silent at the
+    /// bottom of the Windows slider, with nothing left running that would ever raise it.
+    /// </remarks>
+    private float? SweepPinnedSessions(AudioAppViewModel? row, List<PinnedSession> record, float? level)
+    {
+        if (row is null || row.ProcessId == 0)
+        {
+            return null;
+        }
+
+        float target = level ?? 1f;
+        float? written = null;
+
+        foreach (var session in _discovery.Snapshot())
+        {
+            if (session.ProcessId != row.ProcessId || !session.VolumeAvailable)
+            {
+                continue;
+            }
+
+            // Recorded sessions were written above; their mute state is the record's to restore and
+            // a second write here would only risk clobbering it.
+            if (record.Any(pinned => pinned.InstanceId == session.InstanceId))
+            {
+                continue;
+            }
+
+            if (MatchesPin(session.Volume) && _discovery.TrySetSessionVolume(session.InstanceId, target))
+            {
+                written = target;
+            }
+        }
+
+        return written;
+    }
+
+    /// <summary>
+    /// True when a session volume is WEN's own pin rather than a level anyone chose.
+    /// </summary>
+    /// <remarks>
+    /// The pin is 0.01% and exactly that: Windows reads the value back unmodified, and no slider a
+    /// person drags lands there — the bottom of the slider is 0, not 0.0001. The band is widened to
+    /// four times the pin so a level that has been through a float round trip is still recognised,
+    /// and zero itself is deliberately outside it: an application the user silenced is their
+    /// decision, not a pin to undo.
+    /// </remarks>
+    internal static bool MatchesPin(float volume)
+        => volume > 0f && volume <= AudioEngine.SessionCeiling * 4f;
+
+    /// <summary>
+    /// The level to remember for a session that was not in the record when it was pinned.
+    /// </summary>
+    /// <remarks>
+    /// If it is already on the pin, nothing in this run knows what it was before — the loudest
+    /// level the record still holds for the same application is the best available answer, and
+    /// unity is the fallback because a release that lands at −80 dB is worse than one that lands
+    /// too loud.
+    /// </remarks>
+    internal static float PrePinLevelFor(AudioSessionSnapshot session, List<PinnedSession> record)
+    {
+        if (!MatchesPin(session.Volume))
+        {
+            return session.Volume;
+        }
+
+        float best = 0f;
+        foreach (var pinned in record)
+        {
+            if (!MatchesPin(pinned.Volume) && pinned.Volume > best)
+            {
+                best = pinned.Volume;
+            }
+        }
+
+        return best > 0.001f ? best : 1f;
     }
 
     /// <summary>Writes the crash record from what is pinned right now.</summary>
@@ -1958,9 +2265,35 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         record.Clear();
         _settings.NoteChanged();
 
-        _audioNote = restored > 0
-            ? $"上次没有正常退出：已把 {restored} 个被接管的会话恢复到原来的音量"
-            : "上次没有正常退出：崩溃记录里的会话已经不在了，无需恢复";
+        // Whatever the record could not name is still worth looking for. A session that Windows
+        // recreated — the application restarted, or it went quiet long enough for the session to be
+        // retired — carries the same level but a new id, so the loop above writes to an id that no
+        // longer exists and the application stays at −80 dB. The pin is an exact number nothing
+        // else writes, so any session sitting on it at startup is a leftover of ours, whatever its
+        // id; it is raised to unity here and the restore coordinator applies the application's
+        // saved level over the next pass.
+        int rescued = 0;
+
+        foreach (var session in _discovery.Snapshot())
+        {
+            if (!session.VolumeAvailable || !MatchesPin(session.Volume))
+            {
+                continue;
+            }
+
+            if (_discovery.TrySetSessionVolume(session.InstanceId, 1f))
+            {
+                rescued++;
+            }
+        }
+
+        _audioNote = (restored, rescued) switch
+        {
+            (0, 0) => "上次没有正常退出：崩溃记录里的会话已经不在了，无需恢复",
+            (0, _) => $"上次没有正常退出：已把 {rescued} 个停在静音点上的会话恢复",
+            (_, 0) => $"上次没有正常退出：已把 {restored} 个被接管的会话恢复到原来的音量",
+            _ => $"上次没有正常退出：已恢复 {restored} 个被接管的会话，另有 {rescued} 个停在静音点上的会话一并恢复",
+        };
     }
 
     /// <summary>WEN's own gain for an application it is carrying, or null when it is not.</summary>
@@ -2304,6 +2637,8 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         _disposed = true;
 
         _settleTimer.Dispose();
+        DisarmPinWatch();
+        _pinWatch.Dispose();
         _discovery.ReconcilePassed -= OnReconcilePassed;
 
         // Stop the audio path and hand every carried application back before anything else is

@@ -239,6 +239,7 @@ internal static class VerifyRunner
         cases.AddRange(PluginLivenessChecks.All());
         cases.AddRange(AudioFormatChecks.All());
         cases.AddRange(VolumeGestureChecks.All());
+        cases.AddRange(PinRecoveryChecks.All());
         cases.AddRange(V3InputChecks.All());
         cases.AddRange(V3RackUiChecks.All());
         cases.AddRange(V3PluginP0Checks.All());
