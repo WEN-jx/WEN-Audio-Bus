@@ -248,6 +248,7 @@ internal static class VerifyRunner
         cases.AddRange(V3LanguageChecks.All());
         cases.AddRange(V3ThemeChecks.All());
         cases.AddRange(V3WindowChecks.All());
+        cases.AddRange(FrameDragChecks.All());
         return cases;
     }
 

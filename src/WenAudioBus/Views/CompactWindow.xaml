@@ -36,13 +36,15 @@
             one. What it is not doing is tinting the cards: they sit above it at full opacity, so
             the text stays crisp while the gaps let the desktop through.
 
-            It also carries the drag: a frameless window has no title bar, so the empty areas of
-            the plane are where a pointer press means "move me".
+            It does not carry the drag. It used to, and that was the bug: a press only reached this
+            plane where nothing else claimed the point, so the frame could be moved by its rim and
+            almost nowhere else. The window answers the press instead - anything that is not a
+            control moves the frame (see FrameDragPolicy) - and this border is only what the cards
+            sit on.
         -->
         <Border x:Name="FrameBack" CornerRadius="10" Opacity="0.88"
                 Background="{DynamicResource ChromeBrush}"
-                Visibility="Collapsed"
-                MouseLeftButtonDown="OnFrameDrag" />
+                Visibility="Collapsed" />
 
         <Grid x:Name="Body" Margin="12,10,12,10">
         <Grid.RowDefinitions>

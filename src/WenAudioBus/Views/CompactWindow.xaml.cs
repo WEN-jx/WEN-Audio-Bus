@@ -91,7 +91,7 @@ public partial class CompactWindow : Window
     /// Transparent, because a frame that paints a solid rectangle is just a window with the title
     /// bar filed off; and resizable, because how many channels are worth showing is the user's
     /// judgement, not a constant. A frameless window gets neither from the OS, so both are done
-    /// here: the plane carries DragMove, and the rim carries a thumb per edge.
+    /// here: a press anywhere that is not a control moves it, and the rim carries a thumb per edge.
     /// </para>
     /// </remarks>
     /// <param name="restoreSize">
@@ -143,6 +143,7 @@ public partial class CompactWindow : Window
         // reaches the window's own hit test at all.
         FrameSurface.ContextMenu = BuildFrameMenu();
         FrameSurface.PreviewMouseRightButtonDown += OnFrameRightButtonDown;
+        PreviewMouseLeftButtonDown += OnFramePress;
         PreviewMouseWheel += OnFrameWheel;
         ResizeFrame.Visibility = Visibility.Visible;
     }
@@ -316,13 +317,44 @@ public partial class CompactWindow : Window
         }
     }
 
-    /// <summary>Moves the frame. Only the empty parts of the plane reach this.</summary>
-    private void OnFrameDrag(object sender, MouseButtonEventArgs e)
+    /// <summary>
+    /// Moves the frame.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Everywhere, not just on the rim. The press is taken at the window, before the element under
+    /// the pointer sees it, and it is given back to that element whenever the point belongs to a
+    /// control - a fader, a switch, a scroll bar - or falls inside the ring around a fader. Anything
+    /// else is plane, and plane means move.
+    /// </para>
+    /// <para>
+    /// Taken in preview rather than by the plane's own handler because the plane is the bottom of
+    /// the stack: a press over the scroll viewer, a strip's padding or the space between two strips
+    /// never reaches it, or reaches it after the element that owns the point has already handled the
+    /// gesture. Asking "is there a control here" at the top is the only place the whole surface is
+    /// still one surface.
+    /// </para>
+    /// </remarks>
+    private void OnFramePress(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton != MouseButton.Left || e.ButtonState != MouseButtonState.Pressed)
+        if (!_frameMode || e.ChangedButton != MouseButton.Left)
         {
             return;
         }
+
+        if (FrameDragPolicy.IsControl(e.OriginalSource as DependencyObject))
+        {
+            return;
+        }
+
+        if (FrameDragPolicy.WithinFaderClearance(e.GetPosition(this), FaderBounds()))
+        {
+            return;
+        }
+
+        // The press is consumed so the element underneath does not also act on it: a frame that
+        // moved and then scrolled, or moved and then jumped a fader, is two answers to one press.
+        e.Handled = true;
 
         // DragMove throws when the button comes up before the drag loop starts, which a fast click
         // does often enough to be worth swallowing rather than turning into a crash report.
@@ -332,6 +364,35 @@ public partial class CompactWindow : Window
         }
         catch (InvalidOperationException)
         {
+        }
+    }
+
+    /// <summary>
+    /// Where the frame's faders are, in window coordinates.
+    /// </summary>
+    /// <remarks>
+    /// Asked at every press rather than cached: the frame is resized, the channel count changes
+    /// while it is open, and a rectangle remembered from the last layout is a ring drawn in the
+    /// wrong place - which is the one failure that would make a fader unreachable.
+    /// </remarks>
+    private List<Rect> FaderBounds()
+    {
+        var bounds = new List<Rect>();
+        CollectFaders(ChannelStrip, bounds);
+        return bounds;
+    }
+
+    private void CollectFaders(DependencyObject node, List<Rect> bounds)
+    {
+        if (node is Slider { IsVisible: true } slider)
+        {
+            bounds.Add(slider.TransformToAncestor(this).TransformBounds(new Rect(slider.RenderSize)));
+        }
+
+        var count = VisualTreeHelper.GetChildrenCount(node);
+        for (var i = 0; i < count; i++)
+        {
+            CollectFaders(VisualTreeHelper.GetChild(node, i), bounds);
         }
     }
 
