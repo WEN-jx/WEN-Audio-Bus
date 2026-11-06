@@ -1,4 +1,5 @@
 using System.Windows.Threading;
+using WenAudioBus.Core.Plugins;
 using WenAudioBus.Core.Settings;
 using WenAudioBus.ViewModels;
 
@@ -184,6 +185,109 @@ internal static class V3PluginChecks
                     ? CaseVerdict.Pass($"compact [{string.Join(", ", compactKeys)}] share objects with "
                         + $"the mixer's {mixer.MixerChannels.Count} row(s)")
                     : CaseVerdict.Fail("the mixer shows nothing: nothing was playing to compare against");
+            });
+
+        yield return new TestCase(
+            "V3-PL-PRB-001",
+            "A plugin that answered is not refused because its probe died on the way out",
+            CaseKind.Model,
+            "No plugin needed: the child's answer, its exit code and its stderr go straight into the "
+            + "verdict.",
+            "Hand the verdict the three things a finished probe child leaves behind — the line it "
+            + "printed, the code it exited with, and what it printed on the way out — in the four "
+            + "combinations that matter: answered cleanly, answered then faulted, died silent, and "
+            + "died silent with a small code.",
+            "An answer wins over the exit code in both directions: \"create: ok\" with 0xC0000005 is "
+            + "usable, and \"create: failed\" with it is a plain refusal. Only a child that said "
+            + "nothing and ended on a native fault is reported as a crash — which is the case the "
+            + "probe exists for, and the one that must not be lost while fixing the other. A small "
+            + "exit code of the child's own is a refusal, not a crash: it says nothing about the plugin.",
+            _ =>
+            {
+                const int accessViolation = unchecked((int)0xC0000005);
+
+                var clean = PluginCreateProbe.Verdict("create: ok  status: Success  latency: 0", 0, string.Empty);
+                var answeredThenFaulted = PluginCreateProbe.Verdict(
+                    "create: ok  status: Success  latency: 3993", accessViolation,
+                    "Fatal error.\r\n0xC0000005\r\n   at WenAudioBus.Core.Plugins.Vst3ProcessorInstance.Destroy()");
+                var refusedThenFaulted = PluginCreateProbe.Verdict(
+                    "create: failed  reason: the plugin refused this format", accessViolation, string.Empty);
+                var silent = PluginCreateProbe.Verdict(string.Empty, accessViolation,
+                    "Fatal error.\r\n0xC0000005\r\n   at WenAudioBus.Core.Plugins.Vst3ProcessorInstance.Process()");
+                var silentSmall = PluginCreateProbe.Verdict(string.Empty, 2, string.Empty);
+
+                bool ok = clean.Usable
+                    && answeredThenFaulted.Usable
+                    && !refusedThenFaulted.Usable && !refusedThenFaulted.Crashed
+                    && !silent.Usable && silent.Crashed
+                    && !silentSmall.Usable && !silentSmall.Crashed
+                    && PluginCreateProbe.IsNativeFault(accessViolation)
+                    && !PluginCreateProbe.IsNativeFault(1);
+
+                return ok
+                    ? CaseVerdict.Pass("typed answer wins over the exit code; a silent death is still a crash "
+                        + $"({silent.Text})")
+                    : CaseVerdict.Fail($"clean={clean.Usable} answeredThenFaulted={answeredThenFaulted.Usable} "
+                        + $"refusedThenFaulted=[{refusedThenFaulted.Usable},{refusedThenFaulted.Crashed}] "
+                        + $"silent=[{silent.Usable},{silent.Crashed}] silentSmall=[{silentSmall.Usable},{silentSmall.Crashed}]");
+            });
+
+        yield return new TestCase(
+            "V3-PL-PRB-002",
+            "The probe child answers and then ends without unwinding anything",
+            CaseKind.Static,
+            "PluginCreateProbe.cs present.",
+            "Read the child's half.",
+            "Every answer goes through one method, that method writes the line and flushes it before "
+            + "it ends the process through the kernel, and no other WriteLine reaches the parent. "
+            + "Managed shutdown is what faulted once in twelve runs on a vendor's modules, and it ran "
+            + "after the answer had already been written.",
+            ctx =>
+            {
+                var probe = Source(ctx, "Core", "Plugins", "PluginCreateProbe.cs");
+                var child = Slice(probe, "public static int RunAsChild(", "private static int Answer(");
+                var answer = Slice(probe, "private static int Answer(", "private static class NativeProcess");
+
+                var singleDoor = probe.Contains("return Answer(", StringComparison.Ordinal)
+                    && !child.Contains("Console.Out.WriteLine", StringComparison.Ordinal);
+                var writes = probe.Split(["Console.Out.WriteLine("], StringSplitOptions.None).Length - 1;
+                var flushesFirst = answer.IndexOf("Console.Out.Flush();", StringComparison.Ordinal);
+                var terminates = answer.IndexOf("NativeProcess.Terminate(", StringComparison.Ordinal);
+                var kernelExit = probe.Contains("static extern bool TerminateProcess(IntPtr process, uint exitCode)",
+                    StringComparison.Ordinal);
+
+                bool ok = singleDoor && writes == 1 && flushesFirst >= 0 && terminates > flushesFirst && kernelExit;
+
+                return ok
+                    ? CaseVerdict.Pass("one door for the answer, flushed before the process is ended outright")
+                    : CaseVerdict.Fail($"singleDoor={singleDoor} writes={writes} flush={flushesFirst} "
+                        + $"terminate={terminates} kernel={kernelExit}");
+            });
+
+        yield return new TestCase(
+            "V3-PL-PRB-003",
+            "A crash that never answered is retried once and the refusal names the module",
+            CaseKind.Static,
+            "PluginCreateProbe.cs and PluginRackViewModel.cs present.",
+            "Read the parent's half and the refusal.",
+            "Run retries RunCore when the first attempt crashed, and the rack's refusal carries the "
+            + "module's own file name — a message that does not say which plugin was refused leaves "
+            + "the user to read one vendor's shared prefix as the whole catalogue.",
+            ctx =>
+            {
+                var probe = Source(ctx, "Core", "Plugins", "PluginCreateProbe.cs");
+                var rack = Source(ctx, "ViewModels", "PluginRackViewModel.cs");
+
+                var run = Slice(probe, "public static ProbeResult Run(", "private static ProbeResult RunCore(");
+                var retried = run.Contains("if (result.Crashed)", StringComparison.Ordinal)
+                    && run.Split(["RunCore(hostPath, binaryPath, classIndex)"], StringSplitOptions.None).Length - 1 == 2;
+
+                var named = rack.Contains("Path.GetFileNameWithoutExtension(binaryPath)", StringComparison.Ordinal)
+                    && rack.Contains("已拒绝加载：{module}", StringComparison.Ordinal);
+
+                return retried && named
+                    ? CaseVerdict.Pass("a crashed attempt is retried, and the refusal names the module")
+                    : CaseVerdict.Fail($"retried={retried} named={named}");
             });
 
     }

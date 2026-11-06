@@ -1895,9 +1895,14 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
         var probe = PluginCreateProbe.Run(Environment.ProcessPath ?? string.Empty, binaryPath, classIndex);
         if (!probe.Usable)
         {
+            // The module's own name, because a refusal that does not say which plugin it is leaves
+            // the user to guess — and a vendor's modules share a prefix, so "one of Accentize's"
+            // reads as "all of Accentize's" when it is one file.
+            string module = Path.GetFileNameWithoutExtension(binaryPath);
+
             _loadFailure = probe.Crashed
-                ? $"插件在独立进程中崩溃，已拒绝加载：{probe.Text}"
-                : $"插件未能通过试加载，已拒绝加载：{probe.Text}";
+                ? $"插件在独立进程中崩溃，已拒绝加载：{module} · {probe.Text}"
+                : $"插件未能通过试加载，已拒绝加载：{module} · {probe.Text}";
             StatusText = _loadFailure;
             Raise(nameof(LivePluginCount));
             return null;
