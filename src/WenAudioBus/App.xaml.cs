@@ -275,15 +275,9 @@ public partial class App : Application
         _mixer.LocationChanged += (_, _) => CaptureMixerGeometry();
         _mixer.SizeChanged += (_, _) => CaptureMixerGeometry();
 
-        // The frame floats above the desktop, but never above the mixer: a widget pinned on top of
-        // the window the user just opened to work in is in the way, not convenient.
-        _mixer.IsVisibleChanged += (_, _) =>
-        {
-            if (_frame is not null)
-            {
-                _frame.Topmost = !_mixer.IsVisible;
-            }
-        };
+        // The frame is not raised for the mixer, because it is never raised at all: it lives on the
+        // desktop layer, below every window, and the mixer opening over it is exactly right. See
+        // CompactWindow.UseFrameChrome and Platform/DesktopLayer.
 
         // 5. Tray.
         _tray = new TrayIcon(ProductInfo.Name);

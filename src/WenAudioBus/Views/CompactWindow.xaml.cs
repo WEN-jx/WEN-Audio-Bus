@@ -8,6 +8,7 @@ using System.Windows.Media;
 using WenAudioBus.Controls;
 using WenAudioBus.Core.Localization;
 using WenAudioBus.Core.Settings;
+using WenAudioBus.Platform;
 using WenAudioBus.ViewModels;
 
 namespace WenAudioBus.Views;
@@ -113,7 +114,25 @@ public partial class CompactWindow : Window
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
         ShowActivated = false;
-        Topmost = true;
+
+        // Bottom of the z-order, not the top. The frame is a piece of the desktop: it is looked at
+        // when the desktop is looked at, and covered the moment anything is opened over it. A
+        // widget pinned above the editor the user is working in is in the way on every screen at
+        // once, which is the one thing desktop furniture must never be.
+        //
+        // Topmost = false is only half of that - it stops asking to be above, it does not stop the
+        // window rising when it is clicked or shown. The desktop layer refuses the rise instead;
+        // see Platform/DesktopLayer for why that has to be done inside WM_WINDOWPOSCHANGING.
+        Topmost = false;
+        SourceInitialized += (_, _) => DesktopLayer.StayAtBottom(this);
+        IsVisibleChanged += (_, e) =>
+        {
+            if (e.NewValue is true)
+            {
+                DesktopLayer.SendToBottom(this);
+            }
+        };
+
         FrameBack.Visibility = Visibility.Visible;
 
         // Faders only: the device row, the snapshot shelf and the row of ways out stay with the
