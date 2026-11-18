@@ -74,8 +74,58 @@
         </Setter>
     </Style>
 
-    <!-- ================= number box ================= -->
+    <!--
+        The target switch: two sheets of paper overlapping, one red when it is on.
 
+        Named after the same control on a console's plug-in window, and for the same reason: it is
+        not a preference about the editor's appearance, it is the answer to "when I open the next
+        one, does this one go away". Red and lit means the next editor replaces this one; grey and
+        plain means every editor stays where it is.
+
+        Drawn rather than typed, because the idea is a picture and a word would have to be
+        translated twice to say the same thing.
+    -->
+    <Style x:Key="RackTargetToggle" TargetType="ToggleButton">
+        <Setter Property="Width" Value="20" />
+        <Setter Property="Height" Value="20" />
+        <Setter Property="Margin" Value="0,0,4,0" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="Chrome" CornerRadius="4" Background="Transparent"
+                            BorderBrush="Transparent" BorderThickness="1">
+                        <Grid Width="12" Height="12" RenderTransformOrigin="0.5,0.5">
+                            <Border x:Name="Back" Width="8" Height="8" CornerRadius="1.5"
+                                    HorizontalAlignment="Left" VerticalAlignment="Top"
+                                    Background="Transparent" BorderThickness="1"
+                                    BorderBrush="{DynamicResource MutedTextBrush}" />
+                            <Border x:Name="Front" Width="8" Height="8" CornerRadius="1.5"
+                                    HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                    Background="{DynamicResource RaisedBrush}" BorderThickness="1"
+                                    BorderBrush="{DynamicResource MutedTextBrush}" />
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource DangerWellBrush}" />
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource DangerBrush}" />
+                            <Setter TargetName="Back" Property="Background" Value="{DynamicResource DangerBrush}" />
+                            <Setter TargetName="Back" Property="BorderBrush" Value="{DynamicResource DangerBrush}" />
+                            <Setter TargetName="Front" Property="Background" Value="{DynamicResource DangerBrush}" />
+                            <Setter TargetName="Front" Property="BorderBrush" Value="{DynamicResource DangerBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource DangerBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ================= number box ================= -->
     <Style x:Key="RackNumberBox" TargetType="TextBox">
         <Setter Property="Height" Value="20" />
         <Setter Property="FontSize" Value="10" />

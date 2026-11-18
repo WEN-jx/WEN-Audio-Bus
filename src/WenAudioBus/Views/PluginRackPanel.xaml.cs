@@ -245,7 +245,27 @@ public partial class PluginRackPanel : UserControl
             return false;
         }
 
-        CloseEmbeddedEditor();
+        // Replace mode is the panel's old behaviour and the console convention: the pane holds the
+        // channel being worked on. With the target switch off, the editor already in the pane is
+        // displaced into its own window first — displaced, not closed, because "keep them all" is
+        // the only reason to turn the switch off, and a pane can only hold one.
+        var previous = _embeddedSlot;
+
+        if (previous is not null && !ReferenceEquals(previous, slot)
+            && Rack is { SingleEditorTarget: false })
+        {
+            CloseEmbeddedEditor();
+            previous.OpenEditor();
+        }
+        else
+        {
+            CloseEmbeddedEditor();
+
+            // Replace mode also governs the windows the pane does not hold: an editor floated
+            // earlier, before the switch was turned back on, is still an editor on screen. The
+            // pane's own book only knows about the one it was showing.
+            Rack?.CloseOtherEditors(slot.InstanceKey);
+        }
 
         var surface = new PluginSurfaceHost(
             host => stage.AttachRemoteEditor(host),

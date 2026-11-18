@@ -44,6 +44,25 @@ internal abstract class CaptureStream : IDisposable
     /// <summary>0.68 s at 48 kHz. Deep enough for a scheduling hiccup, small enough to stay cheap.</summary>
     private const int RingFrames = 32768;
 
+    /// <summary>
+    /// The most audio the ring may hold, in frames — about 170 ms at 48 kHz.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The ring used to be bounded only by its own size, which meant one long stall — a plugin
+    /// child that was swapped out, a machine that froze for half a second — could leave it holding
+    /// two thirds of a second of audio. That audio is not lost: it is played, late, and every block
+    /// after it is late by the same amount. A listener hears it as sound that has fallen behind the
+    /// picture and never catches up, which is worse than the click that dropping it costs.
+    /// </para>
+    /// <para>
+    /// 170 ms is deep enough that ordinary jitter never reaches it and shallow enough that the
+    /// worst case stays inside a tenth of a second of a bad moment. Reaching it means the machine
+    /// already missed a deadline; the drop is the recovery, not the failure.
+    /// </para>
+    /// </remarks>
+    private const int MaxBacklogFrames = 8192;
+
     private readonly IAudioClient _client;
     private readonly IAudioCaptureClient _capture;
     private readonly int _channels;
@@ -109,31 +128,52 @@ internal abstract class CaptureStream : IDisposable
 
     private void Pull()
     {
-        while (true)
+        while (DrainOnePacket())
         {
-            int hr = _capture.GetNextPacketSize(out uint packetFrames);
-            if (hr < 0 || packetFrames == 0)
-            {
-                return;
-            }
-
-            hr = _capture.GetBuffer(out IntPtr data, out uint frames, out uint flags, out _, out _);
-            if (hr < 0)
-            {
-                return;
-            }
-
-            if (frames == 0)
-            {
-                _capture.ReleaseBuffer(0);
-                continue;
-            }
-
-            Push(data, frames, (flags & WasapiConstants.BufferFlagsSilent) != 0);
-
-            _capture.ReleaseBuffer(frames);
-            FramesCaptured += frames;
         }
+
+        // A backlog deeper than the tolerance is audio that the listener is about to hear late,
+        // and every block read after this one inherits the delay. Drop to the newest audio instead:
+        // the ring's own bound only stops an unbounded growth, it does not stop a delay that was
+        // earned once from being kept forever.
+        while (_count > MaxBacklogFrames)
+        {
+            DropOldest();
+        }
+    }
+
+    /// <summary>Takes one packet from the device into the ring, and says whether there was one.</summary>
+    /// <remarks>
+    /// A method rather than a loop body so that <see cref="Pull"/> can trim the backlog after the
+    /// drain has actually finished: a <c>while (true)</c> whose every exit is a return would make
+    /// everything after it unreachable, which the compiler says out loud and a reader would have to
+    /// work out.
+    /// </remarks>
+    private bool DrainOnePacket()
+    {
+        int hr = _capture.GetNextPacketSize(out uint packetFrames);
+        if (hr < 0 || packetFrames == 0)
+        {
+            return false;
+        }
+
+        hr = _capture.GetBuffer(out IntPtr data, out uint frames, out uint flags, out _, out _);
+        if (hr < 0)
+        {
+            return false;
+        }
+
+        if (frames == 0)
+        {
+            _capture.ReleaseBuffer(0);
+            return true;
+        }
+
+        Push(data, frames, (flags & WasapiConstants.BufferFlagsSilent) != 0);
+
+        _capture.ReleaseBuffer(frames);
+        FramesCaptured += frames;
+        return true;
     }
 
     private void Push(IntPtr data, uint frames, bool silent)
@@ -307,12 +347,15 @@ internal sealed class ProcessCaptureStream : CaptureStream
                 return null;
             }
 
-            // 200 ms is the room the device gets to buffer; the engine drains it every render
-            // period, so the ring — not this buffer — is what absorbs jitter.
+            // 60 ms, not the 200 ms an endpoint capture is given. A loopback buffer is not only a
+            // tolerance for jitter: it is where the captured stream waits before it is handed over,
+            // so its depth is heard as part of the distance between picture and sound. The ring in
+            // this class — not this buffer — is what absorbs a scheduling hiccup, and 60 ms still
+            // covers three render periods.
             int hr = client.Initialize(
                 WasapiConstants.ShareModeShared,
                 WasapiConstants.StreamFlagsLoopback,
-                200 * WasapiConstants.HnsPerMillisecond,
+                60 * WasapiConstants.HnsPerMillisecond,
                 0,
                 format.Raw,
                 IntPtr.Zero);
@@ -676,6 +719,12 @@ internal sealed class RenderStream : IDisposable
                 return null;
             }
 
+            // Shared mode treats the duration as a hint, and the engine rounds it up to its own
+            // period — but a device whose period is longer than what was asked can refuse outright.
+            // The ask is therefore tried at its stated depth and, if the device says no, once more
+            // at double: a deeper buffer is a worse answer to lip-sync, and it is still an answer.
+            // Refusing to open would leave the machine with no sound at all, which is not a
+            // trade a latency preference is allowed to make.
             hr = client.Initialize(
                 WasapiConstants.ShareModeShared,
                 WasapiConstants.StreamFlagsEventCallback,
@@ -683,6 +732,17 @@ internal sealed class RenderStream : IDisposable
                 0,
                 format.Raw,
                 IntPtr.Zero);
+
+            if (hr < 0)
+            {
+                hr = client.Initialize(
+                    WasapiConstants.ShareModeShared,
+                    WasapiConstants.StreamFlagsEventCallback,
+                    bufferMilliseconds * 2 * WasapiConstants.HnsPerMillisecond,
+                    0,
+                    format.Raw,
+                    IntPtr.Zero);
+            }
 
             if (hr < 0)
             {

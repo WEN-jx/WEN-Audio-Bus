@@ -194,6 +194,25 @@ internal sealed class WenSettings
     public List<PinnedSession> PinnedSessions { get; set; } = [];
 
     /// <summary>
+    /// Whether opening a plugin's editor replaces the one already on screen, instead of leaving it
+    /// open beside the new one.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Remembered, because it is a working habit.</b> Someone mixing one channel at a time wants
+    /// one editor at a time and would otherwise turn the same switch off on every launch; someone
+    /// comparing two resonances wants both. Neither is a bug in the other's answer, so the answer
+    /// is kept rather than chosen for them.
+    /// </para>
+    /// <para>
+    /// <b>Why the default is "replace".</b> The panel already behaves that way, and it is what every
+    /// console does: pressing a different channel's insert shows that channel. The default only has
+    /// to preserve what a returning user already expects.
+    /// </para>
+    /// </remarks>
+    public bool SingleEditorTarget { get; set; } = true;
+
+    /// <summary>
     /// The playback device the user was last on, or null to follow whatever Windows says.
     /// </summary>
     /// <remarks>

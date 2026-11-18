@@ -569,6 +569,9 @@ public sealed class Strings : INotifyPropertyChanged
         ["Tip.CloseEditor"] = new(
             "关闭插件界面",
             "Close the plugin's editor"),
+        ["Tip.EditorTarget"] = new(
+            "目标：亮着时，点下一个插件就替换掉这个界面；点灰则已打开的界面都留着",
+            "Target: lit means the next plugin replaces this editor; grey means every editor stays open"),
         ["Tip.MoveUp"] = new(
             "上移",
             "Move up"),
