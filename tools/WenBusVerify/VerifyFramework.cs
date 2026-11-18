@@ -250,6 +250,8 @@ internal static class VerifyRunner
         cases.AddRange(V3WindowChecks.All());
         cases.AddRange(FrameDragChecks.All());
         cases.AddRange(FrameLayerChecks.All());
+        cases.AddRange(EditorTargetChecks.All());
+        cases.AddRange(AudioLatencyChecks.All());
         return cases;
     }
 

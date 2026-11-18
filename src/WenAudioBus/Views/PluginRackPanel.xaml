@@ -692,6 +692,11 @@
                                    TextTrimming="CharacterEllipsis" />
 
                         <StackPanel Grid.Column="1" Orientation="Horizontal">
+                            <!-- The target switch: lit, the next editor replaces this one. -->
+                            <ToggleButton x:Name="EditorTargetToggle" Style="{StaticResource RackTargetToggle}"
+                                          IsChecked="{Binding SingleEditorTarget, Mode=TwoWay}"
+                                          AutomationProperties.AutomationId="WenEditorTargetToggle"
+                                          ToolTip="{Binding [Tip.EditorTarget], Source={x:Static loc:Strings.Current}}" />
                             <Button Content="{Binding [Ctl.PopOut], Source={x:Static loc:Strings.Current}}" Style="{StaticResource RackMiniButton}"
                                     Click="OnFloatEmbeddedEditor"
                                     ToolTip="{Binding [Tip.PopOut], Source={x:Static loc:Strings.Current}}" />

@@ -1774,6 +1774,85 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
         }
     }
 
+    /// <summary>
+    /// Whether a newly opened editor takes the place of the one already on screen.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>One place, three surfaces.</b> The rack's embedded pane, the insert cells in the mixer and
+    /// the parameter list's own button all end up in <see cref="OpenPluginWindow"/>, so the rule is
+    /// read there rather than in each of them. That is also why the switch lives on the view model:
+    /// the pane draws it, but it is the open path that has to obey it.
+    /// </para>
+    /// <para>
+    /// <b>What "keep them all" has to mean.</b> There is one pane, so a second editor cannot also
+    /// live in it. When this is off, the previous editor is floated into its own window before the
+    /// new one takes the pane — an editor that was displaced rather than closed, which is what the
+    /// person who turned the switch off asked for. The pane's own behaviour is in
+    /// <c>PluginRackPanel.TryOpenEmbedded</c>, which is the only code that knows an editor was in
+    /// the pane at all.
+    /// </para>
+    /// </remarks>
+    public bool SingleEditorTarget
+    {
+        get => _settings.Settings.SingleEditorTarget;
+        set
+        {
+            if (_settings.Settings.SingleEditorTarget == value)
+            {
+                return;
+            }
+
+            _settings.Settings.SingleEditorTarget = value;
+            _settings.NoteChanged();
+            Raise(nameof(SingleEditorTarget));
+        }
+    }
+
+    /// <summary>
+    /// Closes every editor except one, for the replace mode.
+    /// </summary>
+    /// <remarks>
+    /// Both kinds are covered because the panel owns both: the out-of-process editors live in the
+    /// child that holds their plugin, and the in-process ones are windows this class created. A
+    /// close that only knew about one of them would leave the other stacked, which is exactly the
+    /// thing the switch is about.
+    /// </remarks>
+    internal void CloseOtherEditors(string keepInstanceKey)
+    {
+        if (_editors.Count > 0)
+        {
+            foreach (var key in _editors.Keys.Where(k => !string.Equals(k, keepInstanceKey, StringComparison.Ordinal)).ToList())
+            {
+                if (_editors.Remove(key, out var host))
+                {
+                    host.Dispose();
+                }
+            }
+        }
+
+        foreach (var row in _tracks.Values)
+        {
+            foreach (var slot in row.Chain.Slots)
+            {
+                if (string.Equals(slot.InstanceKey, keepInstanceKey, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                slot.RemoteStage?.CloseRemoteEditor();
+            }
+        }
+    }
+
+    /// <summary>The number of editors the panel currently believes are on screen.</summary>
+    /// <remarks>
+    /// Only used to answer the panel's "is anything else open" question without the panel having to
+    /// keep its own book, which would drift the first time an editor was closed by its own window.
+    /// </remarks>
+    public bool HasOpenEditorBesides(string instanceKey) =>
+        _editors.Keys.Any(k => !string.Equals(k, instanceKey, StringComparison.Ordinal));
+
     private bool EnsureTrack(string key, string displayName)
     {
         if (_dismissed.Contains(key))
@@ -2068,6 +2147,15 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     internal bool OpenPluginWindow(string trackKey, string instanceKey)
     {
         var stage = FindRow(trackKey)?.Chain.FindSlot(instanceKey)?.Stage;
+
+        // Replace mode: the editor about to open is the only one allowed on screen. Done before the
+        // open, not after, so the old window is gone by the time the new one appears — closing it
+        // afterwards would show the user the two together for as long as the new editor takes to
+        // build, which is the one moment the switch is meant to prevent.
+        if (SingleEditorTarget)
+        {
+            CloseOtherEditors(instanceKey);
+        }
 
         switch (stage)
         {

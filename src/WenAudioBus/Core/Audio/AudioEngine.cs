@@ -91,10 +91,32 @@ internal sealed class AudioEngine : IDisposable
     public const float MakeupGain = 1f / SessionCeiling;
 
     /// <summary>Frames per graph block. The graph's own ceiling is 1024.</summary>
-    public const int BlockFrames = 1024;
+    /// <remarks>
+    /// <para>
+    /// <b>Why this is 512 and not the graph's ceiling.</b> A block is a unit of delay: a plugin in the
+    /// bridge cannot answer before the block it is given is complete, so every stage of the chain
+    /// costs the block it was handed. At 48 kHz the old 1024 was 21 ms per stage — on a chain of
+    /// three that is most of the 100 ms a listener notices as sound trailing picture.
+    /// </para>
+    /// <para>
+    /// <b>Why not lower.</b> Each block is one shared-memory exchange and one wake-up in the plugin
+    /// child. 256 frames halves the delay again and doubles that traffic; measured on this machine
+    /// the exchange stops being free long before the delay stops being noticeable, and an underrun
+    /// costs far more than 5 ms of lip-sync. 512 is the point where the delay is halved and the
+    /// handshake is still comfortably inside the period.
+    /// </para>
+    /// </remarks>
+    public const int BlockFrames = 512;
 
     /// <summary>How much room the output stream asks the device for.</summary>
-    public const int RenderBufferMs = 40;
+    /// <remarks>
+    /// The device plays from this buffer, so its depth is heard directly: at the old 40 ms, sound
+    /// arrived 40 ms after the moment it was produced, before a single plugin had run. 20 ms is one
+    /// period of a typical shared-mode device — the shortest ask that does not turn a scheduling
+    /// hiccup into a gap. Shared mode is allowed to give less; it is not allowed to give more than
+    /// it needs, and <see cref="NoteWrite"/> records the writes that arrive late.
+    /// </remarks>
+    public const int RenderBufferMs = 20;
 
     /// <summary>
     /// How long a track that faulted is left out before it is tried again.
