@@ -47,7 +47,7 @@ internal static class AudioLatencyChecks
 
         yield return new TestCase(
             "V3-LAT-002",
-            "The application capture is opened at three render periods, and the backlog is dropped after the drain",
+            "The application capture asks for three render periods first, and a deeper buffer only as a fallback",
             CaseKind.Static,
             "WasapiStreams: the loopback Initialize and CaptureStream.Pull.",
             "Read both.",
@@ -57,7 +57,13 @@ internal static class AudioLatencyChecks
                 var streams = V3PluginChecks.Source(ctx, "Core", "Audio", "Wasapi", "WasapiStreams.cs");
 
                 bool sixty = streams.Contains("60 * WasapiConstants.HnsPerMillisecond", StringComparison.Ordinal);
-                bool noTwoHundred = !streams.Contains("200 * WasapiConstants.HnsPerMillisecond,\n                0,\n                format.Raw", StringComparison.Ordinal);
+
+                // The 200 ms figure is allowed back in, but only after the 60 ms attempt: it is the
+                // fallback for a device that refuses the short one, not the default.
+                int shallow = streams.IndexOf("60 * WasapiConstants.HnsPerMillisecond", StringComparison.Ordinal);
+                int deep = streams.IndexOf("200 * WasapiConstants.HnsPerMillisecond", StringComparison.Ordinal);
+                bool fallbackAfter = deep < 0 || deep > shallow;
+
                 bool bound = streams.Contains("MaxBacklogFrames", StringComparison.Ordinal);
 
                 int pull = streams.IndexOf("private void Pull()", StringComparison.Ordinal);
@@ -66,9 +72,9 @@ internal static class AudioLatencyChecks
 
                 bool afterDrain = pull >= 0 && drain > pull && trim > drain;
 
-                return sixty && noTwoHundred && bound && afterDrain
-                    ? CaseVerdict.Pass("60 ms capture, trim after the drain")
-                    : CaseVerdict.Fail($"sixty={sixty}, no-200={noTwoHundred}, bound={bound}, trim-after-drain={afterDrain}");
+                return sixty && fallbackAfter && bound && afterDrain
+                    ? CaseVerdict.Pass("60 ms first, 200 only after it is refused, trim after the drain")
+                    : CaseVerdict.Fail($"sixty={sixty}, fallback-after={fallbackAfter}, bound={bound}, trim-after-drain={afterDrain}");
             });
 
         yield return new TestCase(

@@ -352,6 +352,10 @@ internal sealed class ProcessCaptureStream : CaptureStream
             // so its depth is heard as part of the distance between picture and sound. The ring in
             // this class — not this buffer — is what absorbs a scheduling hiccup, and 60 ms still
             // covers three render periods.
+            //
+            // A device that refuses the shorter buffer gets the deeper one instead. Refusing to open
+            // the capture would mean the application is never carried at all, which is not a trade a
+            // latency preference is allowed to make.
             int hr = client.Initialize(
                 WasapiConstants.ShareModeShared,
                 WasapiConstants.StreamFlagsLoopback,
@@ -359,6 +363,17 @@ internal sealed class ProcessCaptureStream : CaptureStream
                 0,
                 format.Raw,
                 IntPtr.Zero);
+
+            if (hr < 0)
+            {
+                hr = client.Initialize(
+                    WasapiConstants.ShareModeShared,
+                    WasapiConstants.StreamFlagsLoopback,
+                    200 * WasapiConstants.HnsPerMillisecond,
+                    0,
+                    format.Raw,
+                    IntPtr.Zero);
+            }
 
             if (hr < 0)
             {
