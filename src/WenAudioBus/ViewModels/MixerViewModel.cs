@@ -456,6 +456,11 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         // first reading of an application is that application's own level.
         RestorePinnedSessions();
 
+        // And anything an older build mis-filed as a fader is put back to what it meant, before a
+        // single chain is restored: the restore is what turns a saved number into a reason to take
+        // an application over.
+        RepairCompensationGains();
+
         // The endpoint controller borrows the enumerator discovery has just
         // opened, so it is created here rather than in the constructor. Wiring it
         // before the windows are built means the master row is bound from the
@@ -2239,10 +2244,7 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     private void RestorePinnedSessions()
     {
         var record = _settings.Settings.PinnedSessions;
-        if (record.Count == 0)
-        {
-            return;
-        }
+        bool named = record.Count > 0;
 
         int restored = 0;
         foreach (var pinned in record)
@@ -2262,16 +2264,20 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
             }
         }
 
-        record.Clear();
-        _settings.NoteChanged();
+        if (named)
+        {
+            record.Clear();
+            _settings.NoteChanged();
+        }
 
-        // Whatever the record could not name is still worth looking for. A session that Windows
-        // recreated — the application restarted, or it went quiet long enough for the session to be
-        // retired — carries the same level but a new id, so the loop above writes to an id that no
-        // longer exists and the application stays at −80 dB. The pin is an exact number nothing
-        // else writes, so any session sitting on it at startup is a leftover of ours, whatever its
-        // id; it is raised to unity here and the restore coordinator applies the application's
-        // saved level over the next pass.
+        // Whatever the record could not name is still worth looking for — and the search does not
+        // depend on the record having named anything at all. A session that Windows recreated
+        // (the application restarted, or it went quiet long enough for the session to be retired)
+        // carries the same level but a new id, and a run that was killed between lowering a session
+        // and writing the record leaves a pin no record mentions. The pin is an exact number
+        // nothing else writes, so any session sitting on it at startup is a leftover of ours,
+        // whatever its id; it is raised to unity here and the restore coordinator applies the
+        // application's saved level over the next pass.
         int rescued = 0;
 
         foreach (var session in _discovery.Snapshot())
@@ -2287,14 +2293,121 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
             }
         }
 
-        _audioNote = (restored, rescued) switch
+        _audioNote = (named, restored, rescued) switch
         {
-            (0, 0) => "上次没有正常退出：崩溃记录里的会话已经不在了，无需恢复",
-            (0, _) => $"上次没有正常退出：已把 {rescued} 个停在静音点上的会话恢复",
-            (_, 0) => $"上次没有正常退出：已把 {restored} 个被接管的会话恢复到原来的音量",
+            (false, _, 0) => string.Empty,
+            (false, _, _) => $"上次没有正常退出：已把 {rescued} 个停在静音点上的会话恢复",
+            (true, 0, 0) => "上次没有正常退出：崩溃记录里的会话已经不在了，无需恢复",
+            (true, 0, _) => $"上次没有正常退出：已把 {rescued} 个停在静音点上的会话恢复",
+            (true, _, 0) => $"上次没有正常退出：已把 {restored} 个被接管的会话恢复到原来的音量",
             _ => $"上次没有正常退出：已恢复 {restored} 个被接管的会话，另有 {rescued} 个停在静音点上的会话一并恢复",
         };
     }
+
+    /// <summary>
+    /// The highest saved fader that can still be a leftover of the old compensation write.
+    /// </summary>
+    /// <remarks>
+    /// +1.6 dB. A reciprocal of an application's own Windows level lands just above unity — 1/0.92
+    /// is 1.085, 1/0.857 is 1.168 — and no one mixes at +1 dB on a chain that has nothing in it.
+    /// The band stops well short of the fader's ceiling on purpose: 200% is unmistakably somebody's
+    /// answer, so it is never touched, while a number nobody would choose is not honoured as a
+    /// choice.
+    /// </remarks>
+    internal const float CompensationGainCeiling = 1.2f;
+
+    /// <summary>
+    /// True when a saved fader sits in the band the old compensation write left numbers in.
+    /// </summary>
+    /// <remarks>
+    /// Internal and static so the verifier can drive it with the numbers actually found in the
+    /// field — 1.044, 1.085, 1.094, 1.168 — instead of asserting on a source string and hoping.
+    /// </remarks>
+    internal static bool IsCompensationGain(float? gain)
+        => gain is { } value && value > 1.0005f && value <= CompensationGainCeiling;
+
+    /// <summary>
+    /// Puts back faders an older build wrote as a compensation ratio instead of a level.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>What went wrong.</b> An older build folded the application's own Windows level into the
+    /// saved fader: carrying an application whose session sat at 92% left a chain fader of
+    /// 1/0.92 = 1.085, whose only meaning was "multiply back what the session removed". The current
+    /// build keeps that number inside the engine and never authors it, so a saved fader in that
+    /// shape is arithmetic from a build that no longer exists.
+    /// </para>
+    /// <para>
+    /// <b>Why it must not be left alone.</b> A fader past unity is one of the product's three
+    /// reasons to carry an application. A leftover ratio therefore claims that application on every
+    /// launch, and claiming it means holding its Windows volume at −80 dB so the original is not
+    /// heard twice. The user opens the Windows volume mixer, finds a slider at the bottom for an
+    /// application they never asked WEN to touch, and has no way to tell where it went.
+    /// </para>
+    /// <para>
+    /// <b>What is left alone.</b> Anything with a plugin, a solo, or a balance the strip would draw
+    /// as a pan is somebody's chain and keeps its number. Anything at or below unity is not a
+    /// reason to carry in the first place. Anything above the band is above the band. The repair
+    /// runs once — <see cref="WenSettings.CompensationGainsRepaired"/> is what makes it once — so a
+    /// boost set afterwards is never revisited.
+    /// </para>
+    /// </remarks>
+    private void RepairCompensationGains()
+    {
+        var settings = _settings.Settings;
+        if (settings.CompensationGainsRepaired)
+        {
+            return;
+        }
+
+        settings.CompensationGainsRepaired = true;
+
+        int repaired = 0;
+
+        foreach (var chain in settings.Chains)
+        {
+            if (string.Equals(chain.TrackKey, PluginRackViewModel.MasterKey, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (chain.Plugins is { Count: > 0 } || chain.Solo == true)
+            {
+                continue;
+            }
+
+            if (chain.Balance is { } balance && Math.Abs(balance) >= AudioAppViewModel.BalanceClaimBand)
+            {
+                continue;
+            }
+
+            if (!IsCompensationGain(chain.Gain))
+            {
+                continue;
+            }
+
+            // Null is how the file spells "at unity" — the same thing a chain that never had a
+            // fader writes — so the repair leaves no trace of the number it removed.
+            chain.Gain = null;
+            repaired++;
+        }
+
+        if (repaired == 0)
+        {
+            return;
+        }
+
+        _settings.NoteChanged();
+
+        // Said out loud rather than done quietly. The product just changed a number the user did
+        // not set, and the reason it had to is the same reason they would notice: a channel that
+        // stops being taken over without explanation is one more mystery in the volume mixer.
+        Note($"有 {repaired} 条通道的推子存的是旧版本补回来的比例而不是电平，已经放回 100%：它们不会再被默默接管");
+    }
+
+    /// <summary>Adds a line to the mixer's own note, keeping whatever is already there.</summary>
+    private void Note(string text)
+        => _audioNote = _audioNote.Length == 0 ? text : _audioNote + Environment.NewLine + text;
 
     /// <summary>WEN's own gain for an application it is carrying, or null when it is not.</summary>
     /// <remarks>

@@ -136,7 +136,7 @@ internal static class PinRecoveryChecks
             CaseKind.Static,
             "The startup repair in MixerViewModel.",
             "Read RestorePinnedSessions.",
-            "The record is restored by id first, and then every live session still sitting on the pin is raised to unity — the ids in the record cannot match a session Windows recreated, and that is exactly the case where an application would otherwise start silent for the rest of the day.",
+            "The record is restored by id first, and then every live session still sitting on the pin is raised to unity — the ids in the record cannot match a session Windows recreated, and that is exactly the case where an application would otherwise start silent for the rest of the day. The sweep does not depend on the record having named anything: a run killed between lowering a session and writing the record leaves a pin no record mentions.",
             ctx =>
             {
                 var mixer = V3PluginChecks.Source(ctx, "ViewModels", "MixerViewModel.cs");
@@ -147,9 +147,86 @@ internal static class PinRecoveryChecks
                 bool unity = restore.Contains("TrySetSessionVolume(session.InstanceId, 1f)", StringComparison.Ordinal);
                 bool reported = restore.Contains("rescued", StringComparison.Ordinal);
 
-                return byRecord && sweep && unity && reported
-                    ? CaseVerdict.Pass("the record is restored, then any leftover on the pin is raised and counted")
-                    : CaseVerdict.Fail("record=" + byRecord + ", sweep=" + sweep + ", unity=" + unity + ", reported=" + reported);
+                // The old shape returned early when the record was empty, so a pin left by a run that
+                // died before writing the record was never even looked for.
+                bool ungated = !restore.Contains("if (record.Count == 0)", StringComparison.Ordinal);
+
+                return byRecord && sweep && unity && reported && ungated
+                    ? CaseVerdict.Pass("the record is restored, then any leftover on the pin is raised and counted — whether or not the record named one")
+                    : CaseVerdict.Fail("record=" + byRecord + ", sweep=" + sweep + ", unity=" + unity
+                        + ", reported=" + reported + ", not gated by the record=" + ungated);
+            });
+
+        yield return new TestCase(
+            "V3-PIN-006",
+            "The numbers an older build left in saved faders are recognised as compensation, and 200% is not",
+            CaseKind.Model,
+            "1.0442, 1.0849, 1.0940, 1.1681 (reciprocals of real session levels), 2.0 (the fader's ceiling), 1.0 and null (unity), 0.92 (below unity).",
+            "Ask the repair's own predicate about each.",
+            "Every ratio found in the field is inside the band; the ceiling the user can actually drag to is outside it, so a deliberate boost is never rewritten. Unity and below are not compensation — they are not even a reason to carry.",
+            _ =>
+            {
+                float[] field = [1.0442424f, 1.0849351f, 1.0940026f, 1.168052f];
+                bool inside = field.All(value => MixerViewModel.IsCompensationGain(value));
+
+                bool ceiling = MixerViewModel.IsCompensationGain(2f);
+                bool unity = MixerViewModel.IsCompensationGain(1f);
+                bool below = MixerViewModel.IsCompensationGain(0.92f);
+                bool missing = MixerViewModel.IsCompensationGain(null);
+
+                bool ok = inside && !ceiling && !unity && !below && !missing;
+                return ok
+                    ? CaseVerdict.Pass($"1.044/1.085/1.094/1.168 → compensation, 2.0/1.0/0.92/null → kept")
+                    : CaseVerdict.Fail($"field={inside}, ceiling(2.0)={ceiling}, unity={unity}, below={below}, null={missing}");
+            });
+
+        yield return new TestCase(
+            "V3-PIN-007",
+            "The repair runs once, touches only empty chains, and writes unity the way the file spells it",
+            CaseKind.Static,
+            "The repair in MixerViewModel and the flag it reads.",
+            "Read RepairCompensationGains and WenSettings.",
+            "Guarded by a persisted flag so a boost set afterwards is never revisited; a chain with a plugin, a solo, or a balance the strip would draw as a pan is somebody's chain and keeps its number; and the fader is written as null, which is how the file says unity, so nothing is left of the number it removed.",
+            ctx =>
+            {
+                var mixer = V3PluginChecks.Source(ctx, "ViewModels", "MixerViewModel.cs");
+                var settings = V3PluginChecks.Source(ctx, "Core", "Settings", "WenSettings.cs");
+                string repair = ExtractMethod(mixer, "private void RepairCompensationGains") ?? string.Empty;
+
+                bool guarded = repair.Contains("CompensationGainsRepaired", StringComparison.Ordinal);
+                bool skipsPlugins = repair.Contains("chain.Plugins is { Count: > 0 }", StringComparison.Ordinal);
+                bool skipsSolo = repair.Contains("chain.Solo == true", StringComparison.Ordinal);
+                bool skipsPan = repair.Contains("AudioAppViewModel.BalanceClaimBand", StringComparison.Ordinal);
+                bool writesUnity = repair.Contains("chain.Gain = null", StringComparison.Ordinal);
+                bool declared = settings?.Contains("public bool CompensationGainsRepaired", StringComparison.Ordinal) == true;
+
+                return guarded && skipsPlugins && skipsSolo && skipsPan && writesUnity && declared
+                    ? CaseVerdict.Pass("guarded by a persisted flag, skips chains with any content, writes unity")
+                    : CaseVerdict.Fail("guarded=" + guarded + ", plugins=" + skipsPlugins + ", solo=" + skipsSolo
+                        + ", pan=" + skipsPan + ", unity=" + writesUnity + ", declared=" + declared);
+            });
+
+        yield return new TestCase(
+            "V3-PIN-008",
+            "Nothing claims an application for a number the strip draws as untouched",
+            CaseKind.Static,
+            "WantsWen and BalanceText in AudioAppViewModel.",
+            "Read the predicate, its bands, and the balance's own reading.",
+            "The fader's reading rounds to whole percent and the balance reads C until it is off centre by its band, so both claiming tests use the same bands. A stricter test is how a −0.2% pan left by a click, or a 100.3% fader, took an application over forever — and taking it over means holding its Windows volume at −80 dB, which is the one thing the user sees and cannot explain.",
+            ctx =>
+            {
+                var row = V3PluginChecks.Source(ctx, "ViewModels", "AudioAppViewModel.cs") ?? string.Empty;
+
+                bool usesGain = row.Contains("_gain > GainClaimBand", StringComparison.Ordinal);
+                bool usesBalance = row.Contains("Math.Abs(_balance) >= BalanceClaimBand", StringComparison.Ordinal);
+                bool gainBand = row.Contains("GainClaimBand = 1.005f", StringComparison.Ordinal);
+                bool balanceBand = row.Contains("BalanceClaimBand = 0.005f", StringComparison.Ordinal);
+                bool textAgrees = row.Contains("Math.Abs(_balance) < BalanceClaimBand", StringComparison.Ordinal);
+
+                return usesGain && usesBalance && gainBand && balanceBand && textAgrees
+                    ? CaseVerdict.Pass("claim: fader > 100.5%, balance off centre ≥ 0.5% — the same numbers the strip draws")
+                    : CaseVerdict.Fail("gain=" + usesGain + ", balance=" + usesBalance + ", bands="
+                        + gainBand + "/" + balanceBand + ", text agrees=" + textAgrees);
             });
     }
 

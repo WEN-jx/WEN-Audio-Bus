@@ -12,6 +12,114 @@
         FocusVisualStyle="{x:Null}"
         Background="{DynamicResource ChromeBrush}">
 
+    <Window.Resources>
+        <!--
+            The device name on the output strip.
+
+            A button, not a label: the strip has one line of room for the name of the device the mix
+            comes out of, and a name cut to eight characters says which family of device it is at
+            best. The press opens the list, so the full name and the other devices are one click
+            away instead of hidden behind a tooltip nobody waits for.
+
+            Flat until the pointer is on it, because a bordered button per strip would turn the
+            frame into a form.
+        -->
+        <Style x:Key="CompactOutputDeviceButton" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="2,1" />
+            <Setter Property="FontSize" Value="9.5" />
+            <Setter Property="Foreground" Value="{DynamicResource SubTextBrush}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Chrome" CornerRadius="3" BorderThickness="1"
+                                BorderBrush="Transparent"
+                                Background="{TemplateBinding Background}"
+                                Padding="{TemplateBinding Padding}">
+                            <TextBlock Text="{TemplateBinding Content}"
+                                       FontSize="{TemplateBinding FontSize}"
+                                       Foreground="{TemplateBinding Foreground}"
+                                       TextAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AccentWellBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource AccentBrightBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="{DynamicResource FaintTextBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!--
+            The output strip, as the desktop frame draws it.
+
+            The frame used to be faders only, on the argument that a widget holds what changes while
+            nobody is looking. That argument had a hole in it: the output is the one fader every
+            other fader multiplies into, and reaching it meant opening the panel or the mixer first.
+            It keeps the channel strips' shape - icon, name, fader, switch - so it reads as the last
+            strip of the same console rather than as a header with a slider in it.
+
+            Bound to the mixer itself, not to a row of its own, because the device list and the
+            preference behind it live there. Its controls are the master row's, so a fader moved on
+            the frame and one moved in the panel are the same write.
+        -->
+        <DataTemplate x:Key="FrameOutputTemplate">
+            <Grid Width="92" Margin="4,0,4,0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="26" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0" Width="26" Height="26" HorizontalAlignment="Center">
+                    <TextBlock Text="&#xE767;"
+                               FontFamily="Segoe MDL2 Assets" FontSize="16"
+                               Foreground="{DynamicResource AccentBrightBrush}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                               ToolTip="{Binding [Compact.OutputDevice], Source={x:Static loc:Strings.Current}}" />
+                </Grid>
+
+                <Button Grid.Row="1" Margin="0,5,0,0"
+                        Style="{StaticResource CompactOutputDeviceButton}"
+                        AutomationProperties.AutomationId="WenFrameOutputDevice"
+                        Content="{Binding MasterRow.DeviceName}"
+                        ToolTip="{Binding MasterRow.DeviceName}"
+                        Click="OnOutputDeviceClick" />
+
+                <controls:ClickSlider Grid.Row="2" Margin="0,6,0,0" Height="84"
+                                      AutomationProperties.AutomationId="WenFrameOutputFader"
+                                      Style="{StaticResource VerticalFaderSlider}"
+                                      WheelAdjustsValue="True"
+                                      Value="{Binding MasterRow.Volume, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                      IsEnabled="{Binding MasterRow.VolumeAvailable}"
+                                      ToolTip="{Binding [Tip.SystemVolume], Source={x:Static loc:Strings.Current}}" />
+
+                <StackPanel Grid.Row="3" Margin="0,6,0,0" Orientation="Horizontal" HorizontalAlignment="Center">
+                    <TextBlock Text="{Binding MasterRow.VolumeText}" Width="36" Margin="0,0,4,0"
+                               TextAlignment="Right" VerticalAlignment="Center"
+                               FontSize="9.5" Foreground="{DynamicResource SubTextBrush}" />
+
+                    <ToggleButton Style="{StaticResource MixerLetterButton}"
+                                  AutomationProperties.AutomationId="WenFrameOutputMute"
+                                  Content="M"
+                                  IsChecked="{Binding MasterRow.Mute, Mode=TwoWay}"
+                                  IsEnabled="{Binding MasterRow.VolumeAvailable}"
+                                  ToolTip="{Binding [Tip.SystemMute], Source={x:Static loc:Strings.Current}}" />
+                </StackPanel>
+            </Grid>
+        </DataTemplate>
+    </Window.Resources>
+
     <!--
         The compact mixer: the default output device and its master volume, then
         the applications that are actually using Windows Audio as vertical
@@ -153,19 +261,18 @@
         </TextBlock>
 
         <!--
-            The snapshots, in a shelf that is always there.
+            The snapshots, in a shelf that exists only when there is something on it.
 
-            This is a box, not a button. It has the same job a chat box has: it is a place, it is
-            on the panel all the time, and what is inside it changes. Empty, it is the word 快照
-            and nothing else, the size of one line. Holding snapshots, it is the row of marks
-            themselves - all of them, the whole library, no limit and no "load more" - and the box
-            grows to fit them.
+            This is a box, not a button, and it is not a box with the word 快照 in it either. A
+            snapshot shelf that says its own name when it is empty is a piece of furniture: it takes
+            a row of the frame on every machine, every day, to say that this machine has never saved
+            one. So the box is the snapshots - one mark per snapshot, the whole library, no limit and
+            no "load more" - and with none saved there is no box at all.
 
-            Pressing a mark recalls it. Pressing the box itself - the word, or the space beside
-            the marks - opens the library, which is where snapshots are named, re-iconed and
-            deleted. That is the only thing the press is for: setting them up, never picking
-            between them. Picking is what the marks already on the shelf are for, and they are
-            always already there.
+            Pressing a mark recalls it. Pressing the box itself, in the space beside the marks, opens
+            the library, which is where snapshots are named, re-iconed and deleted. That is the only
+            thing that press is for: setting them up, never picking between them. Picking is what the
+            marks already on the shelf are for, and they are always already there.
         -->
         <Border x:Name="SnapshotShelf" Grid.Row="2" Margin="0,8,0,0" Padding="10,7" CornerRadius="6"
                 Background="{DynamicResource SurfaceBrush}"
@@ -176,7 +283,14 @@
             <Border.Style>
                 <Style TargetType="Border">
                     <Setter Property="BorderBrush" Value="{DynamicResource EdgeBrush}" />
+
+                    <!-- No snapshots, no shelf. Not a collapsed one with padding: nothing. -->
+                    <Setter Property="Visibility" Value="Collapsed" />
                     <Style.Triggers>
+                        <DataTrigger Binding="{Binding Snapshots.HasItems}" Value="True">
+                            <Setter Property="Visibility" Value="Visible" />
+                        </DataTrigger>
+
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                         </Trigger>
@@ -184,49 +298,25 @@
                 </Style>
             </Border.Style>
 
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-
-                <!-- The empty shelf says what it is; a shelf with marks says it by showing them. -->
-                <TextBlock Grid.Column="0"
-                           Text="{Binding [Mixer.Snapshots], Source={x:Static loc:Strings.Current}}"
-                           FontSize="10.5" Foreground="{DynamicResource MutedTextBrush}"
-                           VerticalAlignment="Center">
-                    <TextBlock.Style>
-                        <Style TargetType="TextBlock">
-                            <Setter Property="Visibility" Value="Visible" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding Snapshots.HasItems}" Value="True">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </TextBlock.Style>
-                </TextBlock>
-
-                <ScrollViewer Grid.Column="1" MaxHeight="100"
-                              VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <ItemsControl AutomationProperties.AutomationId="WenCompactSnapshotChips"
-                                  ItemsSource="{Binding Snapshots.Items}">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <WrapPanel Orientation="Horizontal" />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Button Style="{StaticResource CompactSnapshotChipButton}"
-                                        Content="{Binding Icon}"
-                                        ToolTip="{Binding Name}"
-                                        Click="OnSnapshotChip" />
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </ScrollViewer>
-            </Grid>
+            <ScrollViewer x:Name="SnapshotScroll" MaxHeight="100"
+                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl AutomationProperties.AutomationId="WenCompactSnapshotChips"
+                              ItemsSource="{Binding Snapshots.Items}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel Orientation="Horizontal" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Button Style="{StaticResource CompactSnapshotChipButton}"
+                                    Content="{Binding Icon}"
+                                    ToolTip="{Binding Name}"
+                                    Click="OnSnapshotChip" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
         </Border>
 
         <!--
@@ -252,6 +342,21 @@
 
             <!-- The second way into the full mixer, next to the tray menu. -->
             <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <!--
+                    The way into the library when there is no shelf to press.
+
+                    The shelf above is the ordinary door, but it does not exist until a snapshot
+                    does, and something has to be able to make the first one. This link is that
+                    something: it is a word in the footer, not a box on the surface, so an empty
+                    library still costs the panel no room.
+                -->
+                <Button Content="{Binding [Compact.Snapshots], Source={x:Static loc:Strings.Current}}"
+                        AutomationProperties.AutomationId="WenCompactSnapshotsButton"
+                        Style="{StaticResource CompactLinkButton}"
+                        Margin="0,0,10,0"
+                        Click="OnSnapshots"
+                        ToolTip="{Binding [Tip.Snapshots], Source={x:Static loc:Strings.Current}}" />
+
                 <!--
                     The named snapshots, from the compact panel. Same library as the full mixer's:
                     the rows are the same objects, so a snapshot saved here is the one recalled there.

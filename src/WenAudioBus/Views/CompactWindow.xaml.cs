@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -31,9 +32,37 @@ namespace WenAudioBus.Views;
 /// </remarks>
 public partial class CompactWindow : Window
 {
+    /// <summary>The frame's height with the channel strips alone: icon, name, fader, switches.</summary>
+    /// <remarks>
+    /// A constant rather than a measurement because the strips are a fixed template: the same
+    /// arithmetic has to run before the window is shown, when nothing has been laid out yet.
+    /// </remarks>
+    private const double FrameBaseHeight = 212;
+
+    /// <summary>The rim plus a couple of pixels of slack around the strips.</summary>
+    private const double FrameBaseWidth = 36;
+
+    /// <summary>The output strip: ninety-two pixels and its margins.</summary>
+    private const double FrameOutputWidth = 100;
+
+    /// <summary>One application strip and its margins.</summary>
+    private const double FrameStripWidth = 66;
+
+    /// <summary>The band between the channels and the snapshot shelf.</summary>
+    private const double FrameShelfGap = 8;
+
     private bool _frameMode;
 
-    public CompactWindow() => InitializeComponent();
+    public CompactWindow()
+    {
+        InitializeComponent();
+
+        // The shelf's height is the one part of the frame that changes while it is open: a fifth
+        // snapshot wraps to a second row, and a frame that kept its height would clip the row it
+        // just made room for. Only the shelf resizes the frame, so dragging the rim by hand still
+        // sticks - the user's rectangle is not overwritten by a layout pass.
+        SnapshotShelf.SizeChanged += OnSnapshotShelfSizeChanged;
+    }
 
     /// <summary>
     /// Raised when the frame's backing plane is made more or less solid, so the composition root
@@ -69,6 +98,79 @@ public partial class CompactWindow : Window
     /// </remarks>
     private void OnOutput(object sender, RoutedEventArgs e) =>
         App.RequestChainPlugins(PluginRackViewModel.MasterKey);
+
+    /// <summary>
+    /// The output strip's device name: which devices there are, and which one is on.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The strip has room for about eight characters of a device name, so the press is where the
+    /// whole name and the other devices live. Every device is listed, not only the current one,
+    /// because "why is the sound on the monitor" is a question a list answers and a label cannot.
+    /// </para>
+    /// <para>
+    /// Choosing a device here records the one the user wants and then opens the Windows page where
+    /// the choice is actually made. WEN cannot move playback between devices without a private
+    /// Windows interface, which is a dependency this product decided not to take; a menu item that
+    /// silently changed nothing would be worse than one that finishes the job where the job lives.
+    /// Picking the device Windows is already on records it and leaves the settings alone.
+    /// </para>
+    /// </remarks>
+    private void OnOutputDeviceClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MixerViewModel model || sender is not FrameworkElement anchor)
+        {
+            return;
+        }
+
+        var menu = new ContextMenu
+        {
+            PlacementTarget = anchor,
+            Placement = PlacementMode.Top,
+        };
+
+        menu.Items.Add(new MenuItem
+        {
+            Header = model.MasterRow?.DeviceName ?? Strings.Current["Compact.OutputDevice"],
+            IsEnabled = false,
+        });
+        menu.Items.Add(new Separator());
+
+        foreach (var device in model.OutputDevices)
+        {
+            var header = device.IsDefault
+                ? device.Name + Strings.Current["Compact.OutputCurrent"]
+                : device.Name;
+
+            var item = new MenuItem { Header = header, IsEnabled = device.IsPresent };
+            var id = device.Id;
+            var isCurrent = device.IsDefault;
+
+            item.Click += (_, _) =>
+            {
+                model.SetPreferredOutputDevice(id);
+
+                if (!isCurrent)
+                {
+                    MixerViewModel.OpenWindowsSoundSettings();
+                }
+            };
+
+            menu.Items.Add(item);
+        }
+
+        menu.Items.Add(new Separator());
+        menu.Items.Add(new MenuItem
+        {
+            Header = Strings.Current["Compact.OutputSwitchHint"],
+            IsEnabled = false,
+        });
+
+        menu.IsOpen = true;
+    }
+
+    /// <summary>The snapshot library, from the panel's footer or the frame's menu.</summary>
+    private void OnSnapshots(object sender, RoutedEventArgs e) => App.RequestSnapshots();
 
     /// <summary>
     /// The desktop frame: the same panel, with no window around it.
@@ -135,15 +237,39 @@ public partial class CompactWindow : Window
 
         FrameBack.Visibility = Visibility.Visible;
 
-        // Faders only: the device row, the snapshot shelf and the row of ways out stay with the
-        // panel they belong to.
+        // The panel's horizontal device row and its row of ways out stay with the panel. The output
+        // is not lost with them: it is the frame's own first strip, right below.
         MasterCard.Visibility = Visibility.Collapsed;
-        SnapshotShelf.Visibility = Visibility.Collapsed;
         FooterRow.Visibility = Visibility.Collapsed;
 
-        // The frame's own strip: mark, name, fader, switches. The panel's reading of the same
-        // channel - level, insert cell - is what the frame exists to leave out.
-        ChannelStrip.ItemTemplate = (DataTemplate)FindResource("FrameChannelTemplate");
+        // The shelf stays, and it is the only furniture that does. It is not furniture while it is
+        // empty - the box is collapsed until a snapshot puts something in it - and while it holds
+        // snapshots it is the fastest way back to a known mix, which is exactly what a glance at
+        // the desktop is for. No height limit here: the frame grows instead of scrolling.
+        SnapshotScroll.MaxHeight = double.PositiveInfinity;
+
+        // Output first, then the applications: the console's order, and the reading that says what
+        // the faders beside it add up to. The two are different types, so one selector picks the
+        // strip each one gets.
+        if (DataContext is MixerViewModel mixer)
+        {
+            ChannelStrip.ItemTemplate = null;
+            ChannelStrip.ItemTemplateSelector = new FrameStripTemplateSelector
+            {
+                OutputTemplate = (DataTemplate)FindResource("FrameOutputTemplate"),
+                ChannelTemplate = (DataTemplate)FindResource("FrameChannelTemplate"),
+            };
+            ChannelStrip.ItemsSource = new CompositeCollection
+            {
+                new CollectionContainer { Collection = new object[] { mixer } },
+                new CollectionContainer { Collection = mixer.CompactChannels },
+            };
+        }
+        else
+        {
+            ChannelStrip.ItemTemplate = (DataTemplate)FindResource("FrameChannelTemplate");
+        }
+
         ChannelScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden;
 
         // A frameless window has no title bar to grab, so the rim of the plane is the handle.
@@ -180,18 +306,56 @@ public partial class CompactWindow : Window
         var count = (DataContext as MixerViewModel)?.CompactChannels.Count ?? 0;
 
         Width = FrameWidthFor(count);
-        Height = 212;
+        Height = FrameBaseHeight + ShelfHeight();
     }
 
     /// <summary>
-    /// The width that shows <paramref name="count"/> strips across.
+    /// The width that shows the output strip and <paramref name="count"/> channels across.
     /// </summary>
     /// <remarks>
-    /// A strip is fifty-eight pixels and four of margin either side; the rest is the rim plus a
-    /// couple of pixels of slack, because a strip that lands one pixel over the edge wraps to the
+    /// The output strip is not counted as a channel: it is always there and it is wider, because a
+    /// device name needs more than an application's icon-and-four-letters. The rest is the rim plus
+    /// a couple of pixels of slack, because a strip that lands one pixel over the edge wraps to the
     /// next row and hides every channel after it.
     /// </remarks>
-    private static double FrameWidthFor(int count) => 36 + (Math.Max(1, count) * 66);
+    private static double FrameWidthFor(int count) =>
+        FrameBaseWidth + FrameOutputWidth + (Math.Max(1, count) * FrameStripWidth);
+
+    /// <summary>
+    /// What the snapshot shelf adds to the frame's height, or nothing when it is not showing.
+    /// </summary>
+    /// <remarks>
+    /// Asked of the element rather than counted from the library: the shelf wraps, so the number of
+    /// rows it takes depends on the frame's width, and only the layout knows that.
+    /// </remarks>
+    private double ShelfHeight() =>
+        SnapshotShelf.Visibility == Visibility.Visible ? SnapshotShelf.ActualHeight + FrameShelfGap : 0;
+
+    /// <summary>
+    /// Keeps the frame tall enough for the shelf it is now showing.
+    /// </summary>
+    /// <remarks>
+    /// A snapshot saved while the frame is open, or one deleted, changes the shelf's height and
+    /// nothing else - so this is the one place the frame resizes itself. It deliberately does not
+    /// run on a window resize: the rectangle the user dragged is theirs.
+    /// </remarks>
+    private void OnSnapshotShelfSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (!_frameMode)
+        {
+            return;
+        }
+
+        var extra = SnapshotShelf.Visibility == Visibility.Visible
+            ? e.NewSize.Height + FrameShelfGap
+            : 0;
+
+        var wanted = FrameBaseHeight + extra;
+        if (Math.Abs(Height - wanted) > 0.5)
+        {
+            Height = wanted;
+        }
+    }
 
     /// <summary>
     /// Widens a restored frame so its channels fit across, and never narrows it.
@@ -200,7 +364,8 @@ public partial class CompactWindow : Window
     /// The remembered rectangle is the user's, but it was remembered against whatever was playing
     /// at the time. Opening at that size with more channels than it can hold means opening with a
     /// scroll, which is a state nobody chose. The height is left alone because a narrow frame may
-    /// deliberately be tall - that is the shape somebody wanted.
+    /// deliberately be tall - that is the shape somebody wanted - but never shorter than the
+    /// strips and the shelf need, or the switches under each fader sit on the rounded edge.
     /// </remarks>
     public void EnsureFitsChannels()
     {
@@ -212,10 +377,10 @@ public partial class CompactWindow : Window
             Width = needed;
         }
 
-        // Short enough and the switches under each fader sit on the rounded edge, half cut off.
-        if (Height < 205)
+        var minimum = FrameBaseHeight + ShelfHeight();
+        if (Height < minimum)
         {
-            Height = 212;
+            Height = minimum;
         }
     }
 
@@ -261,6 +426,12 @@ public partial class CompactWindow : Window
         var mixer = new MenuItem { Header = Strings.Current["Menu.FullMixer"] };
         mixer.Click += (_, _) => App.RequestFullMixer();
         menu.Items.Add(mixer);
+
+        // The second door into the snapshot library. The shelf is the first, but it only exists
+        // when there is a snapshot to put on it - and the first one has to be saved from somewhere.
+        var snapshots = new MenuItem { Header = Strings.Current["Menu.Snapshots"] };
+        snapshots.Click += (_, _) => App.RequestSnapshots();
+        menu.Items.Add(snapshots);
 
         var fit = new MenuItem { Header = Strings.Current["Menu.FitFrame"] };
         fit.Click += (_, _) => FitToChannels();
@@ -366,6 +537,14 @@ public partial class CompactWindow : Window
             return;
         }
 
+        // The shelf is a border, not a control, and its press means "open the library". Without
+        // this it would be read as plane and answer by moving the window - a box that drags the
+        // frame when it is pressed instead of opening what it holds.
+        if (IsWithinShelf(e.OriginalSource as DependencyObject))
+        {
+            return;
+        }
+
         if (FrameDragPolicy.WithinFaderClearance(e.GetPosition(this), FaderBounds()))
         {
             return;
@@ -384,6 +563,30 @@ public partial class CompactWindow : Window
         catch (InvalidOperationException)
         {
         }
+    }
+
+    /// <summary>
+    /// True when the pressed element sits inside the snapshot shelf.
+    /// </summary>
+    /// <remarks>
+    /// Walked up from whatever was hit, the same way the control test is, because the shelf's
+    /// content is a scroll viewer and a row of buttons: the press is rarely on the border itself.
+    /// </remarks>
+    private bool IsWithinShelf(DependencyObject? node)
+    {
+        while (node is not null and not Window)
+        {
+            if (ReferenceEquals(node, SnapshotShelf))
+            {
+                return true;
+            }
+
+            node = node is Visual
+                ? VisualTreeHelper.GetParent(node)
+                : LogicalTreeHelper.GetParent(node);
+        }
+
+        return false;
     }
 
     /// <summary>

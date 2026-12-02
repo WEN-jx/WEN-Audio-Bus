@@ -90,6 +90,11 @@ public sealed class Strings : INotifyPropertyChanged
         ["Compact.FullMixer"] = new("完整 Mixer", "Full mixer"),
         ["Compact.MoreInMixer"] = new("更多 App 请在完整 Mixer 中查看", "More apps are in the full mixer"),
         ["Compact.Empty"] = new("没有需要处理的声音。播放点东西试试。", "Nothing needs carrying. Play something."),
+        ["Compact.OutputDevice"] = new("输出设备", "Output device"),
+        ["Compact.OutputCurrent"] = new("（当前）", " (current)"),
+        ["Compact.OutputSwitchHint"] = new(
+            "默认输出设备在 Windows 声音设置里切换；这里选择的是记住的那一台",
+            "Windows owns the default device; choosing here remembers the one you want"),
 
         // ---- the mixer ---------------------------------------------------------------------
         ["Mixer.Title"] = new("WEN 音频总线", "WEN Audio Bus"),
@@ -266,10 +271,14 @@ public sealed class Strings : INotifyPropertyChanged
             "{0} 个插件出错后被移出了音频通路，其余插件照常工作",
             "{0} plugin(s) were taken out of the audio path after an error; the others keep working"),
         ["Tip.Processing"] = new(
-            "WEN 已经把这个应用的声音接过来：原声被压到听不见，你听到的是过完插件链之后的结果。没有这个标记，说明还没接过来，插件不会改变你听到的声音",
+            "WEN 已经把这个应用的声音接过来：原声被压到听不见，你听到的是过完插件链之后的结果。"
+            + "在 Windows 音量合成器里，这个应用的滑块会停在最下面 —— 那是接管本身，不是它被关掉了；"
+            + "WEN 放开它（或退出）的时候会写回去。没有这个标记，说明还没接过来，插件不会改变你听到的声音",
             "WEN has taken this application's audio over: the original is lowered out of hearing and "
-            + "what you hear has been through the plugin chain. Without this mark it has not been "
-            + "taken over, and plugins will not change what you hear"),
+            + "what you hear has been through the plugin chain. In the Windows volume mixer this "
+            + "application's slider sits at the bottom - that is the takeover itself, not the "
+            + "application being switched off, and WEN writes it back when it lets go or exits. "
+            + "Without this mark it has not been taken over, and plugins will not change what you hear"),
         ["Label.SystemVolume"] = new(
             "系统主音量",
             "System volume"),
@@ -590,6 +599,12 @@ public sealed class Strings : INotifyPropertyChanged
         ["Menu.FitFrame"] = new(
             "大小适配当前通道",
             "Fit to the channels"),
+        ["Menu.Snapshots"] = new(
+            "快照…",
+            "Snapshots..."),
+        ["Menu.OutputDevice"] = new(
+            "输出设备…",
+            "Output device..."),
         ["Menu.Settings"] = new(
             "设置…",
             "Settings..."),

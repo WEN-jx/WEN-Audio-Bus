@@ -213,6 +213,30 @@ internal sealed class WenSettings
     public bool SingleEditorTarget { get; set; } = true;
 
     /// <summary>
+    /// Whether the one-time repair of faders written by an older build as a compensation ratio has
+    /// run.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>What it repairs.</b> An older build wrote the application's own Windows level into the
+    /// saved fader instead of leaving it in the audio path: carrying an application whose session
+    /// sat at 92% left a chain fader of 1/0.92 = 1.085, whose only meaning was "multiply back what
+    /// the session removed". The current build keeps that number inside the engine and never
+    /// authors it, so a fader in that shape can only be a leftover.
+    /// </para>
+    /// <para>
+    /// <b>Why it has to be repaired rather than ignored.</b> A fader past unity is one of the
+    /// product's three reasons to carry an application. A leftover ratio therefore claims the
+    /// application on every launch: WEN lowers its Windows volume to −80 dB to keep the original
+    /// from being heard twice, and the user opens the Windows volume mixer and finds a slider at
+    /// the bottom for an application they never asked WEN to touch. The number is not a mixing
+    /// decision — it is arithmetic from a build that no longer exists — so it goes back to unity
+    /// once, and this flag is what makes it once.
+    /// </para>
+    /// </remarks>
+    public bool CompensationGainsRepaired { get; set; }
+
+    /// <summary>
     /// The playback device the user was last on, or null to follow whatever Windows says.
     /// </summary>
     /// <remarks>

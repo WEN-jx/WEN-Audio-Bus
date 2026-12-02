@@ -57,6 +57,23 @@ internal static class Program
         string outDir = args.Length > 1 ? args[1] : @"E:\Temp\v3-ui";
         Directory.CreateDirectory(outDir);
 
+        // The whole desktop, for the one question a per-window picture cannot answer: where the
+        // frame actually sits relative to everything else, and what is drawn over it.
+        if (string.Equals(wanted, "--screen", StringComparison.Ordinal))
+        {
+            var area = System.Windows.Forms.SystemInformation.VirtualScreen;
+            using var shot = new Bitmap(area.Width, area.Height);
+            using (var graphics = Graphics.FromImage(shot))
+            {
+                graphics.CopyFromScreen(area.Left, area.Top, 0, 0, new Size(area.Width, area.Height));
+            }
+
+            var screenPath = Path.Combine(outDir, $"screen-{DateTime.Now:HHmmss}.png");
+            shot.Save(screenPath, ImageFormat.Png);
+            Console.WriteLine($"{area.Width}x{area.Height} -> {screenPath}");
+            return 0;
+        }
+
         int saved = 0;
 
         EnumWindows((handle, _) =>
