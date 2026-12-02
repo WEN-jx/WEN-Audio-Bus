@@ -673,7 +673,7 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
     }
 
     /// <summary>The balance as it is read: <c>C</c>, <c>L37</c>, <c>R80</c>.</summary>
-    public string BalanceText => Math.Abs(_balance) < 0.005f
+    public string BalanceText => Math.Abs(_balance) < BalanceClaimBand
         ? "C"
         : (_balance < 0f ? "L" : "R") + Math.Round(Math.Abs(_balance) * 100);
 
@@ -707,13 +707,42 @@ internal sealed class AudioAppViewModel : INotifyPropertyChanged, IMixerDragSink
     /// Whether this application needs to go through WEN's own graph.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// Three reasons, and they are the only three: it has a plugin, its fader is past what Windows
     /// allows, or the user has asked for a balance or a solo that only exists inside the mix. The
     /// audio path carries exactly these and leaves everything else untouched, which is the product's
     /// whole boundary — so this one predicate is also the definition of that boundary.
+    /// </para>
+    /// <para>
+    /// <b>Both thresholds are the ones the strip already draws.</b> The fader's reading is rounded to
+    /// whole percent, so anything inside half a percent of unity reads "100%"; the balance reads
+    /// "C" until it is off centre by <see cref="BalanceClaimBand"/>. Asking for a stricter test than
+    /// the one the user can see is how a channel gets carried for a number that looks like nothing
+    /// happened: a balance left at −0.2% by a click on the pan handle, or a fader at 100.3%, would
+    /// claim the application forever — and claiming it means its Windows slider is held at the
+    /// bottom, out of sight of the surface that says why.
+    /// </para>
     /// </remarks>
     public bool WantsWen =>
-        HasInserts || _gain > 1.0005f || _solo || Math.Abs(_balance) > 0.0005f;
+        HasInserts || _gain > GainClaimBand || _solo || Math.Abs(_balance) >= BalanceClaimBand;
+
+    /// <summary>
+    /// How far past unity a fader has to be before it is a reason to carry the application.
+    /// </summary>
+    /// <remarks>
+    /// Half a percent: the resolution of the fader's own reading, which rounds to whole percent.
+    /// Below it the strip says 100% and nothing audible was asked for.
+    /// </remarks>
+    internal const float GainClaimBand = 1.005f;
+
+    /// <summary>
+    /// How far off centre a balance has to be before it is a reason to carry the application.
+    /// </summary>
+    /// <remarks>
+    /// The same band <see cref="BalanceText"/> uses to decide between "C" and "L"/"R". A pan the
+    /// strip reports as centred is not a pan, so it cannot be the reason a channel was taken over.
+    /// </remarks>
+    internal const float BalanceClaimBand = 0.005f;
 
     /// <summary>
     /// The channel's one fader, 0–200%. 100% is unity (0 dB).

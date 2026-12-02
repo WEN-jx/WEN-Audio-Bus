@@ -90,10 +90,19 @@ internal static class Program
             return SetSessionVolume(owner, Math.Clamp(level, 0f, 1f));
         }
 
+        if (args.Any(a => a.Equals("--sessions", StringComparison.OrdinalIgnoreCase)))
+        {
+            // Read-only: every session on every active render endpoint with its Windows volume.
+            // Written to answer what the product cannot report about itself after it has exited:
+            // which sliders are sitting on WEN's pin, and whose they are.
+            DumpSessions();
+            return 0;
+        }
+
         uint pid = ResolvePid(args, out string? pidFailure);
         if (pid == 0)
         {
-            Console.WriteLine(pidFailure ?? "usage: WenAudioProbe --pid <id> | --name <process name> [--seconds 2]");
+            Console.WriteLine(pidFailure ?? "usage: WenAudioProbe --pid <id> | --name <process name> [--seconds 2] | --sessions");
             return 2;
         }
 
@@ -1087,9 +1096,68 @@ internal static class Program
         }
     }
 
-    private static List<SessionInfo> SessionsOf(uint pid)
+    /// <summary>
+    /// Prints every audio session on every active render endpoint, once, writing nothing.
+    /// </summary>
+    /// <remarks>
+    /// <c>--sessions</c>. A pin is a real Windows volume of 0.01%, so it is indistinguishable from a
+    /// user's decision in the mixer at a glance and there is no API that says who wrote it. This
+    /// dump is how a run is judged after the fact: the level, the decibels it means, and the
+    /// process that owns it, for every endpoint at once.
+    /// </remarks>
+    private static void DumpSessions()
     {
-        var found = new List<SessionInfo>();
+        var type = Type.GetTypeFromCLSID(CoreAudioGuids.MMDeviceEnumerator);
+        if (type is null)
+        {
+            Console.WriteLine("MMDeviceEnumerator is not registered");
+            return;
+        }
+
+        var enumerator = (IMMDeviceEnumerator)Activator.CreateInstance(type)!;
+        enumerator.EnumAudioEndpoints(EDataFlow.eRender, DeviceState.Active, out var devices);
+        devices.GetCount(out int deviceCount);
+        Console.WriteLine($"active render endpoints: {deviceCount}");
+
+        for (int d = 0; d < deviceCount; d++)
+        {
+            devices.Item(d, out var device);
+            device.GetId(out string deviceId);
+            Console.WriteLine($"endpoint {d}: {deviceId}");
+
+            var managerIid = CoreAudioGuids.IAudioSessionManager2;
+            device.Activate(ref managerIid, 0x17, IntPtr.Zero, out object raw);
+            var manager = (IAudioSessionManager2)raw;
+
+            manager.GetSessionEnumerator(out var sessions);
+            sessions.GetCount(out int count);
+            Console.WriteLine($"  sessions: {count}");
+
+            for (int i = 0; i < count; i++)
+            {
+                sessions.GetSession(i, out var control);
+                control.GetProcessId(out uint owner);
+                control.GetState(out var state);
+
+                float volume = 1f;
+                bool mute = false;
+                if (control as ISimpleAudioVolume is { } simple)
+                {
+                    simple.GetMasterVolume(out volume);
+                    simple.GetMute(out mute);
+                }
+
+                double db = volume > 0f ? 20.0 * Math.Log10(volume) : double.NegativeInfinity;
+                string level = double.IsNegativeInfinity(db) ? "  -inf dB" : $"{db,7:0.0} dB";
+                Console.WriteLine($"    pid {owner,6} {SafeName(owner),-34} {state,-9} {volume:0.00000} {level} mute={mute}");
+            }
+
+            Marshal.ReleaseComObject(sessions);
+        }
+    }
+
+    private static List<SessionInfo> SessionsOf(uint pid)
+    {        var found = new List<SessionInfo>();
 
         try
         {
