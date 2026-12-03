@@ -573,6 +573,7 @@ internal static class Stage6Checks
                      (nameof(PlatformWire.Methods.GetPlatformInfo), PlatformWire.Methods.GetPlatformInfo),
                      (nameof(PlatformWire.Methods.CheckCompatibility), PlatformWire.Methods.CheckCompatibility),
                      (nameof(PlatformWire.Methods.GetApplicationCapabilities), PlatformWire.Methods.GetApplicationCapabilities),
+                     (nameof(PlatformWire.Methods.ReportPluginProbe), PlatformWire.Methods.ReportPluginProbe),
                  })
         {
             if (!rpc.Contains($"public const string {name} = \"{value}\";", StringComparison.Ordinal))
@@ -595,6 +596,7 @@ internal static class Stage6Checks
                      (nameof(PlatformWire.ErrorCodes.MigrationInProgress), PlatformWire.ErrorCodes.MigrationInProgress),
                      (nameof(PlatformWire.ErrorCodes.StorageUnavailable), PlatformWire.ErrorCodes.StorageUnavailable),
                      (nameof(PlatformWire.ErrorCodes.RateLimited), PlatformWire.ErrorCodes.RateLimited),
+                     (nameof(PlatformWire.ErrorCodes.PluginProbeRejected), PlatformWire.ErrorCodes.PluginProbeRejected),
                  })
         {
             if (!rpc.Contains($"public const int {name} = {value};", StringComparison.Ordinal))
@@ -605,7 +607,7 @@ internal static class Stage6Checks
 
         return problems.Count == 0
             ? CaseVerdict.Pass(
-                $"pipe name, {PlatformWire.MaxFrameBytes} byte frame cap, 5 method names and 12 error codes all match the Platform source",
+                $"pipe name, {PlatformWire.MaxFrameBytes} byte frame cap, 6 method names and 13 error codes all match the Platform source",
                 $"compared against {PlatformRepoRoot}")
             : CaseVerdict.Fail($"mirror does not match the Platform source: {string.Join(" | ", problems)}");
     }
@@ -624,7 +626,7 @@ internal static class Stage6Checks
         var problems = new List<string>();
 
         // ApplicationRegistration — the only body we send.
-        foreach (var member in new[] { "ApplicationId", "DisplayName", "Version", "Kind", "Capabilities" })
+        foreach (var member in new[] { "ApplicationId", "DisplayName", "Version", "Kind", "Capabilities", "ProtocolVersion", "CapabilityDeclarations" })
         {
             if (!model.Contains($"{member} {{ get; init; }}", StringComparison.Ordinal))
             {
@@ -679,10 +681,11 @@ internal static class Stage6Checks
             }
         }
 
-        // ApplicationKind.Tool — the kind we declare.
-        if (!enums.Contains("Tool = 6,", StringComparison.Ordinal))
+        // ApplicationKind.AudioBus — the kind we declare (Tool = 6 was a misdeclaration:
+        // the host could not find the audio authority by kind).
+        if (!enums.Contains("AudioBus = 7,", StringComparison.Ordinal))
         {
-            problems.Add("ApplicationKind.Tool = 6");
+            problems.Add("ApplicationKind.AudioBus = 7");
         }
 
         // The serialisation policy we mirror.
@@ -735,7 +738,7 @@ internal static class Stage6Checks
 
         var declared = RequireContains("PlatformContract.cs", contract,
             "public const string ApplicationId = \"wen.audio-bus\";",
-            "public const string Kind = \"Tool\";",
+            "public const string Kind = \"AudioBus\";",
             "public static IReadOnlyList<string> Capabilities => [];");
         if (declared.Outcome != Outcome.Pass)
         {
@@ -856,13 +859,14 @@ internal static class Stage6Checks
             "RegisterApplication,",
             "GetPlatformInfo,",
             "CheckCompatibility,",
-            "GetApplicationCapabilities,");
+            "GetApplicationCapabilities,",
+            "ReportPluginProbe,");
         if (allowed.Outcome != Outcome.Pass)
         {
             return allowed;
         }
 
-        return CaseVerdict.Pass("one call funnel; any method outside the five-method allow-list is refused before a frame is written");
+        return CaseVerdict.Pass("one call funnel; any method outside the six-method allow-list is refused before a frame is written");
     }
 
     private static CaseVerdict HarnessStaysDependencyFree(VerifyContext ctx)
@@ -891,22 +895,24 @@ internal static class Stage6Checks
             Version = "9.9.9",
             Kind = PlatformIdentity.Kind,
             Capabilities = PlatformIdentity.Capabilities,
+            ProtocolVersion = PlatformWire.ClientProtocolVersion,
+            CapabilityDeclarations = PlatformIdentity.CapabilityDeclarations,
         };
 
         var json = JsonSerializer.Serialize(request, PlatformJson.Wire);
         var keys = (JsonNode.Parse(json) as JsonObject)?.Select(p => p.Key).OrderBy(k => k, StringComparer.Ordinal).ToList()
             ?? [];
 
-        string[] expected = ["applicationId", "capabilities", "displayName", "kind", "version"];
+        string[] expected = ["applicationId", "capabilities", "capabilityDeclarations", "displayName", "kind", "protocolVersion", "version"];
         if (!keys.SequenceEqual(expected, StringComparer.Ordinal))
         {
             return CaseVerdict.Fail($"keys were [{string.Join(", ", keys)}], expected [{string.Join(", ", expected)}]");
         }
 
         var node = JsonNode.Parse(json)!.AsObject();
-        if (node["kind"]?.GetValue<string>() != "Tool")
+        if (node["kind"]?.GetValue<string>() != "AudioBus")
         {
-            return CaseVerdict.Fail($"kind was not the string \"Tool\": {node["kind"]?.ToJsonString()}");
+            return CaseVerdict.Fail($"kind was not the string \"AudioBus\": {node["kind"]?.ToJsonString()}");
         }
 
         var capabilities = node["capabilities"] as JsonArray;
@@ -1043,7 +1049,7 @@ internal static class Stage6Checks
             return CaseVerdict.Fail($"application id was '{applicationId}'");
         }
 
-        if (kind != "Tool")
+        if (kind != "AudioBus")
         {
             return CaseVerdict.Fail($"kind was '{kind}'");
         }
@@ -1146,7 +1152,7 @@ internal static class Stage6Checks
             return CaseVerdict.Fail($"capabilities was {registration["capabilities"]?.ToJsonString()}");
         }
 
-        if (registration["kind"]?.GetValue<string>() != "Tool")
+        if (registration["kind"]?.GetValue<string>() != "AudioBus")
         {
             return CaseVerdict.Fail($"kind was '{registration["kind"]}'");
         }

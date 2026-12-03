@@ -310,6 +310,13 @@ public partial class App : Application
         _platform = new PlatformAdapter();
         _ = _platform.ConnectAsync();
 
+        // The rack reports probe outcomes as plain data; only this file is allowed to
+        // know the Platform exists, so the forwarding lives here, fire-and-forget.
+        if (_viewModel is not null)
+        {
+            _viewModel.Plugins.PluginProbed += OnPluginProbed;
+        }
+
         // Start quiet: WEN is resident in the notification area and shows nothing
         // until the tray asks for the panel. A sign-in launch must not put a
         // window on screen, even if the full mixer was the last thing used.
@@ -955,9 +962,42 @@ public partial class App : Application
         Shutdown();
     }
 
+    /// <summary>
+    /// Forwards one probe outcome to the capability catalog. Deliberately not awaited:
+    /// the audio path must never wait on a platform round trip, and a vanished host is
+    /// simply a failed reply rather than an exception or a retry loop.
+    /// </summary>
+    private void OnPluginProbed(PluginProbeObservation observation)
+    {
+        if (_platform is not { IsConnected: true } platform)
+        {
+            return;
+        }
+
+        var payload = new PluginProbePayload
+        {
+            Cid = observation.ClassId,
+            Name = observation.Name,
+            Load = observation.Usable
+                ? "Loaded"
+                : observation.Crashed
+                    ? "CrashedHost"
+                    : "Failed",
+            AudioProcessed = observation.Usable ? true : null,
+            Notes = observation.Notes,
+        };
+
+        _ = platform.TryReportPluginProbeAsync(payload);
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
         IsShuttingDown = true;
+
+        if (_viewModel is not null)
+        {
+            _viewModel.Plugins.PluginProbed -= OnPluginProbed;
+        }
 
         _compactHideTimer?.Stop();
         _compactHideTimer = null;

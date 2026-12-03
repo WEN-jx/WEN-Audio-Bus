@@ -284,8 +284,13 @@ internal sealed class PlatformMockHost : IDisposable
             case "CheckCompatibility":
             {
                 var client = request["params"]?["clientProtocolVersion"]?.GetValue<string>();
+
+                // Mirror the host's real rule (PlatformServices.CheckCompatibility:
+                // same major as the minimum client version, and not older than it).
+                // A hardcoded pair ("1.0" or "1.5") went stale the moment this client
+                // moved to 1.4, and the resulting failures looked like product bugs.
                 var compatible = _mode != MockPlatformMode.Incompatible
-                    && client is "1.0" or "1.5";
+                    && IsSupportedClientVersion(client);
 
                 var result = new JsonObject
                 {
@@ -425,5 +430,17 @@ internal sealed class PlatformMockHost : IDisposable
         catch
         {
         }
+    }
+
+    /// <summary>Same rule the real host applies: equal major, not older than the minimum, parseable.</summary>
+    private static bool IsSupportedClientVersion(string? client)
+    {
+        if (!Version.TryParse(client, out var parsed))
+        {
+            return false;
+        }
+
+        var minimum = new Version(1, 0);
+        return parsed.Major == minimum.Major && parsed >= minimum;
     }
 }

@@ -42,12 +42,13 @@ internal static class PlatformWire
     public const int MaxFrameBytes = 16 * 1024 * 1024;
 
     /// <summary>Platform <c>SdkOptions.ClientProtocolVersion</c> default.</summary>
-    public const string ClientProtocolVersion = "1.0";
+    public const string ClientProtocolVersion = "1.4";
 
     /// <summary>
-    /// The five frozen method names this client may call, copied from
-    /// <c>Methods</c> in JsonRpcModel.cs. All five are anonymous or
-    /// token-only; none is capability-gated.
+    /// The six frozen method names this client may call, copied from
+    /// <c>Methods</c> in JsonRpcModel.cs. The first five are anonymous or
+    /// token-only; <c>ReportPluginProbe</c> (1.4) is capability-gated and is
+    /// the only one that reports a fact about this machine into the catalog.
     /// </summary>
     public static class Methods
     {
@@ -56,6 +57,7 @@ internal static class PlatformWire
         public const string GetPlatformInfo = "GetPlatformInfo";
         public const string CheckCompatibility = "CheckCompatibility";
         public const string GetApplicationCapabilities = "GetApplicationCapabilities";
+        public const string ReportPluginProbe = "ReportPluginProbe";
 
         /// <summary>Every method the adapter is allowed to put on the wire.</summary>
         public static readonly string[] Allowed =
@@ -65,6 +67,7 @@ internal static class PlatformWire
             GetPlatformInfo,
             CheckCompatibility,
             GetApplicationCapabilities,
+            ReportPluginProbe,
         ];
     }
 
@@ -86,6 +89,7 @@ internal static class PlatformWire
         public const int MigrationInProgress = -32041;
         public const int StorageUnavailable = -32042;
         public const int RateLimited = -32050;
+        public const int PluginProbeRejected = -32085;
     }
 
     /// <summary>
@@ -125,6 +129,41 @@ internal sealed record PlatformRegistrationRequest
     public required string Kind { get; init; }
 
     public required IReadOnlyList<string> Capabilities { get; init; }
+
+    /// <summary>Client protocol version (1.1+); lets the host audit what we actually speak.</summary>
+    public string? ProtocolVersion { get; init; }
+
+    /// <summary>Extensible capability declarations (1.1+); merged with the enum set.</summary>
+    public IReadOnlyList<PlatformCapabilityDeclaration>? CapabilityDeclarations { get; init; }
+}
+
+/// <summary>Platform <c>CapabilityDeclaration</c> (UniversalModel.cs).</summary>
+internal sealed record PlatformCapabilityDeclaration
+{
+    public required string Name { get; init; }
+}
+
+/// <summary>Platform <c>PluginProbeRequest</c> (ProtocolHandler.cs). ReportedBy is injected by the host.</summary>
+internal sealed record PluginProbePayload
+{
+    public string? ToolId { get; init; }
+
+    public string? Cid { get; init; }
+
+    public string? Name { get; init; }
+
+    /// <summary>Platform <c>PluginLoadOutcome</c>: NotAttempted / Loaded / Failed / CrashedHost.</summary>
+    public required string Load { get; init; }
+
+    public bool? ParametersReadable { get; init; }
+
+    public bool? ParametersWritable { get; init; }
+
+    public bool? AudioProcessed { get; init; }
+
+    public bool? AutomationVerified { get; init; }
+
+    public string? Notes { get; init; }
 }
 
 /// <summary>Platform <c>PlatformInfo</c> (PlatformModel.cs).</summary>
@@ -262,12 +301,22 @@ internal static class PlatformIdentity
     public const string DisplayName = "WEN Audio Bus";
 
     /// <summary>
-    /// Platform <c>ApplicationKind.Tool</c> (= 6). WEN Audio Bus is a resident
-    /// system-tray utility; it is not a Cleaner, a Library, a DAW, a plugin or a
-    /// video editor, and it is not a third-party application.
+    /// Platform <c>ApplicationKind.AudioBus</c> (= 7). Declaring Tool (= 6) was a
+    /// lie of omission: the host then cannot find us when it asks "who is the
+    /// audio device/session authority", and ListApplications filters us out.
     /// </summary>
-    public const string Kind = "Tool";
+    public const string Kind = "AudioBus";
 
     /// <summary>See the type remarks: empty is the correct declaration.</summary>
     public static IReadOnlyList<string> Capabilities => [];
+
+    /// <summary>
+    /// Extensible declarations (1.4). <c>platform.capability.verify</c> is what the
+    /// host checks before accepting ReportPluginProbe; without it the report is
+    /// refused with CAPABILITY_DENIED rather than silently dropped.
+    /// </summary>
+    public static IReadOnlyList<PlatformCapabilityDeclaration> CapabilityDeclarations =>
+    [
+        new PlatformCapabilityDeclaration { Name = "platform.capability.verify" },
+    ];
 }

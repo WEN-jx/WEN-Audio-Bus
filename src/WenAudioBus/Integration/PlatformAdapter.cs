@@ -43,6 +43,7 @@ internal sealed class PlatformAdapter : IDisposable
     private readonly int _callTimeoutMs;
 
     private PlatformConnection? _connection;
+    private string? _token;
     private bool _disposed;
 
     public PlatformAdapter(string? pipeName = null, int connectTimeoutMs = 1500, int callTimeoutMs = 3000)
@@ -130,6 +131,8 @@ internal sealed class PlatformAdapter : IDisposable
             Version = ProductInfo.Version,
             Kind = PlatformIdentity.Kind,
             Capabilities = PlatformIdentity.Capabilities,
+            ProtocolVersion = PlatformWire.ClientProtocolVersion,
+            CapabilityDeclarations = PlatformIdentity.CapabilityDeclarations,
         };
 
         var registered = await CallAsync(PlatformWire.Methods.RegisterApplication, ToParams(registration), ct)
@@ -145,6 +148,9 @@ internal sealed class PlatformAdapter : IDisposable
             return Abandon(PlatformWire.ErrorCodes.InvalidParams, "registration returned no token");
         }
 
+        // The token is kept for the one capability-gated call we make later
+        // (ReportPluginProbe); the handshake calls above do not need it.
+        _token = result.Token;
         PlatformInfo = result.Platform;
         HandshakeSteps = 1;
 
@@ -225,6 +231,30 @@ internal sealed class PlatformAdapter : IDisposable
         return await CallAsync(PlatformWire.Methods.Ping, null, ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Reports one isolated plugin probe result to the Platform capability catalog.
+    /// </summary>
+    /// <remarks>
+    /// Never throws and never blocks a caller: a missing host, an expired token or a
+    /// refusal all come back as a failed <see cref="PlatformReply"/>. The Bus keeps
+    /// working without a platform — this is telemetry into the catalog, not a
+    /// dependency of the audio path.
+    /// </remarks>
+    public async Task<PlatformReply> TryReportPluginProbeAsync(
+        PluginProbePayload payload, CancellationToken ct = default)
+    {
+        if (!IsConnected || string.IsNullOrEmpty(_token))
+        {
+            return PlatformReply.Failure(PlatformWire.ErrorCodes.InternalError, "not connected");
+        }
+
+        var parameters = ToParams(payload);
+        parameters["token"] = _token;
+
+        return await CallAsync(PlatformWire.Methods.ReportPluginProbe, parameters, ct)
+            .ConfigureAwait(false);
+    }
+
     /// <summary>Closes the connection on purpose. State becomes <c>Disconnected</c>.</summary>
     public void Disconnect()
     {
@@ -237,6 +267,7 @@ internal sealed class PlatformAdapter : IDisposable
             connection.Dispose();
         }
 
+        _token = null;
         State = PlatformConnectionState.Disconnected;
     }
 
@@ -285,6 +316,7 @@ internal sealed class PlatformAdapter : IDisposable
         }
 
         // Degrade, do not retry and do not pretend. The Bus keeps working.
+        _token = null;
         State = PlatformConnectionState.Unavailable;
         LastError = "platform connection lost: " + reason;
         LastErrorCode = null;
@@ -301,6 +333,7 @@ internal sealed class PlatformAdapter : IDisposable
             connection.Dispose();
         }
 
+        _token = null;
         PlatformInfo = null;
         PlatformCapabilities = [];
         Fail(code, message ?? "the Platform handshake did not complete");

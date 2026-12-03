@@ -562,6 +562,13 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     internal event Action? CarryingChanged;
 
     /// <summary>
+    /// Raised once per isolated pre-flight probe. Deliberately a plain event over a
+    /// value type: this file must not know that the Platform exists (the boundary
+    /// check in WenBusVerify asserts that), so the composition root subscribes.
+    /// </summary>
+    internal event Action<PluginProbeObservation>? PluginProbed;
+
+    /// <summary>
     /// The parts of the last restore that could not be honoured, each with its reason.
     /// </summary>
     /// <remarks>
@@ -1972,6 +1979,17 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
         // So the same create is run once in a child that is allowed to die, and a plugin that kills
         // it is refused here, with the reason, instead of being loaded.
         var probe = PluginCreateProbe.Run(Environment.ProcessPath ?? string.Empty, binaryPath, classIndex);
+
+        // Report before the early return below: a plugin that crashes the probe is
+        // exactly the outcome worth recording in the catalog.
+        var probedClass = descriptor.Classes[classIndex];
+        PluginProbed?.Invoke(new PluginProbeObservation(
+            probedClass.ClassId,
+            probedClass.Name,
+            probe.Usable,
+            probe.Crashed,
+            probe.Text));
+
         if (!probe.Usable)
         {
             // The module's own name, because a refusal that does not say which plugin it is leaves
@@ -2257,3 +2275,11 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     private void Raise([CallerMemberName] string? name = null) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }
+
+/// <summary>One isolated plugin probe observation, carried out of the rack as data.</summary>
+internal sealed record PluginProbeObservation(
+    string? ClassId,
+    string Name,
+    bool Usable,
+    bool Crashed,
+    string Notes);
