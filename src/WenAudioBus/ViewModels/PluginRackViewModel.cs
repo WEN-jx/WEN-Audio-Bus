@@ -24,6 +24,7 @@ internal sealed class PluginCatalogRowViewModel
     {
         Descriptor = descriptor ?? throw new ArgumentNullException(nameof(descriptor));
         PluginClass = pluginClass ?? throw new ArgumentNullException(nameof(pluginClass));
+        CategoryKey = PluginCategoryClassifier.Classify(Descriptor, PluginClass);
     }
 
     /// <summary>The module the row came from.</summary>
@@ -70,6 +71,12 @@ internal sealed class PluginCatalogRowViewModel
             return tag.Length == 0 ? DisplayName : $"{DisplayName}  [{tag}]";
         }
     }
+
+    /// <summary>Canonical Pro Tools-style category key for this plugin.</summary>
+    public string CategoryKey { get; }
+
+    /// <summary>Localized category label displayed in the two-step picker.</summary>
+    public string CategoryText => PluginCategoryClassifier.LabelFor(CategoryKey);
 
     /// <summary>The interface tag, or an empty string when the scan does not know.</summary>
     public string EditorTagText => PluginClass.HasView switch
@@ -455,6 +462,8 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     private Vst3PluginManager? _plugins;
     private readonly Dictionary<string, PluginEditorHost> _editors = new(StringComparer.Ordinal);
     private PluginCatalogRowViewModel? _selectedPlugin;
+    private PluginCategoryOptionViewModel? _selectedCategory;
+    private string _selectedCategoryKey = PluginCategoryClassifier.All;
     private RackTrackViewModel? _selectedChain;
     private string _statusText = string.Empty;
     private string _scanText = "not scanned yet";
@@ -537,6 +546,13 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
         Chains = new ObservableCollection<RackTrackViewModel>();
         VisibleChains = new ObservableCollection<RackTrackViewModel>();
         Available = new ObservableCollection<PluginCatalogRowViewModel>();
+        Categories = new ObservableCollection<PluginCategoryOptionViewModel>();
+        FilteredAvailable = new System.Windows.Data.ListCollectionView(Available)
+        {
+            Filter = MatchesSelectedCategory,
+        };
+        RebuildCategories();
+        Strings.Current.PropertyChanged += OnRackLanguageChanged;
 
         // One preset library for the whole rack, next to the settings like the index. It is built
         // here rather than on first use so a window opened from any surface sees the same shelf.
@@ -603,6 +619,79 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
 
     /// <summary>Every audio module the last scan found.</summary>
     public ObservableCollection<PluginCatalogRowViewModel> Available { get; }
+
+    /// <summary>Categories for the rack's two-step plugin dropdown.</summary>
+    public ObservableCollection<PluginCategoryOptionViewModel> Categories { get; }
+
+    /// <summary>Filtered view over <see cref="Available"/> matching <see cref="SelectedCategory"/>.</summary>
+    public ICollectionView FilteredAvailable { get; }
+
+    /// <summary>The selected category in the rack's quick-add bar.</summary>
+    public PluginCategoryOptionViewModel? SelectedCategory
+    {
+        get => _selectedCategory;
+        set
+        {
+            if (value is null || ReferenceEquals(_selectedCategory, value))
+            {
+                return;
+            }
+
+            _selectedCategory = value;
+            _selectedCategoryKey = value.Key;
+            Raise();
+            FilteredAvailable.Refresh();
+            if (_selectedPlugin is not null && !MatchesSelectedCategory(_selectedPlugin))
+            {
+                SelectedPlugin = null;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Whether plugin chains and their parameters stay saved automatically across restarts and
+    /// Windows reboots until manually turned off or removed.
+    /// </summary>
+    public bool AutoPersistPlugins
+    {
+        get => _settings.Settings.AutoPersistPlugins;
+        set
+        {
+            if (_settings.Settings.AutoPersistPlugins == value)
+            {
+                return;
+            }
+
+            _settings.Settings.AutoPersistPlugins = value;
+
+            if (value)
+            {
+                // Re-enabling immediately saves the current live rack state so nothing is lost on reboot.
+                if (SnapshotsEnabled && !_disposed && !_updating && _readyToCapture)
+                {
+                    _updating = true;
+                    try
+                    {
+                        _snapshots.Capture(_mix, _settings);
+                    }
+                    finally
+                    {
+                        _updating = false;
+                    }
+                }
+            }
+
+            _settings.NoteChanged();
+            _settings.Flush();
+            Raise();
+            Raise(nameof(AutoPersistHint));
+        }
+    }
+
+    /// <summary>Compact status text shown next to the auto-persist toggle.</summary>
+    public string AutoPersistHint => AutoPersistPlugins
+        ? Strings.Current["Rack.AutoPersistOn"]
+        : Strings.Current["Rack.AutoPersistOffShort"];
 
     /// <summary>The master bus chain, which is always present.</summary>
     public RackTrackViewModel Master => _master;
@@ -1356,8 +1445,63 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
             ? "no VST3 plugin was found in the standard folders"
             : string.Empty;
 
+        RebuildCategories();
+        FilteredAvailable.Refresh();
+        if (_selectedPlugin is not null && !MatchesSelectedCategory(_selectedPlugin))
+        {
+            SelectedPlugin = null;
+        }
+
         Raise(nameof(CanAdd));
         Raise(nameof(HasSuggestedCompressor));
+    }
+
+    private void RebuildCategories()
+    {
+        var counts = Available
+            .GroupBy(r => r.CategoryKey, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+
+        Categories.Clear();
+        Categories.Add(new PluginCategoryOptionViewModel(
+            PluginCategoryClassifier.All,
+            PluginCategoryClassifier.LabelFor(PluginCategoryClassifier.All),
+            Available.Count));
+
+        foreach (var key in PluginCategoryClassifier.OrderedKeys)
+        {
+            if (counts.TryGetValue(key, out int count) && count > 0)
+            {
+                Categories.Add(new PluginCategoryOptionViewModel(
+                    key,
+                    PluginCategoryClassifier.LabelFor(key),
+                    count));
+            }
+        }
+
+        var next = Categories.FirstOrDefault(c => string.Equals(c.Key, _selectedCategoryKey, StringComparison.Ordinal))
+            ?? Categories.FirstOrDefault();
+        _selectedCategory = next;
+        _selectedCategoryKey = next?.Key ?? PluginCategoryClassifier.All;
+        Raise(nameof(SelectedCategory));
+    }
+
+    private bool MatchesSelectedCategory(object item)
+    {
+        if (item is not PluginCatalogRowViewModel row)
+        {
+            return false;
+        }
+
+        return string.Equals(_selectedCategoryKey, PluginCategoryClassifier.All, StringComparison.Ordinal)
+            || string.Equals(row.CategoryKey, _selectedCategoryKey, StringComparison.Ordinal);
+    }
+
+    private void OnRackLanguageChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        RebuildCategories();
+        FilteredAvailable.Refresh();
+        Raise(nameof(AutoPersistHint));
     }
 
     /// <summary>Adds the selected plugin to the selected chain.</summary>
@@ -1547,6 +1691,13 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
             return true;
         }
 
+        if (!AutoPersistPlugins)
+        {
+            _readyToCapture = true;
+            StatusText = Strings.Current["Rack.AutoPersistOff"];
+            return true;
+        }
+
         try
         {
             return RestoreChainsCore();
@@ -1685,7 +1836,7 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     /// <summary>Records the chains and their presets in the settings.</summary>
     public void CaptureChains()
     {
-        if (!SnapshotsEnabled || _disposed || _updating || !_readyToCapture)
+        if (!SnapshotsEnabled || !AutoPersistPlugins || _disposed || _updating || !_readyToCapture)
         {
             return;
         }
@@ -1814,6 +1965,7 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
         }
 
         _settings.NoteChanged();
+        _settings.Flush();
 
         if (ReferenceEquals(_selectedChain, row) || _selectedChain is null)
         {
@@ -2166,6 +2318,7 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     internal void CaptureSoon()
     {
         if (!SnapshotsEnabled
+            || !AutoPersistPlugins
             || _disposed || _updating || !_readyToCapture
             || _dispatcher.HasShutdownStarted)
         {
@@ -2181,7 +2334,7 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
         {
             Volatile.Write(ref _gainCapturePosted, 0);
 
-            if (_disposed || _updating || !_readyToCapture)
+            if (!AutoPersistPlugins || _disposed || _updating || !_readyToCapture)
             {
                 return;
             }
@@ -2212,13 +2365,13 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
 
         // Recording is the half that has to wait, because a capture taken before the saved chains
         // have been read back would write an empty list over them.
-        if (SnapshotsEnabled && !_updating && _readyToCapture)
+        if (SnapshotsEnabled && AutoPersistPlugins && !_updating && _readyToCapture)
         {
             _updating = true;
             try
             {
                 _snapshots.Capture(_mix, _settings);
-                _settings.NoteChanged();
+                _settings.Flush();
             }
             finally
             {
@@ -2335,6 +2488,7 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
         }
 
         _disposed = true;
+        Strings.Current.PropertyChanged -= OnRackLanguageChanged;
 
         // Editor windows hold a view into an instance; closing them before the chains let go is
         // what keeps a plugin's window alive after its module has been released.

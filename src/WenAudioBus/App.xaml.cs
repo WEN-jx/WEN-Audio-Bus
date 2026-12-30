@@ -251,6 +251,9 @@ public partial class App : Application
         _viewModel = new MixerViewModel(Dispatcher, _settings);
         _viewModel.Start();
 
+        // Capture plugin chains and flush settings if Windows shuts down or reboots before OnExit runs.
+        SessionEnding += OnSessionEnding;
+
         // Both windows share one view model, so they share the rows, the control
         // objects and the ordering.
         _compact = new CompactWindow { DataContext = _viewModel };
@@ -990,9 +993,17 @@ public partial class App : Application
         _ = platform.TryReportPluginProbeAsync(payload);
     }
 
+    private void OnSessionEnding(object sender, SessionEndingCancelEventArgs e)
+    {
+        // Synchronous flush on shutdown/reboot so newly added plugins and parameters always survive reboot.
+        _viewModel?.Plugins.CaptureChains();
+        _settings?.Flush();
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
         IsShuttingDown = true;
+        SessionEnding -= OnSessionEnding;
 
         if (_viewModel is not null)
         {

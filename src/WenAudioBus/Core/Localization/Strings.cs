@@ -127,6 +127,40 @@ public sealed class Strings : INotifyPropertyChanged
         ["Rack.Aligned"] = new("已对齐 {0} 帧（{1:0.##} ms）", "Aligned at {0} frame(s) ({1:0.##} ms)"),
         ["Rack.AlignmentLimited"] = new("对齐受限", "Alignment is limited"),
         ["Rack.GraphSummary"] = new("{0} Hz · {1} 声道 · {2} 条应用轨 · 输出 {3} 个插件", "{0} Hz · {1} ch · {2} track(s) · master {3} plugin(s)"),
+        ["Rack.AutoPersist"] = new("自动保存插件与参数（开机自动恢复）", "Auto-save plugins & parameters (restore on boot)"),
+        ["Rack.AutoPersistOn"] = new("已开启 · 实时写入", "On · saved automatically"),
+        ["Rack.AutoPersistOff"] = new("已关闭 · 下次启动不自动恢复插件", "Off · plugins will not auto-restore"),
+        ["Rack.AutoPersistOffShort"] = new("已关闭 · 不自动恢复", "Off · won't auto-restore"),
+        ["Tip.AutoPersist"] = new(
+            "开启后（默认），加入的插件及其参数会自动保存并在下次启动或开机时自动恢复，直到手动移除或关闭此开关。",
+            "When on (default), added plugins and their parameters are saved automatically and restored on the next launch or reboot until you remove them or turn this off."),
+
+        // ---- plugin categories (Pro Tools-style two-step picker) ---------------------------
+        ["Cat.All"] = new("全部", "All"),
+        ["Cat.Eq"] = new("EQ / 均衡", "EQ"),
+        ["Cat.Dynamics"] = new("动态 / 压缩", "Dynamics"),
+        ["Cat.Reverb"] = new("混响 / 空间", "Reverb"),
+        ["Cat.Delay"] = new("延迟 / 回声", "Delay"),
+        ["Cat.ChannelStrip"] = new("通道条 / 机架", "Channel Strip"),
+        ["Cat.Pitch"] = new("音高 / 和声", "Pitch / Harmony"),
+        ["Cat.Distortion"] = new("失真 / 音箱", "Harmonic / Amp"),
+        ["Cat.Modulation"] = new("调制 / 效果", "Modulation"),
+        ["Cat.Restoration"] = new("降噪 / 修复", "Noise Reduction"),
+        ["Cat.Mastering"] = new("母带 / 环绕", "Mastering / Surround"),
+        ["Cat.Instrument"] = new("乐器 / 创意", "Instrument"),
+        ["Cat.Tools"] = new("分析 / 工具", "Utility / Meter"),
+        ["Cat.Other"] = new("其他", "Other"),
+        ["Label.Category"] = new("插件分类", "Category"),
+        ["Label.PluginDetail"] = new("插件明细", "Plugins"),
+        ["Tip.CategoryPick"] = new(
+            "先按分类筛选插件，再在右侧选择具体插件",
+            "Filter plugins by category first, then pick the specific plugin"),
+        ["Picker.EmptyNoScan"] = new(
+            "还没有扫描到插件。点“扫描 VST3”，扫描完成后在这里按分类选一个插入。",
+            "No plugins scanned yet. Click \"Scan VST3\", then choose one by category."),
+        ["Picker.EmptyFiltered"] = new(
+            "当前分类下没有匹配这个筛选的插件。点左侧“全部”可跨分类搜索。",
+            "No plugins match in this category. Select \"All\" on the left to search everywhere."),
 
         // ---- settings ----------------------------------------------------------------------
         ["Settings.Title"] = new("设置", "Settings"),

@@ -11,7 +11,8 @@ internal sealed record PluginIndexClass(
     int ClassIndex,
     string ClassId,
     PluginClassKind Kind,
-    bool? HasView = null);
+    bool? HasView = null,
+    string? SubCategories = null);
 
 /// <summary>One module, as the index remembers it. Null in an entry means the module failed.</summary>
 internal sealed record PluginIndexModule(

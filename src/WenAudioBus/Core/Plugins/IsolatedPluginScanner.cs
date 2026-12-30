@@ -216,7 +216,14 @@ internal sealed class IsolatedPluginScanner
         }
 
         var classes = module.Classes
-            .Select(c => new PluginClass(c.Name, c.Category, c.ClassIndex, c.ClassId, c.Kind, c.HasView))
+            .Select(c => new PluginClass(
+                c.Name,
+                c.Category,
+                c.ClassIndex,
+                c.ClassId,
+                c.Kind,
+                c.HasView,
+                c.SubCategories ?? string.Empty))
             .ToList();
 
         var descriptor = new PluginDescriptor(
@@ -246,7 +253,14 @@ internal sealed class IsolatedPluginScanner
                 descriptor.VendorEmail,
                 descriptor.FactoryFlags,
                 descriptor.Classes
-                    .Select(c => new PluginIndexClass(c.Name, c.Category, c.ClassIndex, c.ClassId, c.Kind, c.HasView))
+                    .Select(c => new PluginIndexClass(
+                        c.Name,
+                        c.Category,
+                        c.ClassIndex,
+                        c.ClassId,
+                        c.Kind,
+                        c.HasView,
+                        string.IsNullOrEmpty(c.SubCategories) ? null : c.SubCategories))
                     .ToList());
 
         return new PluginIndexEntry(

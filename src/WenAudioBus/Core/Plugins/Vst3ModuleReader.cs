@@ -173,6 +173,22 @@ internal static class Vst3ModuleReader
                 return null;
             }
 
+            IntPtr pluginFactory2 = IntPtr.Zero;
+            GetClassInfo2Fn? getClassInfo2 = null;
+            int class2Size = Marshal.SizeOf<PClassInfo2Abi>();
+            IntPtr class2Buffer = IntPtr.Zero;
+
+            int hr2 = Vst3Vtable.QueryInterface(factory, Vst3InterfaceIds.IPluginFactory2, out pluginFactory2);
+            if (Vst3Vtable.QueryInterfaceOk(hr2, pluginFactory2))
+            {
+                getClassInfo2 = Vst3Vtable.Function<GetClassInfo2Fn>(pluginFactory2, 6);
+                class2Buffer = Marshal.AllocHGlobal(class2Size);
+            }
+            else
+            {
+                pluginFactory2 = IntPtr.Zero;
+            }
+
             var getClassInfo = Vst3Vtable.Function<GetClassInfoFn>(pluginFactory, 5);
             var classSize = Marshal.SizeOf<PClassInfoAbi>();
             var classBuffer = Marshal.AllocHGlobal(classSize);
@@ -182,6 +198,33 @@ internal static class Vst3ModuleReader
             {
                 for (int index = 0; index < classCount; index++)
                 {
+                    if (getClassInfo2 is not null && class2Buffer != IntPtr.Zero)
+                    {
+                        Zero(class2Buffer, class2Size);
+                        try
+                        {
+                            if (getClassInfo2(pluginFactory2, index, class2Buffer) == Vst3Vtable.SOk)
+                            {
+                                var info2 = Marshal.PtrToStructure<PClassInfo2Abi>(class2Buffer);
+                                var category2 = Tuid.ReadFixedAscii(info2.Category);
+                                var subCategories = Tuid.ReadFixedAscii(info2.SubCategories);
+
+                                classes.Add(new PluginClass(
+                                    Name: Tuid.ReadFixedAscii(info2.Name),
+                                    Category: category2,
+                                    ClassIndex: index,
+                                    ClassId: Tuid.ToPlainString(info2.ClassId),
+                                    Kind: PluginClass.ClassifyCategory(category2),
+                                    SubCategories: subCategories));
+                                continue;
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            trace?.Invoke($"{binaryPath}: getClassInfo2({index}) threw {ex.GetType().Name}");
+                        }
+                    }
+
                     Zero(classBuffer, classSize);
 
                     int classHr;
@@ -217,6 +260,12 @@ internal static class Vst3ModuleReader
             finally
             {
                 Marshal.FreeHGlobal(classBuffer);
+                if (class2Buffer != IntPtr.Zero)
+                {
+                    Marshal.FreeHGlobal(class2Buffer);
+                }
+
+                Vst3Vtable.TryRelease(pluginFactory2);
             }
 
             return new PluginDescriptor(

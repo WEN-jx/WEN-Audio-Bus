@@ -84,6 +84,39 @@ internal struct PClassInfoAbi
     public byte[] Name;
 }
 
+/// <summary>
+/// VST3 <c>PClassInfo2</c> returned by <c>IPluginFactory2::getClassInfo2</c>, carrying
+/// pipe-separated <c>SubCategories</c> such as <c>"Fx|EQ"</c> or <c>"Fx|Dynamics|Compressor"</c>.
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct PClassInfo2Abi
+{
+    [MarshalAs(UnmanagedType.ByValArray, SizeConst = Vst3Layout.TuidBytes)]
+    public byte[] ClassId;
+
+    public int Cardinality;
+
+    [MarshalAs(UnmanagedType.ByValArray, SizeConst = 32)]
+    public byte[] Category;
+
+    [MarshalAs(UnmanagedType.ByValArray, SizeConst = Vst3Layout.String64)]
+    public byte[] Name;
+
+    public uint ClassFlags;
+
+    [MarshalAs(UnmanagedType.ByValArray, SizeConst = Vst3Layout.String128)]
+    public byte[] SubCategories;
+
+    [MarshalAs(UnmanagedType.ByValArray, SizeConst = Vst3Layout.String64)]
+    public byte[] Vendor;
+
+    [MarshalAs(UnmanagedType.ByValArray, SizeConst = Vst3Layout.String64)]
+    public byte[] Version;
+
+    [MarshalAs(UnmanagedType.ByValArray, SizeConst = Vst3Layout.String64)]
+    public byte[] SdkVersion;
+}
+
 [StructLayout(LayoutKind.Sequential)]
 internal struct BusInfoAbi
 {
@@ -185,6 +218,9 @@ internal static class Vst3InterfaceIds
     public static readonly byte[] IEditController = Tuid.From(0xDCD7BBE3, 0x7742448D, 0xA874AACC, 0x979C759E);
 
     public static readonly byte[] IPluginFactory = Tuid.From(0x7A4D811C, 0x52114A1F, 0xAED9D2EE, 0x0B43BF9F);
+
+    /// <summary>Extended factory exposing <c>getClassInfo2</c> with VST3 subcategories (slot 6).</summary>
+    public static readonly byte[] IPluginFactory2 = Tuid.From(0x0007B650, 0xF24B4C0B, 0xA464EDB9, 0xF00B2ABB);
 
     public static readonly byte[] IBStream = Tuid.From(0xC3BF6EA2, 0x30994752, 0x9B6BF990, 0x1EE33E9B);
 
@@ -567,6 +603,9 @@ internal delegate int ViewCanResizeFn(IntPtr self);                             
 /// </remarks>
 [UnmanagedFunctionPointer(CallingConvention.Winapi)]
 internal delegate int ViewSetFrameFn(IntPtr self, IntPtr frame);                           // IPlugView [12]
+
+[UnmanagedFunctionPointer(CallingConvention.Winapi)]
+internal delegate int GetClassInfo2Fn(IntPtr self, int index, IntPtr classInfo2);         // IPluginFactory2 [6]
 
 [UnmanagedFunctionPointer(CallingConvention.Winapi)]
 internal delegate IntPtr GetPluginFactoryFn();

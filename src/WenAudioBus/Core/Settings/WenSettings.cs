@@ -155,6 +155,12 @@ internal sealed class WenSettings
 
     public List<AppSetting> Apps { get; set; } = [];
 
+    /// <summary>
+    /// Whether plugin chains and their parameters stay saved automatically across restarts and
+    /// Windows reboots until the user manually removes them or turns this switch off.
+    /// </summary>
+    public bool AutoPersistPlugins { get; set; } = true;
+
     /// <summary>The plugin chains, one per track, with their presets.</summary>
     /// <remarks>
     /// Absent from a version 1 file, which is why the version had to move: a V1 reader would ignore

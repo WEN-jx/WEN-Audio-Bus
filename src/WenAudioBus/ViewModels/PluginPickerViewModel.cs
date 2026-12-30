@@ -2,29 +2,30 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Windows.Data;
+using WenAudioBus.Core.Localization;
 using WenAudioBus.Core.Plugins;
 
 namespace WenAudioBus.ViewModels;
 
 /// <summary>
-/// The quick picker the console strip opens: scan, search, insert — without leaving the console.
+/// One category row in a two-step (Pro Tools-style) plugin picker.
 /// </summary>
-/// <remarks>
-/// <para>
-/// It is a view over the rack's own catalog, not a second scanner. The strip and the rack must
-/// never disagree about what was found, and a second scan path would be a second place for the
-/// "is it safe to run on the UI thread" question to be answered wrongly.
-/// </para>
-/// <para>
-/// The insert itself goes through <see cref="PluginRackViewModel.AddPluginToChain"/>, so the
-/// latency replan, the output-compressor hand-over and the chain save all happen exactly as they
-/// do when the same plugin is added from the rack.
-/// </para>
-/// </remarks>
+internal sealed record PluginCategoryOptionViewModel(string Key, string Label, int Count)
+{
+    public string DisplayText => $"{Label} ({Count})";
+
+    public override string ToString() => DisplayText;
+}
+
+/// <summary>
+/// The quick picker the console strip opens: pick category first, then pick the plugin — Pro Tools style.
+/// </summary>
 internal sealed class PluginPickerViewModel : INotifyPropertyChanged
 {
     private readonly PluginRackViewModel _rack;
     private string _filter = string.Empty;
+    private string _selectedCategoryKey = PluginCategoryClassifier.All;
+    private PluginCategoryOptionViewModel? _selectedCategory;
     private PluginCatalogRowViewModel? _selected;
     private bool _insertTried;
 
@@ -35,19 +36,16 @@ internal sealed class PluginPickerViewModel : INotifyPropertyChanged
         TrackName = trackName;
 
         // A view of its own, not the collection's default view: the default view is shared with
-        // whatever else binds to Available, so a filter typed here would silently filter the rack's
-        // own dropdown too, and it would stay filtered after this window closed.
+        // whatever else binds to Available, so a filter typed here never disturbs the rack dropdown.
         Items = new ListCollectionView(rack.Available) { Filter = Matches };
+        Categories = new ObservableCollection<PluginCategoryOptionViewModel>();
 
         _rack.Available.CollectionChanged += OnAvailableChanged;
         _rack.PropertyChanged += OnRackPropertyChanged;
+        Strings.Current.PropertyChanged += OnLanguageChanged;
 
-        // The rack panel fills its dropdown the first time it is shown, but this window can be the
-        // first thing a user opens on a fresh install (the console strip, before ever visiting the
-        // rack). An empty list here used to mean "stop and press the scan button first", which was
-        // the same two deliberate steps in a fixed order the rack no longer asks for. The scan
-        // answers unchanged modules from the index, so on any machine that has been started once
-        // this fills the list before the finger leaves the mouse.
+        RebuildCategories();
+
         if (_rack.Available.Count == 0)
         {
             _rack.BeginScan();
@@ -62,8 +60,36 @@ internal sealed class PluginPickerViewModel : INotifyPropertyChanged
     /// <summary>The strip's name, shown in the title so the target is never in doubt.</summary>
     public string TrackName { get; }
 
-    /// <summary>The rack's catalog, filtered by <see cref="FilterText"/>.</summary>
+    /// <summary>Categories available for two-step selection, each with live matching count.</summary>
+    public ObservableCollection<PluginCategoryOptionViewModel> Categories { get; }
+
+    /// <summary>The rack's catalog, filtered by <see cref="SelectedCategory"/> and <see cref="FilterText"/>.</summary>
     public ICollectionView Items { get; }
+
+    public PluginCategoryOptionViewModel? SelectedCategory
+    {
+        get => _selectedCategory;
+        set
+        {
+            if (value is null || ReferenceEquals(_selectedCategory, value))
+            {
+                return;
+            }
+
+            _selectedCategory = value;
+            _selectedCategoryKey = value.Key;
+            Raise(nameof(SelectedCategory));
+            Items.Refresh();
+            if (_selected is not null && !Matches(_selected))
+            {
+                Selected = null;
+            }
+
+            Raise(nameof(EmptyHint));
+            Raise(nameof(IsEmpty));
+            Raise(nameof(DetailHeaderText));
+        }
+    }
 
     public string FilterText
     {
@@ -76,10 +102,17 @@ internal sealed class PluginPickerViewModel : INotifyPropertyChanged
             }
 
             _filter = value ?? string.Empty;
+            RebuildCategories();
             Items.Refresh();
+            if (_selected is not null && !Matches(_selected))
+            {
+                Selected = null;
+            }
+
             Raise(nameof(FilterText));
             Raise(nameof(EmptyHint));
             Raise(nameof(IsEmpty));
+            Raise(nameof(DetailHeaderText));
         }
     }
 
@@ -99,6 +132,17 @@ internal sealed class PluginPickerViewModel : INotifyPropertyChanged
         }
     }
 
+    /// <summary>Header summarizing the active category and count of matching plugins.</summary>
+    public string DetailHeaderText
+    {
+        get
+        {
+            var categoryName = PluginCategoryClassifier.LabelFor(_selectedCategoryKey);
+            int count = _rack.Available.Count(Matches);
+            return $"{Strings.Current["Label.PluginDetail"]} · {categoryName} ({count})";
+        }
+    }
+
     /// <summary>The scan's own progress line, so the picker can start a scan itself.</summary>
     public string ScanText => _rack.ScanText;
 
@@ -106,11 +150,6 @@ internal sealed class PluginPickerViewModel : INotifyPropertyChanged
     public string ScanTooltip => _rack.ScanTooltip;
 
     /// <summary>Why an insert did not happen, when the rack knows.</summary>
-    /// <remarks>
-    /// Empty until this picker has actually tried an insert. The rack's status line is about the
-    /// rack, and showing its last message here would greet the user with a sentence about
-    /// something he did not do on this screen.
-    /// </remarks>
     public string StatusText => _insertTried ? _rack.StatusText : string.Empty;
 
     public bool CanInsert => _selected is not null;
@@ -121,8 +160,8 @@ internal sealed class PluginPickerViewModel : INotifyPropertyChanged
     /// <summary>What to show when the list is empty: never an empty box.</summary>
     public string EmptyHint =>
         _rack.Available.Count == 0
-            ? "还没有扫描到插件。点“扫描 VST3”，扫描完成后在这里选一个插入。"
-            : "没有插件匹配这个筛选。";
+            ? Strings.Current["Picker.EmptyNoScan"]
+            : Strings.Current["Picker.EmptyFiltered"];
 
     public void Scan() => _rack.BeginScan();
 
@@ -144,6 +183,40 @@ internal sealed class PluginPickerViewModel : INotifyPropertyChanged
     {
         _rack.Available.CollectionChanged -= OnAvailableChanged;
         _rack.PropertyChanged -= OnRackPropertyChanged;
+        Strings.Current.PropertyChanged -= OnLanguageChanged;
+    }
+
+    private void RebuildCategories()
+    {
+        var textMatches = _rack.Available.Where(MatchesSearch).ToList();
+        var counts = textMatches
+            .GroupBy(r => r.CategoryKey, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+
+        Categories.Clear();
+        Categories.Add(new PluginCategoryOptionViewModel(
+            PluginCategoryClassifier.All,
+            PluginCategoryClassifier.LabelFor(PluginCategoryClassifier.All),
+            textMatches.Count));
+
+        foreach (var key in PluginCategoryClassifier.OrderedKeys)
+        {
+            if (counts.TryGetValue(key, out int count) && count > 0)
+            {
+                Categories.Add(new PluginCategoryOptionViewModel(
+                    key,
+                    PluginCategoryClassifier.LabelFor(key),
+                    count));
+            }
+        }
+
+        var next = Categories.FirstOrDefault(c => string.Equals(c.Key, _selectedCategoryKey, StringComparison.Ordinal))
+            ?? Categories.FirstOrDefault();
+
+        _selectedCategory = next;
+        _selectedCategoryKey = next?.Key ?? PluginCategoryClassifier.All;
+        Raise(nameof(SelectedCategory));
+        Raise(nameof(DetailHeaderText));
     }
 
     private bool Matches(object item)
@@ -153,6 +226,17 @@ internal sealed class PluginPickerViewModel : INotifyPropertyChanged
             return false;
         }
 
+        if (!string.Equals(_selectedCategoryKey, PluginCategoryClassifier.All, StringComparison.Ordinal)
+            && !string.Equals(row.CategoryKey, _selectedCategoryKey, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return MatchesSearch(row);
+    }
+
+    private bool MatchesSearch(PluginCatalogRowViewModel row)
+    {
         if (string.IsNullOrWhiteSpace(_filter))
         {
             return true;
@@ -160,15 +244,17 @@ internal sealed class PluginPickerViewModel : INotifyPropertyChanged
 
         return row.DisplayName.Contains(_filter, StringComparison.OrdinalIgnoreCase)
             || row.Descriptor.FileName.Contains(_filter, StringComparison.OrdinalIgnoreCase)
-            || row.VendorText.Contains(_filter, StringComparison.OrdinalIgnoreCase);
+            || row.VendorText.Contains(_filter, StringComparison.OrdinalIgnoreCase)
+            || row.CategoryText.Contains(_filter, StringComparison.OrdinalIgnoreCase);
     }
 
     private void OnAvailableChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        // The scan finishes while the picker is open, so the list has to catch up by itself.
+        RebuildCategories();
         Items.Refresh();
         Raise(nameof(EmptyHint));
         Raise(nameof(IsEmpty));
+        Raise(nameof(DetailHeaderText));
         Raise(nameof(ScanText));
         Raise(nameof(ScanTooltip));
     }
@@ -181,6 +267,14 @@ internal sealed class PluginPickerViewModel : INotifyPropertyChanged
             Raise(nameof(ScanTooltip));
             Raise(nameof(StatusText));
         }
+    }
+
+    private void OnLanguageChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        RebuildCategories();
+        Raise(nameof(EmptyHint));
+        Raise(nameof(DetailHeaderText));
+        Items.Refresh();
     }
 
     private void Raise(string name) =>

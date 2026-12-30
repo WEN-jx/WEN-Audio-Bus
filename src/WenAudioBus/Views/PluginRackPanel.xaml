@@ -236,6 +236,7 @@
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <!-- Header: title, scan, and what the scan found. -->
@@ -593,16 +594,25 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- Add a plugin to the selected chain. -->
+                    <!-- Add a plugin to the selected chain: pick category first, then plugin. -->
                     <Grid Grid.Row="3" Margin="0,8,0,0">
                         <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="148" />
+                            <ColumnDefinition Width="6" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
                         <ComboBox Grid.Column="0" Style="{StaticResource RackCombo}"
+                                  AutomationProperties.AutomationId="WenPluginCategoryCombo"
+                                  ItemsSource="{Binding Categories}"
+                                  SelectedItem="{Binding SelectedCategory, Mode=TwoWay}"
+                                  DisplayMemberPath="DisplayText"
+                                  ToolTip="{Binding [Tip.CategoryPick], Source={x:Static loc:Strings.Current}}" />
+
+                        <ComboBox Grid.Column="2" Style="{StaticResource RackCombo}"
                                   AutomationProperties.AutomationId="WenPluginCombo"
-                                  ItemsSource="{Binding Available}"
+                                  ItemsSource="{Binding FilteredAvailable}"
                                   SelectedItem="{Binding SelectedPlugin, Mode=TwoWay}"
                                   DisplayMemberPath="DisplayText"
                                   IsTextSearchEnabled="True"
@@ -610,7 +620,7 @@
                                   DropDownOpened="OnPluginComboOpened"
                                   ToolTip="{Binding [Tip.PickPlugin], Source={x:Static loc:Strings.Current}}" />
 
-                        <Button Grid.Column="1" Content="{Binding [Ctl.AddToChain], Source={x:Static loc:Strings.Current}}" Margin="6,0,0,0"
+                        <Button Grid.Column="3" Content="{Binding [Ctl.AddToChain], Source={x:Static loc:Strings.Current}}" Margin="6,0,0,0"
                                 AutomationProperties.AutomationId="WenPluginAdd"
                                 Style="{StaticResource RackMiniButton}"
                                 ToolTip="{Binding [Tip.AddToChain], Source={x:Static loc:Strings.Current}}"
@@ -641,18 +651,42 @@
                 </Grid>
             </Grid>
 
+            <!-- Persistent plugin snapshot toggle: on by default, survives restarts and reboots. -->
+            <Border Grid.Row="2" Margin="0,8,0,0" Padding="8,5" CornerRadius="4"
+                    Background="{DynamicResource WellBrush}"
+                    BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <CheckBox Grid.Column="0"
+                              AutomationProperties.AutomationId="WenAutoPersistToggle"
+                              IsChecked="{Binding AutoPersistPlugins, Mode=TwoWay}"
+                              Content="{Binding [Rack.AutoPersist], Source={x:Static loc:Strings.Current}}"
+                              FontSize="11" Foreground="{DynamicResource TextBrush}"
+                              VerticalAlignment="Center"
+                              ToolTip="{Binding [Tip.AutoPersist], Source={x:Static loc:Strings.Current}}" />
+
+                    <TextBlock Grid.Column="1" Text="{Binding AutoPersistHint}"
+                               FontSize="10" Foreground="{DynamicResource MutedTextBrush}"
+                               VerticalAlignment="Center" Margin="10,0,0,0" />
+                </Grid>
+            </Border>
+
             <!--
                 V3-4: what the last restore could not bring back. A snapshot that half-loads used
                 to look exactly like one that loaded, which is why snapshots were switched off.
                 The refusals are named here so an incomplete chain is visible, not silent.
             -->
-            <TextBlock Grid.Row="2" Text="{Binding SnapshotProblemsText}" FontSize="10"
+            <TextBlock Grid.Row="3" Text="{Binding SnapshotProblemsText}" FontSize="10"
                        Foreground="{DynamicResource WarningBrush}" Margin="0,6,0,0" TextWrapping="Wrap"
                        ToolTip="{Binding SnapshotProblemsText}"
                        Visibility="{Binding HasSnapshotProblems, Converter={StaticResource BoolToVis}}" />
 
             <!-- Status: load failures, refusals, restore results. -->
-            <TextBlock Grid.Row="3" Text="{Binding StatusText}" FontSize="10"
+            <TextBlock Grid.Row="4" Text="{Binding StatusText}" FontSize="10"
                        Foreground="{DynamicResource WarningBrush}" Margin="0,6,0,0" TextWrapping="Wrap">
                 <TextBlock.Style>
                     <Style TargetType="TextBlock">

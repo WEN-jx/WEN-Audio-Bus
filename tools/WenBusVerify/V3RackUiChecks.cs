@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using WenAudioBus.Core.Dsp;
 using WenAudioBus.Core.Dsp.Stages;
+using WenAudioBus.Core.Plugins;
 using WenAudioBus.Core.Settings;
 using WenAudioBus.ViewModels;
 
@@ -34,6 +35,10 @@ internal static class V3RackUiChecks
         yield return ADismissedSourceDoesNotComeBack();
         yield return ThePaneWidthIsKeptAndClamped();
         yield return ThePanelIsAdjustableAndSaysWhatTheListIs();
+        yield return PluginsClassifyIntoProToolsCategories();
+        yield return TwoStepPickerFiltersByCategoryAndSearch();
+        yield return AutoPersistDefaultsOnAndSurvivesRestart();
+        yield return CategoryUiAndSessionEndingAreWired();
     }
 
     /// <summary>Builds a rack over a scratch settings store with one saved chain on it.</summary>
@@ -301,6 +306,232 @@ internal static class V3RackUiChecks
 
             return problems.Count == 0
                 ? CaseVerdict.Pass("splitter, name, remove button and a bound width are all present")
+                : CaseVerdict.Fail(string.Join("; ", problems));
+        });
+
+    private static TestCase PluginsClassifyIntoProToolsCategories() => new(
+        "V3-U-MOD-005",
+        "VST3 subcategories and fallback rules classify plugins accurately",
+        CaseKind.Model,
+        "None.",
+        "Classify sample VST3 subcategories and known installed plugin names.",
+        "Real VST3 subcategories win first, DeRoom/DeReverb land in restoration rather than reverb, and every category family resolves cleanly.",
+        _ =>
+        {
+            var cases = new (string Sub, string Name, string Vendor, string File, string Expected)[]
+            {
+                ("Fx|EQ", "Mystery Box", "Acme", "Mystery.vst3", PluginCategoryClassifier.Eq),
+                ("Fx|Dynamics|Compressor", "My Comp", "Acme", "MyComp.vst3", PluginCategoryClassifier.Dynamics),
+                ("Fx|Reverb|Spatial", "Roomer", "Acme", "Roomer.vst3", PluginCategoryClassifier.Reverb),
+                ("", "DeRoomPro2", "accentize", "DeRoomPro2.vst3", PluginCategoryClassifier.Restoration),
+                ("", "Clarity Vx - DeReverb Pro Stereo", "Waves", "WaveShell.vst3", PluginCategoryClassifier.Restoration),
+                ("", "Pro-Q 3", "FabFilter", "FabFilter Pro-Q 3.vst3", PluginCategoryClassifier.Eq),
+                ("", "Pro-C 2", "FabFilter", "FabFilter Pro-C 2.vst3", PluginCategoryClassifier.Dynamics),
+                ("", "SparkVerb", "UVI", "SparkVerb.vst3", PluginCategoryClassifier.Reverb),
+                ("", "ValhallaFreqEcho", "Valhalla DSP, LLC", "ValhallaFreqEcho.vst3", PluginCategoryClassifier.Delay),
+                ("", "Scheps Omni Channel 2 Stereo", "Waves", "WaveShell.vst3", PluginCategoryClassifier.ChannelStrip),
+                ("", "Waves Tune Real-Time Stereo", "Waves", "WaveShell.vst3", PluginCategoryClassifier.Pitch),
+                ("", "Voltage Amps Guitar Stereo", "Waves", "WaveShell.vst3", PluginCategoryClassifier.Distortion),
+                ("", "ValhallaSpaceModulator", "Valhalla DSP, LLC", "ValhallaSpaceModulator.vst3", PluginCategoryClassifier.Modulation),
+                ("", "Ozone 9 Elements", "iZotope", "Ozone 9 Elements.vst3", PluginCategoryClassifier.Mastering),
+                ("", "Keyscape", "Spectrasonics", "Keyscape.vst3", PluginCategoryClassifier.Instrument),
+                ("", "Key Detector Stereo", "Waves", "WaveShell.vst3", PluginCategoryClassifier.Tools),
+                ("", "One", "FabFilter", "FabFilter One.vst3", PluginCategoryClassifier.Instrument),
+                ("", "Micro", "FabFilter", "FabFilter Micro.vst3", PluginCategoryClassifier.Modulation),
+            };
+
+            var mismatches = new List<string>();
+            foreach (var c in cases)
+            {
+                var actual = PluginCategoryClassifier.Classify(c.Sub, c.Name, c.Vendor, c.File);
+                if (!string.Equals(actual, c.Expected, StringComparison.Ordinal))
+                {
+                    mismatches.Add($"{c.Name}: got {actual}, expected {c.Expected}");
+                }
+            }
+
+            return mismatches.Count == 0
+                ? CaseVerdict.Pass($"classified all {cases.Length} plugin cases accurately")
+                : CaseVerdict.Fail(string.Join("; ", mismatches));
+        });
+
+    private static TestCase TwoStepPickerFiltersByCategoryAndSearch() => new(
+        "V3-U-MOD-006",
+        "Category-first picker and rack filter operate independently",
+        CaseKind.Model,
+        "None.",
+        "Populate a rack catalog with EQ, Reverb, and Delay entries, then select categories and search in the picker.",
+        "Each picker filters by category first and widens cleanly when searching a plugin outside that category, without mutating rack.Available or rack.SelectedCategory.",
+        ctx => WithSources(ctx, "picker-cats", (_, _, rack) =>
+        {
+            static PluginCatalogRowViewModel Row(string name, string vendor, string sub, string id)
+            {
+                var cls = new PluginClass(name, "Audio Module Class", 0, id, PluginClassKind.AudioModule, true, sub);
+                var desc = new PluginDescriptor($@"C:\Plug\{name}.vst3", $@"C:\Plug\{name}.vst3", vendor, "", "", 0, [cls]);
+                return new PluginCatalogRowViewModel(desc, cls);
+            }
+
+            rack.Available.Add(Row("Pro-Q 3", "FabFilter", "Fx|EQ", "c1"));
+            rack.Available.Add(Row("SparkVerb", "UVI", "Fx|Reverb", "c2"));
+            rack.Available.Add(Row("ValhallaFreqEcho", "Valhalla", "Fx|Delay", "c3"));
+
+            var picker = new PluginPickerViewModel(rack, PluginRackViewModel.MasterKey, "Master");
+            try
+            {
+                var reverbCat = picker.Categories.FirstOrDefault(c => c.Key == PluginCategoryClassifier.Reverb);
+                if (reverbCat is null || reverbCat.Count != 1)
+                {
+                    return CaseVerdict.Fail($"reverb category missing or wrong count: {reverbCat}");
+                }
+
+                picker.SelectedCategory = reverbCat;
+                var reverbItems = picker.Items.Cast<PluginCatalogRowViewModel>().ToList();
+                if (reverbItems.Count != 1 || reverbItems[0].DisplayName != "SparkVerb")
+                {
+                    return CaseVerdict.Fail($"expected only SparkVerb under reverb, got {string.Join(",", reverbItems.Select(x => x.DisplayName))}");
+                }
+
+                // Rack must still hold all 3 items unaffected by picker filtering.
+                if (rack.Available.Count != 3)
+                {
+                    return CaseVerdict.Fail($"rack.Available mutated to {rack.Available.Count}");
+                }
+
+                // Searching for an EQ while Reverb is selected should widen cleanly to All and find Pro-Q 3.
+                picker.FilterText = "Pro-Q";
+                var searchItems = picker.Items.Cast<PluginCatalogRowViewModel>().ToList();
+                if (searchItems.Count != 1 || searchItems[0].DisplayName != "Pro-Q 3")
+                {
+                    return CaseVerdict.Fail($"cross-category search failed: {string.Join(",", searchItems.Select(x => x.DisplayName))}");
+                }
+
+                return CaseVerdict.Pass("two-step category filter and cross-category search work independently");
+            }
+            finally
+            {
+                picker.Detach();
+            }
+        }));
+
+    private static TestCase AutoPersistDefaultsOnAndSurvivesRestart() => new(
+        "V3-U-MOD-007",
+        "Auto-persist plugins defaults on, flushes immediately, and respects manual off",
+        CaseKind.Model,
+        "A writable scratch directory.",
+        "Load a legacy v2 settings file missing AutoPersistPlugins, edit a chain, verify immediate disk flush, toggle off, and simulate a restart.",
+        "Default is true, structural edits flush immediately without waiting for the debounce timer, and manually turning AutoPersistPlugins off persists false and skips restoring chains on the next launch.",
+        ctx =>
+        {
+            var directory = Path.Combine(
+                Path.GetTempPath(),
+                "wenbusverify-v3u-persist-" + Guid.NewGuid().ToString("N")[..8]);
+
+            try
+            {
+                Directory.CreateDirectory(directory);
+                File.WriteAllText(
+                    Path.Combine(directory, SettingsStore.FileName),
+                    """{"Version":2,"StartupEnabled":true,"Apps":[],"Chains":[]}""");
+
+                using (var store = SettingsStore.Load(ctx.Dispatcher, directory))
+                using (var mix = new MixGraph(Stereo()))
+                using (var rack = new PluginRackViewModel(store, mix, (_, _) => new StageStandIn("Saved EQ")))
+                {
+                    if (!rack.AutoPersistPlugins)
+                    {
+                        return CaseVerdict.Fail("legacy v2 settings without AutoPersistPlugins did not default to true");
+                    }
+
+                    rack.RestoreChains();
+                    int savesBefore = store.SaveCount;
+                    if (!rack.Master.Chain.AddPlugin(@"C:\plugins\eq.vst3", 0))
+                    {
+                        return CaseVerdict.Fail("failed to add stand-in plugin to master chain");
+                    }
+
+                    if (store.SaveCount <= savesBefore)
+                    {
+                        return CaseVerdict.Fail("adding a plugin did not flush settings.json immediately");
+                    }
+
+                    // Turn off manually -> must flush false to disk.
+                    rack.AutoPersistPlugins = false;
+                    if (rack.AutoPersistPlugins)
+                    {
+                        return CaseVerdict.Fail("AutoPersistPlugins did not stay false");
+                    }
+                }
+
+                // Simulated restart: AutoPersistPlugins stays false and saved chains are NOT restored.
+                using (var store2 = SettingsStore.Load(ctx.Dispatcher, directory))
+                using (var mix2 = new MixGraph(Stereo()))
+                using (var rack2 = new PluginRackViewModel(store2, mix2, (_, _) => new StageStandIn("Saved EQ")))
+                {
+                    if (rack2.AutoPersistPlugins)
+                    {
+                        return CaseVerdict.Fail("manual off did not survive restart");
+                    }
+
+                    rack2.RestoreChains();
+                    if (rack2.Master.Chain.Slots.Count != 0)
+                    {
+                        return CaseVerdict.Fail($"expected 0 restored plugins when AutoPersistPlugins=false, got {rack2.Master.Chain.Slots.Count}");
+                    }
+
+                    // Turning it back on should immediately persist live chains.
+                    int beforeOn = store2.SaveCount;
+                    rack2.AutoPersistPlugins = true;
+                    if (store2.SaveCount <= beforeOn)
+                    {
+                        return CaseVerdict.Fail("re-enabling AutoPersistPlugins did not flush immediately");
+                    }
+                }
+
+                return CaseVerdict.Pass("defaults on, structural edit flushes immediately, manual off skips next restore");
+            }
+            catch (Exception ex)
+            {
+                return CaseVerdict.Fail($"unhandled {ex.GetType().Name}: {ex.Message}");
+            }
+            finally
+            {
+                try { Directory.Delete(directory, recursive: true); } catch { }
+            }
+        });
+
+    private static TestCase CategoryUiAndSessionEndingAreWired() => new(
+        "V3-U-STA-003",
+        "Category-first pickers, auto-persist toggle, and reboot flush are wired",
+        CaseKind.Static,
+        "Product source files present.",
+        "Inspect PluginPickerWindow.xaml, PluginRackPanel.xaml, and App.xaml.cs.",
+        "All three controls/hooks exist so category selection and reboot persistence are live.",
+        ctx =>
+        {
+            var picker = File.ReadAllText(Path.Combine(ctx.ProductProjectDirectory, "Views/PluginPickerWindow.xaml"));
+            var rack = File.ReadAllText(Path.Combine(ctx.ProductProjectDirectory, "Views/PluginRackPanel.xaml"));
+            var app = File.ReadAllText(Path.Combine(ctx.ProductProjectDirectory, "App.xaml.cs"));
+
+            var problems = new List<string>();
+            if (!picker.Contains("WenPluginPickerCategories", StringComparison.Ordinal))
+            {
+                problems.Add("PluginPickerWindow missing WenPluginPickerCategories");
+            }
+            if (!rack.Contains("WenPluginCategoryCombo", StringComparison.Ordinal))
+            {
+                problems.Add("PluginRackPanel missing WenPluginCategoryCombo");
+            }
+            if (!rack.Contains("WenAutoPersistToggle", StringComparison.Ordinal))
+            {
+                problems.Add("PluginRackPanel missing WenAutoPersistToggle");
+            }
+            if (!app.Contains("SessionEnding += OnSessionEnding", StringComparison.Ordinal))
+            {
+                problems.Add("App.xaml.cs missing SessionEnding flush handler");
+            }
+
+            return problems.Count == 0
+                ? CaseVerdict.Pass("two-step pickers, auto-persist toggle, and SessionEnding flush are all wired")
                 : CaseVerdict.Fail(string.Join("; ", problems));
         });
 }

@@ -34,13 +34,19 @@ internal enum PluginClassKind
 /// ask — the module took too long, or died in the asking. Null is not "no": it is "unknown", and
 /// the rack shows no tag for it rather than a wrong one.
 /// </param>
+/// <param name="SubCategories">
+/// Optional pipe-separated VST3 subcategories reported by <c>IPluginFactory2::getClassInfo2</c>
+/// (for example <c>"Fx|EQ"</c> or <c>"Fx|Dynamics|Compressor"</c>). Empty when the module only
+/// implements <c>IPluginFactory</c> or came from an older index.
+/// </param>
 internal sealed record PluginClass(
     string Name,
     string Category,
     int ClassIndex,
     string ClassId,
     PluginClassKind Kind,
-    bool? HasView = null)
+    bool? HasView = null,
+    string SubCategories = "")
 {
     /// <summary>True when the category string marks this as an audio module.</summary>
     public static PluginClassKind ClassifyCategory(string? category) =>

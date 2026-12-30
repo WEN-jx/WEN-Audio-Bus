@@ -4,8 +4,8 @@
         xmlns:loc="clr-namespace:WenAudioBus.Core.Localization"
         Title="{Binding [Label.InsertPlugin], Source={x:Static loc:Strings.Current}}"
         Icon="pack://application:,,,/WENAudioBus;component/Assets/wen.ico"
-        Width="740" Height="600"
-        MinWidth="480" MinHeight="400"
+        Width="860" Height="620"
+        MinWidth="600" MinHeight="420"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
         Background="{DynamicResource ChromeBrush}" Foreground="{DynamicResource TextBrush}"
@@ -58,55 +58,143 @@
                    Text="{Binding ScanText}" TextTrimming="CharacterEllipsis"
                    ToolTip="{Binding ScanTooltip}" />
 
-        <Grid Grid.Row="3" Margin="0,8,0,0">
-            <ListBox x:Name="PluginList"
-                     AutomationProperties.AutomationId="WenPluginPickerList"
-                     ItemsSource="{Binding Items}"
-                     SelectedItem="{Binding Selected, Mode=TwoWay}"
-                     MouseDoubleClick="OnListDoubleClick"
-                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                <ListBox.ItemContainerStyle>
-                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
-                        <Setter Property="Padding" Value="10,7" />
-                        <Setter Property="AutomationProperties.Name" Value="{Binding DisplayName}" />
-                    </Style>
-                </ListBox.ItemContainerStyle>
-                <ListBox.ItemTemplate>
-                    <DataTemplate>
-                        <StackPanel>
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="{Binding DisplayName}" FontSize="12" FontWeight="Medium"
-                                           Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis" />
-                                <TextBlock Text="{Binding EditorTagText, Mode=OneWay}" FontSize="10" Margin="8,0,0,0"
-                                           VerticalAlignment="Center"
-                                           Foreground="{DynamicResource AccentBrightBrush}" />
-                            </StackPanel>
-                            <TextBlock FontSize="10" Foreground="{DynamicResource SubTextBrush}" Margin="0,2,0,0"
-                                       TextTrimming="CharacterEllipsis">
-                                <Run Text="{Binding VendorText, Mode=OneWay}" />
-                                <Run Text="  ·  " />
-                                <Run Text="{Binding Descriptor.FileName, Mode=OneWay}" />
-                            </TextBlock>
-                        </StackPanel>
-                    </DataTemplate>
-                </ListBox.ItemTemplate>
-            </ListBox>
+        <!-- Two-step Pro Tools-style selector: Category on the left, plugin details on the right. -->
+        <Grid Grid.Row="3" Margin="0,10,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="200" />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
 
-            <TextBlock Text="{Binding EmptyHint}"
-                       Margin="16" FontSize="12" Foreground="{DynamicResource MutedTextBrush}"
-                       TextWrapping="Wrap" TextAlignment="Center"
-                       VerticalAlignment="Center" IsHitTestVisible="False">
-                <TextBlock.Style>
-                    <Style TargetType="TextBlock">
-                        <Setter Property="Visibility" Value="Collapsed" />
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding IsEmpty}" Value="True">
-                                <Setter Property="Visibility" Value="Visible" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </TextBlock.Style>
-            </TextBlock>
+            <!-- Step 1: Category -->
+            <Grid Grid.Column="0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <TextBlock Grid.Row="0" Margin="2,0,2,6" FontSize="11" FontWeight="SemiBold"
+                           Foreground="{DynamicResource SubTextBrush}"
+                           Text="{Binding [Label.Category], Source={x:Static loc:Strings.Current}}" />
+
+                <Border Grid.Row="1" Background="{DynamicResource WellBrush}"
+                        BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1"
+                        CornerRadius="6" Padding="4">
+                    <ListBox x:Name="CategoryList"
+                             AutomationProperties.AutomationId="WenPluginPickerCategories"
+                             ItemsSource="{Binding Categories}"
+                             SelectedItem="{Binding SelectedCategory, Mode=TwoWay}"
+                             Background="Transparent" BorderThickness="0"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             ToolTip="{Binding [Tip.CategoryPick], Source={x:Static loc:Strings.Current}}">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                <Setter Property="Padding" Value="8,6" />
+                                <Setter Property="AutomationProperties.Name" Value="{Binding Label}" />
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="{Binding Label}" FontSize="12"
+                                               Foreground="{DynamicResource TextBrush}"
+                                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="1" Text="{Binding Count}" FontSize="10.5"
+                                               Style="{StaticResource TabularMonoText}"
+                                               Foreground="{DynamicResource MutedTextBrush}"
+                                               Margin="8,0,0,0" VerticalAlignment="Center" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Border>
+            </Grid>
+
+            <!-- Vertical divider -->
+            <Border Grid.Column="1" Width="1" Margin="0,24,0,0"
+                    Background="{DynamicResource DividerBrush}" HorizontalAlignment="Center" />
+
+            <!-- Step 2: Detailed plugin list -->
+            <Grid Grid.Column="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <TextBlock Grid.Row="0" Margin="2,0,2,6" FontSize="11" FontWeight="SemiBold"
+                           Foreground="{DynamicResource SubTextBrush}"
+                           Text="{Binding DetailHeaderText}" TextTrimming="CharacterEllipsis" />
+
+                <Grid Grid.Row="1">
+                    <ListBox x:Name="PluginList"
+                             AutomationProperties.AutomationId="WenPluginPickerList"
+                             ItemsSource="{Binding Items}"
+                             SelectedItem="{Binding Selected, Mode=TwoWay}"
+                             MouseDoubleClick="OnListDoubleClick"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                <Setter Property="Padding" Value="10,7" />
+                                <Setter Property="AutomationProperties.Name" Value="{Binding DisplayName}" />
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel Grid.Column="0">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Binding DisplayName}" FontSize="12" FontWeight="Medium"
+                                                       Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding EditorTagText, Mode=OneWay}" FontSize="10" Margin="8,0,0,0"
+                                                       VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource AccentBrightBrush}" />
+                                        </StackPanel>
+                                        <TextBlock FontSize="10" Foreground="{DynamicResource SubTextBrush}" Margin="0,2,0,0"
+                                                   TextTrimming="CharacterEllipsis">
+                                            <Run Text="{Binding VendorText, Mode=OneWay}" />
+                                            <Run Text="  ·  " />
+                                            <Run Text="{Binding Descriptor.FileName, Mode=OneWay}" />
+                                        </TextBlock>
+                                    </StackPanel>
+
+                                    <Border Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0"
+                                            Padding="7,2" CornerRadius="4"
+                                            Background="{DynamicResource WellBrush}"
+                                            BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1">
+                                        <TextBlock Text="{Binding CategoryText, Mode=OneWay}" FontSize="10"
+                                                   Foreground="{DynamicResource SubTextBrush}" />
+                                    </Border>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+
+                    <TextBlock Text="{Binding EmptyHint}"
+                               Margin="16" FontSize="12" Foreground="{DynamicResource MutedTextBrush}"
+                               TextWrapping="Wrap" TextAlignment="Center"
+                               VerticalAlignment="Center" IsHitTestVisible="False">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsEmpty}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Grid>
+            </Grid>
         </Grid>
 
         <TextBlock Grid.Row="4" Margin="0,8,0,0" FontSize="10.5" Foreground="{DynamicResource WarningBrush}"

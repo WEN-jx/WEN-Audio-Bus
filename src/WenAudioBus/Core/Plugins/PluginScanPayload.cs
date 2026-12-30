@@ -50,7 +50,9 @@ internal sealed record PluginScanPayload(
             descriptor?.VendorEmail,
             descriptor?.FactoryFlags ?? 0,
             descriptor?.Classes
-                .Select(c => new PluginScanClassPayload(c.Name, c.Category, c.ClassIndex, c.ClassId))
+                .Select(c => new PluginScanClassPayload(
+                    c.Name, c.Category, c.ClassIndex, c.ClassId,
+                    string.IsNullOrEmpty(c.SubCategories) ? null : c.SubCategories))
                 .ToList(),
             entry.Failure);
 
@@ -93,8 +95,13 @@ internal sealed record PluginScanPayload(
         }
 
         var classes = payload.Classes
-            .Select(c => new PluginClass(c.Name, c.Category, c.ClassIndex, c.ClassId,
-                                         PluginClass.ClassifyCategory(c.Category)))
+            .Select(c => new PluginClass(
+                c.Name,
+                c.Category,
+                c.ClassIndex,
+                c.ClassId,
+                PluginClass.ClassifyCategory(c.Category),
+                SubCategories: c.SubCategories ?? string.Empty))
             .ToList();
 
         entry = new PluginScanEntry(
@@ -118,7 +125,8 @@ internal sealed record PluginScanClassPayload(
     string Name,
     string Category,
     int ClassIndex,
-    string ClassId);
+    string ClassId,
+    string? SubCategories = null);
 
 /// <summary>
 /// The second line a scan probe prints: which audio classes created an editor view.
