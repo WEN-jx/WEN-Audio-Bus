@@ -197,6 +197,9 @@ internal sealed class Vst3ProcessorInstance
     /// <summary>Why the last view request failed, when it did.</summary>
     public string? ViewFailure { get; private set; }
 
+    /// <summary>Raised on control/UI threads when the plugin reports an edit or state change.</summary>
+    public Action? StateChanged { get; set; }
+
     /// <summary>Whether the processor is currently configured and able to run.</summary>
     public bool IsReady => _configured && !_disposed;
 
@@ -464,8 +467,13 @@ internal sealed class Vst3ProcessorInstance
 
         // An edit made in the plugin's own window reaches the sound the same way one made in the
         // parameter list does: the value goes on the block queue. Without this the plugin's window
-        // is a control that only the plugin can hear.
-        handler.Edited = (id, value) => _parameterChanges.Add(id, value);
+        // is a control that only the plugin can hear. It also marks the preset dirty for timely save.
+        handler.Edited = (id, value) =>
+        {
+            _parameterChanges.Add(id, value);
+            StateChanged?.Invoke();
+        };
+        handler.StateChanged = () => StateChanged?.Invoke();
 
         try
         {
@@ -1082,40 +1090,157 @@ internal sealed class Vst3ProcessorInstance
     /// Returns null when there is no controller or the plugin does not serialise, which is a
     /// normal outcome. Control-plane only: this allocates the whole preset in one array.
     /// </remarks>
+    private static readonly byte[] StateEnvelopeMagic = "WEN3ST\0\x01"u8.ToArray();
+
+    /// <summary>
+    /// Captures both component (processor) and edit-controller state into a self-describing envelope.
+    /// </summary>
+    /// <remarks>
+    /// Many VST3 plugins store their authoritative parameters in <c>IComponent::getState</c> while
+    /// <c>IEditController::getState</c> is empty or UI-only. Wrapping both halves separately keeps
+    /// single- and dual-component plugins accurate without changing any outer snapshot or bridge schema.
+    /// </remarks>
     public byte[]? CaptureControllerState()
     {
         lock (_gate)
         {
-            if (_disposed || _controller == IntPtr.Zero)
+            if (_disposed || (_controller == IntPtr.Zero && _component == IntPtr.Zero))
             {
                 return null;
             }
 
-            using var stream = new ManagedStateStream();
-            var getState = Vst3Vtable.Function<ControllerGetStateFn>(_controller, 7);
+            byte[]? compState = null;
+            if (_component != IntPtr.Zero)
+            {
+                try
+                {
+                    using var compStream = new ManagedStateStream();
+                    var getCompState = Vst3Vtable.Function<ComponentGetStateFn>(_component, 13);
+                    if (getCompState(_component, compStream.Pointer) == Vst3Vtable.SOk)
+                    {
+                        var bytes = compStream.ToArray();
+                        if (bytes.Length > 0)
+                        {
+                            compState = bytes;
+                        }
+                    }
+                }
+                catch (Exception)
+                {
+                    compState = null;
+                }
+            }
 
-            if (getState(_controller, stream.Pointer) != Vst3Vtable.SOk)
+            byte[]? ctrlState = null;
+            if (_controller != IntPtr.Zero && (_controller != _component || compState is null))
+            {
+                try
+                {
+                    using var ctrlStream = new ManagedStateStream();
+                    var getCtrlState = Vst3Vtable.Function<ControllerGetStateFn>(_controller, 7);
+                    if (getCtrlState(_controller, ctrlStream.Pointer) == Vst3Vtable.SOk)
+                    {
+                        var bytes = ctrlStream.ToArray();
+                        if (bytes.Length > 0)
+                        {
+                            ctrlState = bytes;
+                        }
+                    }
+                }
+                catch (Exception)
+                {
+                    ctrlState = null;
+                }
+            }
+
+            if (compState is null && ctrlState is null)
             {
                 return null;
             }
 
-            var payload = stream.ToArray();
-            return payload.Length == 0 ? null : payload;
+            int compLen = compState?.Length ?? 0;
+            int ctrlLen = ctrlState?.Length ?? 0;
+            var packed = new byte[StateEnvelopeMagic.Length + 8 + compLen + ctrlLen];
+            var span = packed.AsSpan();
+            StateEnvelopeMagic.CopyTo(span);
+            BitConverter.TryWriteBytes(span[8..12], compLen);
+            BitConverter.TryWriteBytes(span[12..16], ctrlLen);
+            int offset = 16;
+            if (compState is not null)
+            {
+                compState.CopyTo(span[offset..]);
+                offset += compLen;
+            }
+
+            if (ctrlState is not null)
+            {
+                ctrlState.CopyTo(span[offset..]);
+            }
+
+            return packed;
         }
     }
 
     /// <summary>
-    /// Restores a previously captured state into both halves of the plugin.
+    /// Restores a previously captured state envelope (or legacy raw blob) into both halves of the plugin.
     /// </summary>
     /// <remarks>
-    /// The controller is loaded first and the processor second: the processor has to be given the
-    /// same preset the controller holds, or the audible result and the displayed controls diverge.
+    /// Follows the VST3 contract for envelope snapshots: component state first, then
+    /// <c>IEditController::setComponentState</c> for separate controllers so UI knobs stay aligned,
+    /// then controller state if present.
     /// </remarks>
     public bool RestoreControllerState(byte[]? state)
     {
         lock (_gate)
         {
-            if (_disposed || _controller == IntPtr.Zero || state is null || state.Length == 0)
+            if (_disposed || state is null || state.Length == 0
+                || (_controller == IntPtr.Zero && _component == IntPtr.Zero))
+            {
+                return false;
+            }
+
+            if (TryUnpackStateEnvelope(state, out var compState, out var ctrlState))
+            {
+                bool anyOk = false;
+
+                if (compState.Length > 0)
+                {
+                    if (_component != IntPtr.Zero)
+                    {
+                        using var compStream = new ManagedStateStream(compState);
+                        var setCompState = Vst3Vtable.Function<ComponentSetStateFn>(_component, 12);
+                        if (setCompState(_component, compStream.Pointer) == Vst3Vtable.SOk)
+                        {
+                            anyOk = true;
+                        }
+                    }
+
+                    if (_controller != IntPtr.Zero && _controller != _component)
+                    {
+                        using var syncStream = new ManagedStateStream(compState);
+                        var setComponentState = Vst3Vtable.Function<ControllerSetComponentStateFn>(_controller, 5);
+                        if (setComponentState(_controller, syncStream.Pointer) == Vst3Vtable.SOk)
+                        {
+                            anyOk = true;
+                        }
+                    }
+                }
+
+                if (ctrlState.Length > 0 && _controller != IntPtr.Zero)
+                {
+                    using var ctrlStream = new ManagedStateStream(ctrlState);
+                    var setCtrlState = Vst3Vtable.Function<ControllerSetStateFn>(_controller, 6);
+                    if (setCtrlState(_controller, ctrlStream.Pointer) == Vst3Vtable.SOk)
+                    {
+                        anyOk = true;
+                    }
+                }
+
+                return anyOk;
+            }
+
+            // Legacy raw blob compatibility (captured before WEN3ST envelope existed).
+            if (_controller == IntPtr.Zero)
             {
                 return false;
             }
@@ -1137,6 +1262,36 @@ internal sealed class Vst3ProcessorInstance
 
             return true;
         }
+    }
+
+    private static bool TryUnpackStateEnvelope(byte[] raw, out byte[] componentState, out byte[] controllerState)
+    {
+        componentState = Array.Empty<byte>();
+        controllerState = Array.Empty<byte>();
+
+        if (raw.Length < 16 || !raw.AsSpan(0, StateEnvelopeMagic.Length).SequenceEqual(StateEnvelopeMagic))
+        {
+            return false;
+        }
+
+        int compLen = BitConverter.ToInt32(raw, 8);
+        int ctrlLen = BitConverter.ToInt32(raw, 12);
+        if (compLen < 0 || ctrlLen < 0 || (long)16 + compLen + ctrlLen != raw.Length)
+        {
+            return false;
+        }
+
+        if (compLen > 0)
+        {
+            componentState = raw.AsSpan(16, compLen).ToArray();
+        }
+
+        if (ctrlLen > 0)
+        {
+            controllerState = raw.AsSpan(16 + compLen, ctrlLen).ToArray();
+        }
+
+        return true;
     }
 
     private void SyncControllerToProcessorCore()
@@ -1209,8 +1364,13 @@ internal sealed class Vst3ProcessorInstance
 
             // The handler is the host's object: the plugin must not be left holding a pointer into
             // memory this instance is about to free.
-            _componentHandler?.Dispose();
-            _componentHandler = null;
+            if (_componentHandler is not null)
+            {
+                _componentHandler.Edited = null;
+                _componentHandler.StateChanged = null;
+                _componentHandler.Dispose();
+                _componentHandler = null;
+            }
 
             // The context is handed to initialize and may still be held by either half.
             _hostContext?.Dispose();

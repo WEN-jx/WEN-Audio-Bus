@@ -109,6 +109,12 @@ internal sealed class ManagedComponentHandler : IDisposable
     /// </remarks>
     public Action<uint, double>? Edited { get; set; }
 
+    /// <summary>
+    /// Called when the plugin reports a parameter edit completed or a restart that may change state,
+    /// so the host can capture and persist the updated preset promptly.
+    /// </summary>
+    public Action? StateChanged { get; set; }
+
     private static ManagedComponentHandler FromSelf(IntPtr self)
     {
         var handle = Marshal.ReadIntPtr(self, IntPtr.Size);
@@ -162,9 +168,35 @@ internal sealed class ManagedComponentHandler : IDisposable
         return Vst3Vtable.SOk;
     }
 
-    private int OnEndEdit(IntPtr self, uint id) => Vst3Vtable.SOk;
+    private int OnEndEdit(IntPtr self, uint id)
+    {
+        var handler = FromSelf(self);
+        try
+        {
+            handler.StateChanged?.Invoke();
+        }
+        catch (Exception)
+        {
+            // A plugin's window must not see a managed exception leave its own callback.
+        }
 
-    private int OnRestartComponent(IntPtr self, int flags) => Vst3Vtable.SOk;
+        return Vst3Vtable.SOk;
+    }
+
+    private int OnRestartComponent(IntPtr self, int flags)
+    {
+        var handler = FromSelf(self);
+        try
+        {
+            handler.StateChanged?.Invoke();
+        }
+        catch (Exception)
+        {
+            // A plugin's window must not see a managed exception leave its own callback.
+        }
+
+        return Vst3Vtable.SOk;
+    }
 
     public void Dispose()
     {

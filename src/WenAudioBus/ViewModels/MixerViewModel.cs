@@ -1055,11 +1055,12 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
         Raise(nameof(HasOtherApps));
         Raise(nameof(CompactIsTruncated));
 
-        // The rack's rows follow the same channels, so a track exists for exactly the applications
-        // the mixer is showing. Rows are added but never removed: an application going quiet is not
-        // a reason to throw away a chain the user built. The state words are re-raised on the same
-        // tick, which is why the rack needs no timer of its own.
-        Plugins.SyncTracks(mixer.Select(row => (row.Key, row.DisplayName)));
+        // The rack's source list shows strictly applications that are actively outputting audio right
+        // now — no lingering inactive apps and no quiet restored rows. Quiet chains stay loaded in the
+        // rack's backing collection and mix graph so their plugins and parameters are never lost.
+        Plugins.SyncTracks(mixer
+            .Where(row => row.IsPlaying)
+            .Select(row => (row.Key, row.DisplayName)));
         Plugins.RefreshEngineStates();
         RefreshChainSummaries();
 

@@ -312,6 +312,11 @@ public partial class PluginRackPanel : UserControl
 
     private void CloseEmbeddedEditor()
     {
+        if (_embeddedSlot is not null)
+        {
+            Rack?.CaptureSoon();
+        }
+
         if (EditorSurface.Child is PluginSurfaceHost surface)
         {
             // Clearing the child runs DestroyWindowCore, which asks the child process to take the

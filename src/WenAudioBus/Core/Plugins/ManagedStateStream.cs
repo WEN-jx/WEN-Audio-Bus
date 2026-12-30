@@ -48,6 +48,7 @@ internal sealed class ManagedStateStream : IDisposable
     private GCHandle _selfHandle;
 
     private byte[] _buffer;
+    private long _length;
     private long _position;
     private bool _disposed;
 
@@ -55,6 +56,7 @@ internal sealed class ManagedStateStream : IDisposable
     public ManagedStateStream(byte[]? initial = null)
     {
         _buffer = initial?.ToArray() ?? Array.Empty<byte>();
+        _length = _buffer.LongLength;
         _position = 0;
 
         _queryInterface = OnQueryInterface;
@@ -94,13 +96,13 @@ internal sealed class ManagedStateStream : IDisposable
     public IntPtr Pointer => _object;
 
     /// <summary>How many bytes the stream currently holds.</summary>
-    public long Length => _buffer.LongLength;
+    public long Length => _length;
 
     /// <summary>The current read/write cursor.</summary>
     public long Position => _position;
 
-    /// <summary>A copy of everything written so far.</summary>
-    public byte[] ToArray() => _buffer.ToArray();
+    /// <summary>A copy of everything written so far, excluding over-allocated capacity.</summary>
+    public byte[] ToArray() => _length <= 0 ? Array.Empty<byte>() : _buffer.AsSpan(0, (int)_length).ToArray();
 
     private static ManagedStateStream FromSelf(IntPtr self)
     {
@@ -141,7 +143,7 @@ internal sealed class ManagedStateStream : IDisposable
     private int OnRead(IntPtr self, IntPtr destination, int numBytes, IntPtr numBytesRead)
     {
         var stream = FromSelf(self);
-        long available = stream._buffer.LongLength - stream._position;
+        long available = stream._length - stream._position;
         int count = (int)Math.Clamp(available, 0, numBytes);
 
         if (count > 0)
@@ -181,6 +183,10 @@ internal sealed class ManagedStateStream : IDisposable
 
         Marshal.Copy(source, stream._buffer, (int)stream._position, numBytes);
         stream._position = end;
+        if (end > stream._length)
+        {
+            stream._length = end;
+        }
 
         if (numBytesWritten != IntPtr.Zero)
         {
@@ -198,7 +204,7 @@ internal sealed class ManagedStateStream : IDisposable
         {
             SeekSet => position,
             SeekCurrent => stream._position + position,
-            SeekEnd => stream._buffer.LongLength + position,
+            SeekEnd => stream._length + position,
             _ => stream._position,
         };
 
@@ -245,6 +251,7 @@ internal sealed class ManagedStateStream : IDisposable
         Marshal.FreeHGlobal(_vtable);
         Marshal.FreeHGlobal(_object);
         _buffer = Array.Empty<byte>();
+        _length = 0;
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]

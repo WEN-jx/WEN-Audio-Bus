@@ -120,7 +120,8 @@ internal sealed class RackTrackViewModel : INotifyPropertyChanged
         Func<float>? readBalance = null,
         Action<float>? writeBalance = null,
         Func<bool>? readSolo = null,
-        Action<bool>? writeSolo = null)
+        Action<bool>? writeSolo = null,
+        Action? parameterChanged = null)
     {
         Key = key ?? throw new ArgumentNullException(nameof(key));
         _displayName = ReadableName(Key, displayName);
@@ -143,7 +144,8 @@ internal sealed class RackTrackViewModel : INotifyPropertyChanged
             createStage,
             changed,
             openEditor,
-            closeEditor);
+            closeEditor,
+            parameterChanged);
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -483,8 +485,9 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     /// </summary>
     private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
 
-    private bool _gainCapturePosted;
+    private int _gainCapturePosted;
     private float _outputAmount;
+    private HashSet<string> _liveKeys = new(StringComparer.Ordinal);
 
     /// <summary>How the balance verdict is obtained. Null means metering is not wired up.</summary>
     /// <remarks>
@@ -528,9 +531,11 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
             OpenEditorFor(MasterKey),
             CloseEditorFor(MasterKey),
             () => _mix.MasterGain,
-            SetMasterGain);
+            SetMasterGain,
+            parameterChanged: CaptureSoon);
 
         Chains = new ObservableCollection<RackTrackViewModel>();
+        VisibleChains = new ObservableCollection<RackTrackViewModel>();
         Available = new ObservableCollection<PluginCatalogRowViewModel>();
 
         // One preset library for the whole rack, next to the settings like the index. It is built
@@ -542,6 +547,7 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
         // The master bus is always the last row: it is the one chain that exists whether or not any
         // application is playing, so it is also the one a first-time user can add a plugin to.
         Chains.Add(_master);
+        VisibleChains.Add(_master);
         _selectedChain = _master;
     }
 
@@ -585,8 +591,15 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     /// <summary>The problems as one line, for a status strip.</summary>
     public string SnapshotProblemsText => string.Join("；", SnapshotProblems);
 
-    /// <summary>Every editable chain: the application tracks, then the master bus.</summary>
+    /// <summary>Every editable chain in memory (including quiet restored tracks), then the master bus.</summary>
     public ObservableCollection<RackTrackViewModel> Chains { get; }
+
+    /// <summary>
+    /// The chains shown in the rack's source list: strictly applications outputting audio right now,
+    /// followed by the master bus. Quiet and previously-seen tracks remain loaded in <see cref="Chains"/>
+    /// so their plugins and parameters are never discarded.
+    /// </summary>
+    public ObservableCollection<RackTrackViewModel> VisibleChains { get; }
 
     /// <summary>Every audio module the last scan found.</summary>
     public ObservableCollection<PluginCatalogRowViewModel> Available { get; }
@@ -1084,6 +1097,7 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     /// </remarks>
     public void SyncTracks(IEnumerable<(string Key, string Name)> live)
     {
+        var previouslyLive = _liveKeys;
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var names = new Dictionary<string, string>(StringComparer.Ordinal);
         bool refused = false;
@@ -1105,6 +1119,8 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
             refused |= !EnsureTrack(key, name);
         }
 
+        _liveKeys = seen;
+
         foreach (var track in _tracks.Values)
         {
             // The fresh name is passed through, not the row's own: a row has to follow an application
@@ -1118,12 +1134,59 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
             track.MarkLive(name, seen.Contains(track.Key));
         }
 
+        SyncVisibleChains(seen);
+
+        if (_selectedChain is { IsMaster: false } selected
+            && previouslyLive.Contains(selected.Key)
+            && !seen.Contains(selected.Key))
+        {
+            SelectedChain = _master;
+        }
+
         if (refused)
         {
             StatusText = $"the mix is limited to {_mix.MaxTracks} tracks";
         }
 
         Raise(nameof(GraphText));
+    }
+
+    private void SyncVisibleChains(HashSet<string> liveKeys)
+    {
+        bool changed = false;
+
+        for (int i = VisibleChains.Count - 1; i >= 0; i--)
+        {
+            var row = VisibleChains[i];
+            if (!row.IsMaster && !liveKeys.Contains(row.Key))
+            {
+                VisibleChains.RemoveAt(i);
+                changed = true;
+            }
+        }
+
+        foreach (var row in Chains)
+        {
+            if (row.IsMaster || !liveKeys.Contains(row.Key) || VisibleChains.Contains(row))
+            {
+                continue;
+            }
+
+            int masterIndex = VisibleChains.IndexOf(_master);
+            VisibleChains.Insert(masterIndex < 0 ? VisibleChains.Count : masterIndex, row);
+            changed = true;
+        }
+
+        if (!VisibleChains.Contains(_master))
+        {
+            VisibleChains.Add(_master);
+            changed = true;
+        }
+
+        if (changed)
+        {
+            Raise(nameof(SourceCount));
+        }
     }
 
     /// <summary>
@@ -1327,8 +1390,7 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     {
         ArgumentNullException.ThrowIfNull(plugin);
 
-        var track = Chains.FirstOrDefault(c =>
-            string.Equals(c.Key, key, StringComparison.OrdinalIgnoreCase));
+        var track = FindRow(key);
 
         if (track is null)
         {
@@ -1416,10 +1478,12 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     /// <summary>Re-reads every chain and re-raises the figures the panel shows.</summary>
     public void RefreshChains()
     {
-        foreach (var chain in Chains)
+        foreach (var chain in _tracks.Values)
         {
             chain.Chain.Reload();
         }
+
+        _master.Chain.Reload();
 
         Raise(nameof(AlignmentText));
         Raise(nameof(GraphText));
@@ -1495,7 +1559,7 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     }
 
     private bool RestoreChainsCore()
-        => RestoreChains(_settings.Settings.Chains, _settings.Settings.Output);
+        => RestoreChains(_settings.Settings.Chains, _settings.Settings.Output, _settings.Settings);
 
     /// <summary>
     /// The plugin half of a named mixer snapshot: rebuilds the chains, then hands them to the
@@ -1507,7 +1571,7 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     /// plugin cannot be rebuilt, and that has to behave identically either way.
     /// </remarks>
     internal bool ApplyMixerSnapshot(IReadOnlyList<PluginChainSnapshot> chains, OutputSnapshot output)
-        => RestoreChains(chains, output);
+        => RestoreChains(chains, output, blob: null);
 
     /// <summary>
     /// Announces that a plugin's own state changed from outside the chain's own edits.
@@ -1526,7 +1590,10 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     /// <summary>Reads the output compressor right now, for a named snapshot.</summary>
     internal OutputSnapshot CaptureOutputNow() => _snapshots.CaptureOutputSnapshot(_mix);
 
-    private bool RestoreChains(IReadOnlyList<PluginChainSnapshot> saved, OutputSnapshot output)
+    private bool RestoreChains(
+        IReadOnlyList<PluginChainSnapshot> saved,
+        OutputSnapshot output,
+        WenSettings? blob = null)
     {
         if (saved.Count == 0)
         {
@@ -1591,8 +1658,9 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
             }
         }
 
-        _snapshots.ApplySnapshot(_mix, saved, output);
+        _snapshots.ApplySnapshot(_mix, saved, output, blob);
         _mix.Replan();
+        SyncVisibleChains(_liveKeys);
 
         // The strength knob is not stored, so it is re-derived from the restored parameters.
         _outputAmount = AmountFromThreshold(_mix.OutputCompressor.ThresholdDb);
@@ -1730,8 +1798,10 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
         }
 
         _dismissed.Add(row.Key);
+        _liveKeys.Remove(row.Key);
         _tracks.Remove(row.Key);
         Chains.Remove(row);
+        VisibleChains.Remove(row);
         _mix.RemoveTrack(row.Key);
 
         var saved = _settings.Settings.Chains;
@@ -1758,8 +1828,8 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
         return true;
     }
 
-    /// <summary>How many sources the list is showing, Master excluded.</summary>
-    public int SourceCount => Chains.Count - (Chains.Contains(_master) ? 1 : 0);
+    /// <summary>How many active sources the visible list is showing, Master excluded.</summary>
+    public int SourceCount => VisibleChains.Count - (VisibleChains.Contains(_master) ? 1 : 0);
 
     /// <summary>
     /// The width the user has dragged the source list to, in pixels.
@@ -1904,13 +1974,22 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
             () => track.Balance,
             value => track.Balance = value,
             () => track.IsSoloed,
-            value => track.IsSoloed = value);
+            value => track.IsSoloed = value,
+            parameterChanged: CaptureSoon);
 
-        row.MarkLive(displayName, true);
+        bool isLive = _liveKeys.Contains(key);
+        row.MarkLive(displayName, isLive);
         _tracks[key] = row;
 
         int masterIndex = Chains.IndexOf(_master);
         Chains.Insert(masterIndex < 0 ? Chains.Count : masterIndex, row);
+
+        if (isLive)
+        {
+            int visibleMasterIndex = VisibleChains.IndexOf(_master);
+            VisibleChains.Insert(visibleMasterIndex < 0 ? VisibleChains.Count : visibleMasterIndex, row);
+            Raise(nameof(SourceCount));
+        }
 
         Raise(nameof(ChainCount));
         Raise(nameof(GraphText));
@@ -2013,6 +2092,7 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
         _plugins ??= new Vst3PluginManager();
 
         var stage = _plugins.Load(descriptor, descriptor.Classes[classIndex]);
+        stage.StateChanged = CaptureSoon;
         if (!stage.HasInstance)
         {
             _loadFailure = stage.Failure ?? "the plugin could not be loaded";
@@ -2083,19 +2163,23 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
     /// per frame and capturing a preset on every frame would spend the whole gesture reading plugin
     /// state.
     /// </remarks>
-    private void CaptureSoon()
+    internal void CaptureSoon()
     {
         if (!SnapshotsEnabled
-            || _disposed || _updating || !_readyToCapture || _gainCapturePosted
+            || _disposed || _updating || !_readyToCapture
             || _dispatcher.HasShutdownStarted)
         {
             return;
         }
 
-        _gainCapturePosted = true;
+        if (Interlocked.Exchange(ref _gainCapturePosted, 1) != 0)
+        {
+            return;
+        }
+
         _dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
         {
-            _gainCapturePosted = false;
+            Volatile.Write(ref _gainCapturePosted, 0);
 
             if (_disposed || _updating || !_readyToCapture)
             {
@@ -2238,6 +2322,7 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
 
         if (_editors.Remove(instanceKey, out var host))
         {
+            CaptureSoon();
             host.Dispose();
         }
     };

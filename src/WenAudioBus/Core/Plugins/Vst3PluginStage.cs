@@ -131,6 +131,9 @@ internal sealed class Vst3PluginStage : DspStage, IDisposable, IBypassableStage,
     /// <inheritdoc />
     public override int BufferCount => _interleavedIn.Length > 0 ? 2 : 0;
 
+    /// <summary>Raised when the attached plugin instance reports a parameter or preset change.</summary>
+    public Action? StateChanged { get; set; }
+
     /// <summary>Whether a live native instance is currently attached.</summary>
     public bool HasInstance => _instance is not null;
 
@@ -221,11 +224,17 @@ internal sealed class Vst3PluginStage : DspStage, IDisposable, IBypassableStage,
     {
         ArgumentNullException.ThrowIfNull(instance);
         _instance = instance;
+        instance.StateChanged = () => StateChanged?.Invoke();
     }
 
     /// <summary>Detaches the instance without touching it. Used when the manager takes it back.</summary>
     public void Detach()
     {
+        if (_instance is not null)
+        {
+            _instance.StateChanged = null;
+        }
+
         _instance = null;
         _latencyKnown = false;
         _latencySamples = 0;
@@ -505,6 +514,11 @@ internal sealed class Vst3PluginStage : DspStage, IDisposable, IBypassableStage,
     /// </summary>
     public override void Dispose()
     {
+        if (_instance is not null)
+        {
+            _instance.StateChanged = null;
+        }
+
         _instance = null;
         Release();
     }

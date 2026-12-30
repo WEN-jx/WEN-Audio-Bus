@@ -309,7 +309,7 @@
                     <Border Grid.Row="1" Background="{DynamicResource WellBrush}"
                             BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1"
                             CornerRadius="6" Padding="4">
-                        <ListBox ItemsSource="{Binding Chains}"
+                        <ListBox ItemsSource="{Binding VisibleChains}"
                                  SelectedItem="{Binding SelectedChain, Mode=TwoWay}"
                                  ItemTemplate="{StaticResource RackChainTemplate}"
                                  Style="{StaticResource RackChainList}" />

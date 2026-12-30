@@ -467,6 +467,7 @@ internal sealed class PluginChainViewModel : INotifyPropertyChanged
     private readonly DspEngine? _engine;
     private readonly Func<string, int, DspStage?> _createStage;
     private readonly Action? _changed;
+    private readonly Action? _parameterChanged;
     private readonly Action<string>? _openEditor;
     private readonly Action<string>? _closeEditor;
 
@@ -480,13 +481,15 @@ internal sealed class PluginChainViewModel : INotifyPropertyChanged
         Func<string, int, DspStage?> createStage,
         Action? changed = null,
         Action<string>? openEditor = null,
-        Action<string>? closeEditor = null)
+        Action<string>? closeEditor = null,
+        Action? parameterChanged = null)
     {
         Title = title;
         _chain = chain ?? throw new ArgumentNullException(nameof(chain));
         _engine = engine;
         _createStage = createStage ?? throw new ArgumentNullException(nameof(createStage));
         _changed = changed;
+        _parameterChanged = parameterChanged;
         _openEditor = openEditor;
         _closeEditor = closeEditor;
 
@@ -798,6 +801,7 @@ internal sealed class PluginChainViewModel : INotifyPropertyChanged
             var row = Slots.FirstOrDefault(s => s.InstanceKey == slot.InstanceKey);
             row?.Parameters.FirstOrDefault(p => p.Id == id)?.RefreshValue(actual);
             Raise(nameof(TotalLatencyFrames));
+            _parameterChanged?.Invoke();
         }
     }
 
