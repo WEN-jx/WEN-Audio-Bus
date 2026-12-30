@@ -3,27 +3,15 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:loc="clr-namespace:WenAudioBus.Core.Localization"
         Title="{Binding [Mixer.Snapshots], Source={x:Static loc:Strings.Current}}"
-        Width="720" Height="520"
-        MinWidth="520" MinHeight="380"
+        Icon="pack://application:,,,/WENAudioBus;component/Assets/wen.ico"
+        Width="740" Height="540"
+        MinWidth="540" MinHeight="400"
         WindowStartupLocation="CenterScreen"
         ShowInTaskbar="False"
         Background="{DynamicResource ChromeBrush}" Foreground="{DynamicResource TextBrush}"
         AutomationProperties.AutomationId="WenMixerSnapshots">
 
-    <!--
-        The named mixer snapshots.
-
-        Two layers exist on purpose. The settings already remember whatever the mixer was when the
-        process ended, and that is the right thing to restore on startup — but it is a crash record,
-        not something to call on purpose. These are the ones the user names: "recording", "call",
-        "quiet evening". Recalling one puts back the faders, the session levels, the plugin chains
-        with their real parameters, and the output compressor, in that order, and says plainly
-        whichever of those it could not do.
-
-        The library is the mixer's own, so the compact panel and the full mixer see the same shelf
-        and the same rows. Nothing here copies the mixer.
-    -->
-    <Grid Margin="16">
+    <Grid Margin="18">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -32,63 +20,67 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <StackPanel Grid.Row="0">
-            <TextBlock Text="{Binding [Mixer.Snapshots], Source={x:Static loc:Strings.Current}}" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
-            <TextBlock FontSize="10.5" Foreground="{DynamicResource SubTextBrush}" Margin="0,3,0,0" TextWrapping="Wrap">
-                保存的是推子、会话音量、插件链与插件的真实参数，以及输出压缩器。调用时按这个顺序恢复，
-                缺哪一部分会明说，不会因为一个插件装不回来就放弃其它部分。
-            </TextBlock>
-        </StackPanel>
+        <Grid Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Image Grid.Column="0" Source="pack://application:,,,/WENAudioBus;component/Assets/wen.ico" Width="24" Height="24"
+                   RenderOptions.BitmapScalingMode="HighQuality" Margin="0,2,10,0" VerticalAlignment="Top" />
+            <StackPanel Grid.Column="1">
+                <TextBlock Text="{Binding [Mixer.Snapshots], Source={x:Static loc:Strings.Current}}" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
+                <TextBlock FontSize="11" Foreground="{DynamicResource SubTextBrush}" Margin="0,3,0,0" TextWrapping="Wrap"
+                           Text="{Binding [Snapshots.Description], Source={x:Static loc:Strings.Current}}" />
+            </StackPanel>
+        </Grid>
 
-        <ListBox Grid.Row="1" Margin="0,12,0,0" x:Name="List"
-                 AutomationProperties.AutomationId="WenSnapshotList"
-                 Style="{StaticResource RackChainList}"
-                 ItemsSource="{Binding Items, Mode=OneWay}"
-                 SelectedItem="{Binding Selected, Mode=TwoWay}"
-                 SelectionChanged="OnSelectionChanged">
-            <ListBox.ItemTemplate>
-                <DataTemplate>
-                    <Grid Margin="2,3">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
+        <Border Grid.Row="1" Margin="0,14,0,0" CornerRadius="6" Padding="4"
+                Background="{DynamicResource WellBrush}"
+                BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1">
+            <ListBox x:Name="List"
+                     AutomationProperties.AutomationId="WenSnapshotList"
+                     Style="{StaticResource RackChainList}"
+                     ItemsSource="{Binding Items, Mode=OneWay}"
+                     SelectedItem="{Binding Selected, Mode=TwoWay}"
+                     SelectionChanged="OnSelectionChanged">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <Grid Margin="4,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
 
-                        <TextBlock Grid.Column="0" Text="{Binding Icon, Mode=OneWay}"
-                                   FontFamily="Segoe MDL2 Assets"
-                                   FontSize="14" Width="22" TextAlignment="Center"
-                                   Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="0" Text="{Binding Icon, Mode=OneWay}"
+                                       FontFamily="Segoe MDL2 Assets"
+                                       FontSize="15" Width="26" TextAlignment="Center"
+                                       Foreground="{DynamicResource AccentBrightBrush}" VerticalAlignment="Center" />
 
-                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                            <TextBlock Text="{Binding Name, Mode=OneWay}"
-                                       FontSize="12.5" Foreground="{DynamicResource TextBrush}" />
-                            <TextBlock Text="{Binding Summary, Mode=OneWay}"
-                                       FontSize="10" Foreground="{DynamicResource SubTextBrush}" />
-                        </StackPanel>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="4,0,0,0">
+                                <TextBlock Text="{Binding Name, Mode=OneWay}"
+                                           FontSize="12.5" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
+                                <TextBlock Text="{Binding Summary, Mode=OneWay}"
+                                           FontSize="10.5" Foreground="{DynamicResource SubTextBrush}" Margin="0,1,0,0" />
+                            </StackPanel>
 
-                        <TextBlock Grid.Column="2" Text="{Binding UpdatedText, Mode=OneWay}"
-                                   FontSize="10" Foreground="{DynamicResource MutedTextBrush}"
-                                   VerticalAlignment="Center" Margin="8,0,0,0" />
-                    </Grid>
-                </DataTemplate>
-            </ListBox.ItemTemplate>
-        </ListBox>
+                            <TextBlock Grid.Column="2" Style="{StaticResource TabularMonoText}"
+                                       Text="{Binding UpdatedText, Mode=OneWay}"
+                                       FontSize="10" Foreground="{DynamicResource FaintTextBrush}"
+                                       VerticalAlignment="Center" Margin="8,0,0,0" />
+                        </Grid>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </Border>
 
-        <Grid Grid.Row="2" Margin="0,10,0,0">
+        <Grid Grid.Row="2" Margin="0,12,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <!--
-                The icon, one mark per choice, clicked rather than opened.
-
-                This was a combo box: press the little arrow, read a list of shapes, pick one, and
-                the list was the same eight shapes for every snapshot. A picker for eight pictures
-                is a row of eight buttons.
-            -->
             <ItemsControl Grid.Column="0" x:Name="IconPalette" Margin="0,0,8,0"
                           AutomationProperties.AutomationId="WenSnapshotIcon"
                           ItemsSource="{Binding IconChoices, Mode=OneWay}">
@@ -107,20 +99,18 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
 
-            <TextBox Grid.Column="1" x:Name="NameBox" Margin="8,0,0,0" Padding="6,4" FontSize="11"
+            <TextBox Grid.Column="1" x:Name="NameBox" Margin="4,0,0,0" Padding="8,5" FontSize="12"
                      AutomationProperties.AutomationId="WenSnapshotName"
-                     Background="{DynamicResource SurfaceBrush}" Foreground="{DynamicResource TextBrush}"
-                     BorderBrush="{DynamicResource EdgeBrush}" CaretBrush="{DynamicResource TextBrush}"
                      ToolTip="{Binding [Tip.SnapshotName], Source={x:Static loc:Strings.Current}}" />
 
-            <Button Grid.Column="2" Margin="8,0,0,0" Padding="12,4"
+            <Button Grid.Column="2" Margin="8,0,0,0"
                     AutomationProperties.AutomationId="WenSnapshotSave"
-                    Style="{StaticResource RackMiniButton}"
+                    Style="{StaticResource PrimaryAccentButton}"
                     Content="{Binding [Ctl.SaveCurrent], Source={x:Static loc:Strings.Current}}" Click="OnSave"
                     ToolTip="{Binding [Tip.SnapshotSave], Source={x:Static loc:Strings.Current}}" />
         </Grid>
 
-        <Grid Grid.Row="3" Margin="0,8,0,0">
+        <Grid Grid.Row="3" Margin="0,10,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
@@ -129,30 +119,30 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <Button Grid.Column="0" Padding="12,4"
+            <Button Grid.Column="0"
                     AutomationProperties.AutomationId="WenSnapshotRecall"
-                    Style="{StaticResource RackMiniButton}"
+                    Style="{StaticResource RackMiniButton}" Padding="12,5"
                     Content="{Binding [Ctl.Recall], Source={x:Static loc:Strings.Current}}" Click="OnRecall"
                     IsEnabled="{Binding HasSelection, Mode=OneWay}"
                     ToolTip="{Binding [Tip.SnapshotRecall], Source={x:Static loc:Strings.Current}}" />
 
-            <Button Grid.Column="1" Margin="6,0,0,0" Padding="12,4"
+            <Button Grid.Column="1" Margin="6,0,0,0"
                     AutomationProperties.AutomationId="WenSnapshotOverwrite"
-                    Style="{StaticResource RackMiniButton}"
+                    Style="{StaticResource RackMiniButton}" Padding="12,5"
                     Content="{Binding [Ctl.Overwrite], Source={x:Static loc:Strings.Current}}" Click="OnOverwrite"
                     IsEnabled="{Binding HasSelection, Mode=OneWay}"
                     ToolTip="{Binding [Tip.SnapshotOverwrite], Source={x:Static loc:Strings.Current}}" />
 
-            <Button Grid.Column="2" Margin="6,0,0,0" Padding="12,4"
+            <Button Grid.Column="2" Margin="6,0,0,0"
                     AutomationProperties.AutomationId="WenSnapshotDelete"
-                    Style="{StaticResource RackMiniButton}"
+                    Style="{StaticResource RackMiniButton}" Padding="12,5"
                     Content="{Binding [Ctl.Delete], Source={x:Static loc:Strings.Current}}" Click="OnDelete"
                     IsEnabled="{Binding HasSelection, Mode=OneWay}"
                     ToolTip="{Binding [Tip.SnapshotDelete], Source={x:Static loc:Strings.Current}}" />
 
-            <Button Grid.Column="4" Padding="12,4"
+            <Button Grid.Column="4"
                     AutomationProperties.AutomationId="WenSnapshotRename"
-                    Style="{StaticResource RackMiniButton}"
+                    Style="{StaticResource RackMiniButton}" Padding="12,5"
                     Content="{Binding [Ctl.Rename], Source={x:Static loc:Strings.Current}}" Click="OnRename"
                     IsEnabled="{Binding HasSelection, Mode=OneWay}"
                     ToolTip="{Binding [Tip.SnapshotRename], Source={x:Static loc:Strings.Current}}" />

@@ -94,7 +94,12 @@ internal static class Program
             // a 1200-pixel picture is guesswork. 2 draws it at twice the resolution.
             var scale = args.Length > 5 && double.TryParse(args[5], out var parsedScale) ? parsedScale : 1.0;
 
-            return UiSnapshot.Run(path, wide, tall, kind, scale);
+            var themeName = ArgValue(args, "--theme") ?? (args.Length > 6 ? args[6] : "Dark");
+            var theme = Enum.TryParse<WenAudioBus.Core.Theming.AppTheme>(themeName, ignoreCase: true, out var parsedTheme)
+                ? parsedTheme
+                : WenAudioBus.Core.Theming.AppTheme.Dark;
+
+            return UiSnapshot.Run(path, wide, tall, kind, scale, theme);
         }
 
         // Engine-race mode: swap the chain while several threads process blocks. The audio path

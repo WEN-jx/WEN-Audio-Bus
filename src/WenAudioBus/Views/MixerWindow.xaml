@@ -5,9 +5,10 @@
         xmlns:controls="clr-namespace:WenAudioBus.Controls"
         xmlns:views="clr-namespace:WenAudioBus.Views"
         Title="WEN Audio Bus"
+        Icon="pack://application:,,,/WENAudioBus;component/Assets/wen.ico"
         AutomationProperties.AutomationId="WenFullMixer"
-        Width="1200" Height="700"
-        MinWidth="820" MinHeight="560"
+        Width="1280" Height="720"
+        MinWidth="860" MinHeight="560"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource ChromeBrush}">
 
@@ -41,16 +42,16 @@
             for an application that is not using the audio device.
         -->
         <DataTemplate x:Key="OtherAppChipTemplate">
-            <Border Margin="0,0,6,0" Padding="7,3" CornerRadius="4"
-                    Background="{DynamicResource SurfaceAltBrush}" BorderBrush="{DynamicResource SoftEdgeBrush}" BorderThickness="1">
+            <Border Margin="0,0,6,0" Padding="8,4" CornerRadius="4"
+                    Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Text="{Binding Glyph}" Foreground="{Binding StateBrush}"
-                               FontSize="9" Margin="0,0,5,0" VerticalAlignment="Center" />
+                               FontSize="10" Margin="0,0,5,0" VerticalAlignment="Center" />
                     <TextBlock Text="{Binding DisplayName}" ToolTip="{Binding DiagnosticText}"
-                               FontSize="10" Foreground="{DynamicResource SubTextBrush}" MaxWidth="180"
+                               FontSize="10.5" Foreground="{DynamicResource SubTextBrush}" MaxWidth="180"
                                VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                     <TextBlock Text="{Binding StateText}" Foreground="{Binding StateBrush}"
-                               FontSize="9" Margin="6,0,0,0" VerticalAlignment="Center" />
+                               FontSize="10" Margin="6,0,0,0" VerticalAlignment="Center" />
                 </StackPanel>
             </Border>
         </DataTemplate>
@@ -70,9 +71,9 @@
             stays in the theme.
         -->
         <DataTemplate x:Key="ConsoleChannelTemplate">
-            <Border Width="112" Margin="0,0,8,0" CornerRadius="6"
+            <Border Width="120" Margin="0,0,8,0" CornerRadius="6"
                     Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1"
-                    Padding="8,8,8,6">
+                    Padding="9,10,9,8">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -123,7 +124,7 @@
 
                         <Ellipse Width="9" Height="9"
                                  HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                                 Fill="{DynamicResource AccentBrightBrush}"
+                                 Fill="{DynamicResource OkBrush}"
                                  Stroke="{DynamicResource SurfaceBrush}" StrokeThickness="1.5"
                                  ToolTip="{Binding [Tip.Processing], Source={x:Static loc:Strings.Current}}"
                                  Visibility="{Binding CaptureActive, Converter={StaticResource BoolToVis}}" />
@@ -139,7 +140,7 @@
                     <TextBlock Grid.Row="1" Margin="0,6,0,0"
                                Text="{Binding DisplayName}"
                                ToolTip="{Binding DisplayName}"
-                               FontSize="10.5" Foreground="{DynamicResource TextBrush}"
+                               FontSize="11" FontWeight="Medium" Foreground="{DynamicResource TextBrush}"
                                TextAlignment="Center" TextTrimming="CharacterEllipsis" />
 
                     <!--
@@ -157,12 +158,13 @@
                         </Grid.RowDefinitions>
 
                         <TextBlock Grid.Row="0" Text="{Binding [Label.Volume], Source={x:Static loc:Strings.Current}}"
-                                   FontSize="9" Foreground="{DynamicResource MutedTextBrush}" TextAlignment="Center" />
+                                   FontSize="10" Foreground="{DynamicResource FaintTextBrush}" TextAlignment="Center" />
 
-                        <!-- A groove, so the filled part of the fader reads as travel. -->
-                        <Border Grid.Row="1" Margin="0,3,0,0" CornerRadius="4" Padding="0,6"
+                        <!-- Recessed fader well -->
+                        <Border Grid.Row="1" Margin="0,4,0,0" CornerRadius="4" Padding="0,8"
                                 HorizontalAlignment="Center"
-                                Background="{DynamicResource ConsoleBrush}">
+                                Background="{DynamicResource WellBrush}"
+                                BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1">
                             <controls:ClickSlider Width="46"
                                                   AutomationProperties.AutomationId="WenChannelFader"
                                                   Value="{Binding Fader, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
@@ -182,17 +184,17 @@
                         </Border>
                     </Grid>
 
-                    <TextBlock Grid.Row="4" Margin="0,4,0,0" Text="{Binding FaderText}"
-                               FontSize="10.5" Foreground="{Binding VolumeBrush}"
+                    <TextBlock Grid.Row="4" Margin="0,5,0,0"
+                               Style="{StaticResource TabularMonoText}"
+                               Text="{Binding FaderText}"
+                               FontSize="11" FontWeight="SemiBold" Foreground="{Binding VolumeBrush}"
                                TextAlignment="Center" />
 
                     <!--
-                        Why a fader cannot be moved, when it cannot. A fader that is drawn but does
-                        nothing is worse than a disabled one: the reason has to be on the strip, not
-                        only in a diagnostic view.
+                        Why a fader cannot be moved, when it cannot.
                     -->
-                    <TextBlock Grid.Row="5" Margin="0,2,0,0" Height="14" FontSize="8.5"
-                               VerticalAlignment="Top"
+                    <TextBlock Grid.Row="5" Margin="0,2,0,0" Height="15" FontSize="10"
+                               VerticalAlignment="Top" TextAlignment="Center"
                                TextTrimming="CharacterEllipsis"
                                Text="{Binding ControlBadge}"
                                ToolTip="{Binding ControlNote}">
@@ -252,8 +254,10 @@
                                               IsEnabled="{Binding BalanceAvailable}"
                                               ToolTip="{Binding [Tip.StereoBalance], Source={x:Static loc:Strings.Current}}" />
 
-                        <TextBlock Grid.Row="1" Margin="0,2,0,0" Text="{Binding BalanceText, Mode=OneWay}"
-                                   FontSize="8.5" Foreground="{Binding BalanceBrush}" TextAlignment="Center" />
+                        <TextBlock Grid.Row="1" Margin="0,3,0,0"
+                                   Style="{StaticResource TabularMonoText}"
+                                   Text="{Binding BalanceText, Mode=OneWay}"
+                                   FontSize="10" Foreground="{Binding BalanceBrush}" TextAlignment="Center" />
                     </Grid>
 
                     <!--
@@ -302,54 +306,61 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <Grid Grid.Row="0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
+            <Border Grid.Row="0" Padding="12,9" CornerRadius="6"
+                    Background="{DynamicResource SurfaceBrush}"
+                    BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
 
-                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding ProductName}"
-                               FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
-                    <TextBlock Margin="12,2,0,0" FontSize="10.5" Foreground="{DynamicResource MutedTextBrush}">
-                        <Run Text="{Binding VersionText, Mode=OneWay}" />
-                        <Run Text="  ·  " />
-                        <Run Text="{Binding StageText, Mode=OneWay}" />
-                    </TextBlock>
-                </StackPanel>
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Image Source="pack://application:,,,/WENAudioBus;component/Assets/wen.ico" Width="28" Height="28"
+                               RenderOptions.BitmapScalingMode="HighQuality" Margin="0,0,10,0" />
+                        <TextBlock Text="{Binding ProductName}"
+                                   FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"
+                                   VerticalAlignment="Center" />
+                        <Border Margin="10,0,0,0" Padding="8,2" CornerRadius="4" VerticalAlignment="Center"
+                                Background="{DynamicResource AccentWellBrush}"
+                                BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1">
+                            <TextBlock Style="{StaticResource TabularMonoText}" FontSize="10" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource AccentBrightBrush}"
+                                       Text="{Binding VersionText, Mode=OneWay}" />
+                        </Border>
+                        <TextBlock Margin="10,0,0,0" FontSize="11" Foreground="{DynamicResource FaintTextBrush}"
+                                   VerticalAlignment="Center" Text="{Binding StageText, Mode=OneWay}" />
+                    </StackPanel>
 
-                <StackPanel Grid.Column="1" Orientation="Horizontal">
-                    <ToggleButton x:Name="DiagnosticsToggle" Content="{Binding [Mixer.Diagnostics], Source={x:Static loc:Strings.Current}}" Margin="0,0,6,0"
-                                  Style="{StaticResource RackMiniToggle}"
-                                  ToolTip="{Binding [Tip.Diagnostics], Source={x:Static loc:Strings.Current}}" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <ToggleButton x:Name="DiagnosticsToggle"
+                                      Content="{Binding [Mixer.Diagnostics], Source={x:Static loc:Strings.Current}}"
+                                      Margin="0,0,6,0" Padding="10,4"
+                                      Style="{StaticResource RackMiniToggle}"
+                                      ToolTip="{Binding [Tip.Diagnostics], Source={x:Static loc:Strings.Current}}" />
 
-                    <!--
-                        The rack is a second view of the same window rather than a second window: the
-                        strips and the chains belong to the same applications. It replaces the
-                        console only while it is open, and it starts hidden.
-                    -->
-                    <ToggleButton Content="{Binding [Rack.Chain], Source={x:Static loc:Strings.Current}}"
-                                  Style="{StaticResource RackMiniToggle}"
-                                  IsChecked="{Binding Plugins.IsVisible, Mode=TwoWay}"
-                                  ToolTip="{Binding [Tip.Chain], Source={x:Static loc:Strings.Current}}" />
+                        <ToggleButton Content="{Binding [Rack.Chain], Source={x:Static loc:Strings.Current}}"
+                                      Padding="10,4"
+                                      Style="{StaticResource RackMiniToggle}"
+                                      IsChecked="{Binding Plugins.IsVisible, Mode=TwoWay}"
+                                      ToolTip="{Binding [Tip.Chain], Source={x:Static loc:Strings.Current}}" />
 
-                    <!-- Naming, renaming, icons and deleting: the parts worth a window. -->
-                    <Button Content="{Binding [Mixer.Snapshots], Source={x:Static loc:Strings.Current}}"
-                            Margin="6,0,0,0"
-                            AutomationProperties.AutomationId="WenMixerSnapshotsButton"
-                            Style="{StaticResource RackMiniButton}"
-                            Click="OnSnapshots"
-                            ToolTip="{Binding [Tip.SnapshotsFull], Source={x:Static loc:Strings.Current}}" />
+                        <Button Content="{Binding [Mixer.Snapshots], Source={x:Static loc:Strings.Current}}"
+                                Margin="6,0,0,0" Padding="10,4"
+                                AutomationProperties.AutomationId="WenMixerSnapshotsButton"
+                                Style="{StaticResource RackMiniButton}"
+                                Click="OnSnapshots"
+                                ToolTip="{Binding [Tip.SnapshotsFull], Source={x:Static loc:Strings.Current}}" />
 
-                    <!-- Language, startup and the data folder. The only place a preference is set. -->
-                    <Button Content="{Binding [Mixer.Settings], Source={x:Static loc:Strings.Current}}"
-                            Margin="6,0,0,0"
-                            AutomationProperties.AutomationId="WenMixerSettingsButton"
-                            Style="{StaticResource RackMiniButton}"
-                            Click="OnSettings"
-                            ToolTip="{Binding [Settings.Title], Source={x:Static loc:Strings.Current}}" />
-                </StackPanel>
-            </Grid>
+                        <Button Content="{Binding [Mixer.Settings], Source={x:Static loc:Strings.Current}}"
+                                Margin="6,0,0,0" Padding="10,4"
+                                AutomationProperties.AutomationId="WenMixerSettingsButton"
+                                Style="{StaticResource RackMiniButton}"
+                                Click="OnSettings"
+                                ToolTip="{Binding [Settings.Title], Source={x:Static loc:Strings.Current}}" />
+                    </StackPanel>
+                </Grid>
+            </Border>
 
             <!--
                 The snapshots, one mark each, in a row.
@@ -387,8 +398,8 @@
 
         <!-- The console, or the rack in its place. -->
         <Grid Grid.Row="1" Margin="0,12,0,0">
-            <Border Padding="10" CornerRadius="8"
-                    Background="{DynamicResource RecessBrush}" BorderBrush="{DynamicResource RaisedBrush}" BorderThickness="1">
+            <Border Padding="12" CornerRadius="8"
+                    Background="{DynamicResource RecessBrush}" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1">
                 <Border.Style>
                     <Style TargetType="Border">
                         <Setter Property="Visibility" Value="Visible" />
@@ -454,7 +465,7 @@
                                                         <RowDefinition Height="Auto" />
                                                     </Grid.RowDefinitions>
 
-                                                    <TextBlock Grid.Row="0" FontSize="9.5"
+                                                    <TextBlock Grid.Row="0" FontSize="10.5"
                                                                Text="{Binding Name}" TextTrimming="CharacterEllipsis"
                                                                Foreground="{Binding NameBrush}" ToolTip="{Binding Name}" />
 
@@ -498,7 +509,7 @@
                                                                              Source="{Binding Meter}"
                                                                              ToolTip="{Binding [Tip.Scope], Source={x:Static loc:Strings.Current}}" />
 
-                                                    <TextBlock Grid.Row="3" Margin="0,3,0,0" FontSize="8.5"
+                                                    <TextBlock Grid.Row="3" Margin="0,3,0,0" FontSize="10"
                                                                Foreground="{DynamicResource WarningMutedBrush}"
                                                                TextWrapping="Wrap" Text="{Binding Note}">
                                                         <TextBlock.Style>
@@ -572,15 +583,15 @@
                     <Border Grid.Column="1" Width="1" HorizontalAlignment="Left"
                             Margin="8,4,0,4" Background="{DynamicResource DividerBrush}" />
 
-                    <Border Grid.Column="1" Width="184" Margin="20,0,0,0" CornerRadius="6"
-                            Background="{DynamicResource RecessBrush}" BorderBrush="{DynamicResource HeavyEdgeBrush}" BorderThickness="1"
-                            Padding="6,10,2,10">
+                    <Border Grid.Column="1" Width="196" Margin="18,0,0,0" CornerRadius="6"
+                            Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource StrongEdgeBrush}" BorderThickness="1"
+                            Padding="8,10,4,10">
                         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                                       HorizontalContentAlignment="Stretch">
                             <Grid Margin="4,0,4,0">
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="150" />
+                                    <RowDefinition Height="156" />
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
@@ -588,22 +599,23 @@
                                 </Grid.RowDefinitions>
 
                                 <StackPanel Grid.Row="0" DataContext="{Binding MasterRow}">
-                                    <TextBlock Text="{Binding [Label.Output], Source={x:Static loc:Strings.Current}}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" />
+                                    <Border Height="2" CornerRadius="1" Background="{DynamicResource AccentBrush}" Margin="0,0,0,8" />
+                                    <TextBlock Text="{Binding [Label.Output], Source={x:Static loc:Strings.Current}}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrightBrush}" />
 
                                     <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                                         <TextBlock Text="&#xE767;" FontFamily="Segoe MDL2 Assets" FontSize="13"
                                                    Foreground="{Binding VolumeBrush}"
                                                    VerticalAlignment="Center" Margin="0,0,7,0" />
-                                        <TextBlock Text="{Binding [Label.SystemVolume], Source={x:Static loc:Strings.Current}}" FontSize="12" FontWeight="SemiBold"
+                                        <TextBlock Text="{Binding [Label.SystemVolume], Source={x:Static loc:Strings.Current}}" FontSize="12.5" FontWeight="SemiBold"
                                                    Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
                                     </StackPanel>
 
                                     <TextBlock Text="{Binding DeviceName}" ToolTip="{Binding DeviceName}"
-                                               FontSize="9.5" Foreground="{DynamicResource SubTextBrush}" Margin="0,3,0,0"
-                                               TextWrapping="Wrap" MaxHeight="28" />
+                                               FontSize="10.5" Foreground="{DynamicResource SubTextBrush}" Margin="0,4,0,0"
+                                               TextWrapping="Wrap" MaxHeight="34" />
 
-                                    <TextBlock Text="{Binding ControlNote}" FontSize="9" Foreground="{DynamicResource WarningBrush}"
-                                               TextWrapping="Wrap" Margin="0,2,0,0">
+                                    <TextBlock Text="{Binding ControlNote}" FontSize="10" Foreground="{DynamicResource WarningBrush}"
+                                               TextWrapping="Wrap" Margin="0,3,0,0">
                                         <TextBlock.Style>
                                             <Style TargetType="TextBlock">
                                                 <Setter Property="Visibility" Value="Visible" />
@@ -623,12 +635,13 @@
                                         <RowDefinition Height="*" />
                                     </Grid.RowDefinitions>
 
-                                    <TextBlock Grid.Row="0" Text="{Binding [Label.Volume], Source={x:Static loc:Strings.Current}}" FontSize="9" Foreground="{DynamicResource MutedTextBrush}"
+                                    <TextBlock Grid.Row="0" Text="{Binding [Label.Volume], Source={x:Static loc:Strings.Current}}" FontSize="10" Foreground="{DynamicResource FaintTextBrush}"
                                                TextAlignment="Center" />
 
-                                    <Border Grid.Row="1" Margin="0,3,0,0" CornerRadius="4" Padding="0,6"
-                                            Width="52" HorizontalAlignment="Center"
-                                            Background="{DynamicResource ConsoleBrush}">
+                                    <Border Grid.Row="1" Margin="0,4,0,0" CornerRadius="4" Padding="0,8"
+                                            Width="56" HorizontalAlignment="Center"
+                                            Background="{DynamicResource WellBrush}"
+                                            BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1">
                                         <controls:ClickSlider Width="40"
                                                               Value="{Binding Volume, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                               IsEnabled="{Binding VolumeAvailable}"
@@ -647,8 +660,9 @@
                                     </Border>
                                 </Grid>
 
-                                <StackPanel Grid.Row="2" DataContext="{Binding MasterRow}">
-                                    <TextBlock Text="{Binding VolumeText}" FontSize="14"
+                                <StackPanel Grid.Row="2" DataContext="{Binding MasterRow}" Margin="0,6,0,0">
+                                    <TextBlock Style="{StaticResource TabularMonoText}"
+                                               Text="{Binding VolumeText}" FontSize="15" FontWeight="SemiBold"
                                                Foreground="{Binding VolumeBrush}" TextAlignment="Center" />
 
                                     <ToggleButton Margin="0,6,0,0" HorizontalAlignment="Center"
@@ -679,7 +693,7 @@
 
                                     <TextBlock Text="{Binding [Label.OutputCompressor], Source={x:Static loc:Strings.Current}}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" />
 
-                                    <TextBlock Text="{Binding OutputModeText}" FontSize="9.5"
+                                    <TextBlock Text="{Binding OutputModeText}" FontSize="10"
                                                Foreground="{DynamicResource FaintTextBrush}" Margin="0,3,0,0" TextWrapping="Wrap" />
 
                                     <WrapPanel Margin="0,5,0,0">
@@ -711,7 +725,7 @@
                                             </Style>
                                         </StackPanel.Style>
 
-                                        <TextBlock Text="{Binding [Label.Strength], Source={x:Static loc:Strings.Current}}" FontSize="9.5" Foreground="{DynamicResource MutedTextBrush}" />
+                                        <TextBlock Text="{Binding [Label.Strength], Source={x:Static loc:Strings.Current}}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" />
 
                                         <controls:ClickSlider Height="16" Margin="0,2,0,0"
                                                               Style="{StaticResource MasterVolumeSlider}"
@@ -719,7 +733,7 @@
                                                               Value="{Binding OutputAmount, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                               ToolTip="{Binding [Tip.Strength], Source={x:Static loc:Strings.Current}}" />
 
-                                        <TextBlock Text="{Binding ReductionText}" FontSize="9"
+                                        <TextBlock Style="{StaticResource TabularMonoText}" Text="{Binding ReductionText}" FontSize="10"
                                                    Foreground="{DynamicResource SubTextBrush}" Margin="0,2,0,0" />
                                     </StackPanel>
 
@@ -738,7 +752,7 @@
                                         </Border.Style>
 
                                         <StackPanel>
-                                            <TextBlock Text="{Binding LevelHintText}" FontSize="9"
+                                            <TextBlock Text="{Binding LevelHintText}" FontSize="10"
                                                        Foreground="{DynamicResource WarningTextBrush}" TextWrapping="Wrap" />
 
                                             <Button Content="{Binding [Mixer.Balance], Source={x:Static loc:Strings.Current}}" HorizontalAlignment="Left" Margin="0,5,0,0"
@@ -748,7 +762,7 @@
                                         </StackPanel>
                                     </Border>
 
-                                    <TextBlock Margin="0,6,0,0" FontSize="9" Foreground="{DynamicResource WarningTextBrush}"
+                                    <TextBlock Margin="0,6,0,0" FontSize="10" Foreground="{DynamicResource WarningTextBrush}"
                                                TextWrapping="Wrap"
                                                Text="{Binding [Text.CompressorConflict], Source={x:Static loc:Strings.Current}}">
                                         <TextBlock.Style>
@@ -787,7 +801,7 @@
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
 
-                                        <TextBlock Grid.Column="0" Width="14" FontSize="9" TextAlignment="Center"
+                                        <TextBlock Grid.Column="0" Width="14" FontSize="10" TextAlignment="Center"
                                                    FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center">
                                             <TextBlock.Style>
                                                 <Style TargetType="TextBlock">
@@ -803,7 +817,7 @@
                                             </TextBlock.Style>
                                         </TextBlock>
 
-                                        <TextBlock Grid.Column="1" Margin="4,0,0,0" FontSize="9"
+                                        <TextBlock Grid.Column="1" Margin="4,0,0,0" FontSize="10"
                                                    Foreground="{DynamicResource FaintTextBrush}" TextWrapping="Wrap"
                                                    AutomationProperties.AutomationId="WenMasterTap"
                                                    Text="{Binding MasterTapText}" />
@@ -819,7 +833,7 @@
                                         Background="{DynamicResource WarningWellBrush}" BorderBrush="{DynamicResource WarningEdgeBrush}" BorderThickness="1"
                                         Visibility="{Binding PreferredIsElsewhere, Converter={StaticResource BoolToVis}}">
                                     <StackPanel>
-                                        <TextBlock FontSize="9" Foreground="{DynamicResource WarningTextBrush}" TextWrapping="Wrap">
+                                        <TextBlock FontSize="10" Foreground="{DynamicResource WarningTextBrush}" TextWrapping="Wrap">
                                             <Run Text="{Binding [Text.LastDevicePrefix], Mode=OneWay, Source={x:Static loc:Strings.Current}}" />
                                             <Run Text="{Binding PreferredDeviceText, Mode=OneWay}" />
                                             <Run Text="{Binding [Text.LastDeviceSuffix], Mode=OneWay, Source={x:Static loc:Strings.Current}}" />

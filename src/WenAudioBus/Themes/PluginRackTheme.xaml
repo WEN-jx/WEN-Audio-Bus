@@ -2,19 +2,18 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <!--
-        The plugin rack's own look.
-
-        Kept in its own dictionary rather than added to the mixer's, so removing the rack is one
-        file and one merge line: the V1 panel's appearance is not touched by V2 at all.
+        WEN Audio Bus — Plugin Rack Theme (WEN Studio Design System v1.0).
+        Cohesive with MixerTheme.xaml: 4px/6px/8px radii, 1px hairlines,
+        Studio Cyan (#22B8CF) accents, minimum 10px font size.
     -->
 
-
-    <!-- ================= small flat button ================= -->
-
     <Style x:Key="RackMiniButton" TargetType="Button">
-        <Setter Property="Padding" Value="7,2" />
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="FontFamily" Value="{StaticResource StudioUiFont}" />
+        <Setter Property="Padding" Value="9,3" />
         <Setter Property="Margin" Value="0,0,4,0" />
-        <Setter Property="FontSize" Value="10" />
+        <Setter Property="MinHeight" Value="24" />
+        <Setter Property="FontSize" Value="11" />
         <Setter Property="Foreground" Value="{DynamicResource SubTextBrush}" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Focusable" Value="False" />
@@ -23,14 +22,18 @@
                 <ControlTemplate TargetType="Button">
                     <Border x:Name="Chrome" CornerRadius="4"
                             Background="{DynamicResource RaisedBrush}"
-                            BorderBrush="{DynamicResource StrongEdgeBrush}" BorderThickness="1"
+                            BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1"
                             Padding="{TemplateBinding Padding}">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource GrooveBrush}" />
                             <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource PressedBrush}" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.4" />
@@ -41,12 +44,13 @@
         </Setter>
     </Style>
 
-    <!-- ================= small flat toggle ================= -->
-
     <Style x:Key="RackMiniToggle" TargetType="ToggleButton">
-        <Setter Property="Padding" Value="7,2" />
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="FontFamily" Value="{StaticResource StudioUiFont}" />
+        <Setter Property="Padding" Value="9,3" />
         <Setter Property="Margin" Value="0,0,4,0" />
-        <Setter Property="FontSize" Value="10" />
+        <Setter Property="MinHeight" Value="24" />
+        <Setter Property="FontSize" Value="11" />
         <Setter Property="Foreground" Value="{DynamicResource SubTextBrush}" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Focusable" Value="False" />
@@ -55,7 +59,7 @@
                 <ControlTemplate TargetType="ToggleButton">
                     <Border x:Name="Chrome" CornerRadius="4"
                             Background="{DynamicResource RaisedBrush}"
-                            BorderBrush="{DynamicResource StrongEdgeBrush}" BorderThickness="1"
+                            BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1"
                             Padding="{TemplateBinding Padding}">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
@@ -63,10 +67,11 @@
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AccentWellBrush}" />
                             <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-                            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource AccentBrightBrush}" />
                         </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -74,20 +79,10 @@
         </Setter>
     </Style>
 
-    <!--
-        The target switch: two sheets of paper overlapping, one red when it is on.
-
-        Named after the same control on a console's plug-in window, and for the same reason: it is
-        not a preference about the editor's appearance, it is the answer to "when I open the next
-        one, does this one go away". Red and lit means the next editor replaces this one; grey and
-        plain means every editor stays where it is.
-
-        Drawn rather than typed, because the idea is a picture and a word would have to be
-        translated twice to say the same thing.
-    -->
     <Style x:Key="RackTargetToggle" TargetType="ToggleButton">
-        <Setter Property="Width" Value="20" />
-        <Setter Property="Height" Value="20" />
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="Width" Value="22" />
+        <Setter Property="Height" Value="22" />
         <Setter Property="Margin" Value="0,0,4,0" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Focusable" Value="False" />
@@ -125,237 +120,57 @@
         </Setter>
     </Style>
 
-    <!-- ================= number box ================= -->
-    <Style x:Key="RackNumberBox" TargetType="TextBox">
-        <Setter Property="Height" Value="20" />
-        <Setter Property="FontSize" Value="10" />
-        <Setter Property="Padding" Value="4,1" />
-        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-        <Setter Property="CaretBrush" Value="{DynamicResource TextBrush}" />
-        <Setter Property="Background" Value="{DynamicResource RaisedBrush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource StrongEdgeBrush}" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Style x:Key="RackNumberBox" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+        <Setter Property="FontFamily" Value="{StaticResource StudioMonoFont}" />
+        <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
+        <Setter Property="Height" Value="22" />
+        <Setter Property="MinHeight" Value="22" />
+        <Setter Property="FontSize" Value="10.5" />
+        <Setter Property="Padding" Value="5,1" />
+        <Setter Property="Background" Value="{DynamicResource WellBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource EdgeBrush}" />
     </Style>
 
-    <!-- ================= chain list ================= -->
-
-    <Style x:Key="RackChainItem" TargetType="ListBoxItem">
-        <Setter Property="Padding" Value="0" />
-        <Setter Property="Margin" Value="0" />
-        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="ListBoxItem">
-                    <Border x:Name="Chrome" CornerRadius="3" Padding="6,2"
-                            Background="Transparent"
-                            BorderBrush="Transparent" BorderThickness="1">
-                        <ContentPresenter />
-                    </Border>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource RaisedBrush}" />
-                        </Trigger>
-                        <Trigger Property="IsSelected" Value="True">
-                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AccentWellBrush}" />
-                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-                        </Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
+    <Style x:Key="RackChainItem" TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+        <Setter Property="Padding" Value="8,5" />
+        <Setter Property="Margin" Value="0,0,0,2" />
     </Style>
 
-    <Style x:Key="RackChainList" TargetType="ListBox">
+    <Style x:Key="RackChainList" TargetType="ListBox" BasedOn="{StaticResource {x:Type ListBox}}">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
         <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
         <Setter Property="ItemContainerStyle" Value="{StaticResource RackChainItem}" />
-    </Style>
-
-    <!-- ================= plugin picker ================= -->
-
-    <!--
-        The picker needs its own template, not just a Background. The stock ComboBox template draws
-        the closed box from the system theme, so setting Background on it left a white rectangle in
-        the middle of an otherwise hand-drawn dark panel — the one place the rack showed a control
-        that had not been styled. The item style is inline for the same reason: the dropdown would
-        otherwise be white with white text.
-    -->
-    <Style x:Key="RackCombo" TargetType="ComboBox">
-        <Setter Property="Height" Value="22" />
-        <Setter Property="FontSize" Value="10.5" />
-        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-        <Setter Property="Background" Value="{DynamicResource RaisedBrush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource StrongEdgeBrush}" />
-        <Setter Property="Padding" Value="5,1" />
-        <Setter Property="VerticalContentAlignment" Value="Center" />
-        <Setter Property="ItemContainerStyle">
-            <Setter.Value>
-                <Style TargetType="ComboBoxItem">
-                    <Setter Property="Padding" Value="6,3" />
-                    <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-                    <Setter Property="FontSize" Value="10.5" />
-                    <Setter Property="Template">
-                        <Setter.Value>
-                            <ControlTemplate TargetType="ComboBoxItem">
-                                <Border x:Name="Chrome" Background="Transparent"
-                                        Padding="{TemplateBinding Padding}">
-                                    <ContentPresenter />
-                                </Border>
-                                <ControlTemplate.Triggers>
-                                    <Trigger Property="IsHighlighted" Value="True">
-                                        <Setter TargetName="Chrome" Property="Background"
-                                                Value="{DynamicResource AccentBrush}" />
-                                        <Setter Property="Foreground" Value="{DynamicResource WellBrush}" />
-                                    </Trigger>
-                                    <Trigger Property="IsEnabled" Value="False">
-                                        <Setter Property="Opacity" Value="0.4" />
-                                    </Trigger>
-                                </ControlTemplate.Triggers>
-                            </ControlTemplate>
-                        </Setter.Value>
-                    </Setter>
-                </Style>
-            </Setter.Value>
-        </Setter>
         <Setter Property="Template">
             <Setter.Value>
-                <ControlTemplate TargetType="ComboBox">
-                    <Grid>
-                        <ToggleButton x:Name="ToggleButton" Focusable="False" ClickMode="Press"
-                                      IsChecked="{Binding IsDropDownOpen, Mode=TwoWay,
-                                                          RelativeSource={RelativeSource TemplatedParent}}">
-                            <ToggleButton.Template>
-                                <ControlTemplate TargetType="ToggleButton">
-                                    <Border x:Name="Chrome" CornerRadius="3"
-                                            Background="{DynamicResource RaisedBrush}"
-                                            BorderBrush="{DynamicResource StrongEdgeBrush}"
-                                            BorderThickness="1">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="16" />
-                                            </Grid.ColumnDefinitions>
-
-                                            <Path Grid.Column="1" HorizontalAlignment="Center"
-                                                  VerticalAlignment="Center"
-                                                  Data="M 0 0 L 4 4 L 8 0"
-                                                  Stroke="{DynamicResource SubTextBrush}" StrokeThickness="1.4" />
-                                        </Grid>
-                                    </Border>
-                                    <ControlTemplate.Triggers>
-                                        <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter TargetName="Chrome" Property="BorderBrush"
-                                                    Value="{DynamicResource AccentBrush}" />
-                                        </Trigger>
-                                        <Trigger Property="IsEnabled" Value="False">
-                                            <Setter Property="Opacity" Value="0.4" />
-                                        </Trigger>
-                                    </ControlTemplate.Triggers>
-                                </ControlTemplate>
-                            </ToggleButton.Template>
-                        </ToggleButton>
-
-                        <ContentPresenter x:Name="ContentSite" IsHitTestVisible="False"
-                                          Content="{TemplateBinding SelectionBoxItem}"
-                                          ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
-                                          Margin="{TemplateBinding Padding}"
-                                          HorizontalAlignment="Left" VerticalAlignment="Center" />
-
-                        <!--
-                            No PopupAnimation: the panel is deliberately static, and the low-power
-                            check counts animation in the product.
-                        -->
-                        <Popup x:Name="PART_Popup" AllowsTransparency="True" Placement="Bottom"
-                               Focusable="False" IsOpen="{TemplateBinding IsDropDownOpen}">
-                            <Border MinWidth="{TemplateBinding ActualWidth}"
-                                    MaxHeight="{TemplateBinding MaxDropDownHeight}"
-                                    CornerRadius="3"
-                                    Background="{DynamicResource SurfaceAltBrush}"
-                                    BorderBrush="{DynamicResource StrongEdgeBrush}"
-                                    BorderThickness="1">
-                                <ScrollViewer VerticalScrollBarVisibility="Auto">
-                                    <ItemsPresenter />
-                                </ScrollViewer>
-                            </Border>
-                        </Popup>
-                    </Grid>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="IsEnabled" Value="False">
-                            <Setter TargetName="ContentSite" Property="Opacity" Value="0.4" />
-                        </Trigger>
-                    </ControlTemplate.Triggers>
+                <ControlTemplate TargetType="ListBox">
+                    <ScrollViewer Focusable="False" Padding="0"
+                                  HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
+                                  VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}">
+                        <ItemsPresenter SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
+                    </ScrollViewer>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
     </Style>
 
-    <!-- ================= parameter slider ================= -->
-
-    <Style x:Key="RackSliderThumb" TargetType="Thumb">
-        <Setter Property="Width" Value="11" />
-        <Setter Property="Height" Value="11" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="Thumb">
-                    <Grid Background="Transparent">
-                        <Ellipse Fill="{DynamicResource ThumbBrush}" Stroke="{DynamicResource AccentBrush}"
-                                 StrokeThickness="2" />
-                    </Grid>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
+    <Style x:Key="RackCombo" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+        <Setter Property="Height" Value="28" />
+        <Setter Property="MinHeight" Value="28" />
+        <Setter Property="FontSize" Value="11" />
     </Style>
 
-    <!--
-        A plain horizontal slider: a rail, the filled part, and the thumb. It is not the mixer's
-        channel slider because that one is a ClickSlider with click-to-position semantics, which is
-        the wrong gesture for a parameter that is dragged rather than jumped.
-    -->
-    <Style x:Key="RackParameterSlider" TargetType="Slider">
-        <Setter Property="Height" Value="16" />
+    <Style x:Key="RackSliderThumb" TargetType="Thumb" BasedOn="{StaticResource StudioSliderThumb}">
+        <Setter Property="Width" Value="12" />
+        <Setter Property="Height" Value="12" />
+    </Style>
+
+    <Style x:Key="RackParameterSlider" TargetType="Slider" BasedOn="{StaticResource {x:Type Slider}}">
+        <Setter Property="Height" Value="18" />
         <Setter Property="IsMoveToPointEnabled" Value="False" />
         <Setter Property="IsSnapToTickEnabled" Value="False" />
         <Setter Property="SmallChange" Value="0.005" />
         <Setter Property="LargeChange" Value="0.05" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="Slider">
-                    <Grid Background="Transparent">
-                        <Border Height="4" CornerRadius="2" VerticalAlignment="Center"
-                                Background="{DynamicResource RecessBrush}" />
-
-                        <Track x:Name="PART_Track" Orientation="Horizontal"
-                               Height="12" VerticalAlignment="Center">
-                            <Track.DecreaseRepeatButton>
-                                <RepeatButton Command="Slider.DecreaseLarge" Focusable="False">
-                                    <RepeatButton.Template>
-                                        <ControlTemplate TargetType="RepeatButton">
-                                            <Border Height="4" CornerRadius="2" VerticalAlignment="Center"
-                                                    Background="{DynamicResource AccentBrush}" />
-                                        </ControlTemplate>
-                                    </RepeatButton.Template>
-                                </RepeatButton>
-                            </Track.DecreaseRepeatButton>
-                            <Track.Thumb>
-                                <Thumb Style="{StaticResource RackSliderThumb}" />
-                            </Track.Thumb>
-                            <Track.IncreaseRepeatButton>
-                                <RepeatButton Command="Slider.IncreaseLarge" Focusable="False">
-                                    <RepeatButton.Template>
-                                        <ControlTemplate TargetType="RepeatButton">
-                                            <Border Background="Transparent" />
-                                        </ControlTemplate>
-                                    </RepeatButton.Template>
-                                </RepeatButton>
-                            </Track.IncreaseRepeatButton>
-                        </Track>
-                    </Grid>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
     </Style>
 
 </ResourceDictionary>

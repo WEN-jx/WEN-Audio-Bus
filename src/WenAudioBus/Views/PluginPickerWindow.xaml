@@ -3,23 +3,15 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:loc="clr-namespace:WenAudioBus.Core.Localization"
         Title="{Binding [Label.InsertPlugin], Source={x:Static loc:Strings.Current}}"
-        Width="720" Height="600"
-        MinWidth="460" MinHeight="380"
+        Icon="pack://application:,,,/WENAudioBus;component/Assets/wen.ico"
+        Width="740" Height="600"
+        MinWidth="480" MinHeight="400"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
         Background="{DynamicResource ChromeBrush}" Foreground="{DynamicResource TextBrush}"
         AutomationProperties.AutomationId="WenPluginPicker">
 
-    <!--
-        The console strip's quick-add.
-
-        The strip is deliberately coarse: it shows what is on the channel and one button to add
-        something. Choosing which plugin is this window's whole job, and the detailed chain stays in
-        the rack. It reads the rack's catalog rather than scanning again, so the two views can never
-        disagree about what was found, and it inserts through the rack's own path so the latency
-        replan and the chain save happen exactly once.
-    -->
-    <Grid Margin="16">
+    <Grid Margin="18">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -29,16 +21,20 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <StackPanel Grid.Row="0">
-            <TextBlock Text="{Binding [Label.InsertPlugin], Source={x:Static loc:Strings.Current}}" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
-            <TextBlock FontSize="10.5" Foreground="{DynamicResource SubTextBrush}" Margin="0,3,0,0">
-                <Run Text="{Binding [Label.InsertInto], Mode=OneWay, Source={x:Static loc:Strings.Current}}" />
-                <Run Text="{Binding TrackName, Mode=OneWay}" Foreground="{DynamicResource TextBrush}" />
-                <Run Text="{Binding [Label.IntoChain], Mode=OneWay, Source={x:Static loc:Strings.Current}}" />
-            </TextBlock>
+        <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
+            <Image Source="pack://application:,,,/WENAudioBus;component/Assets/wen.ico" Width="24" Height="24"
+                   RenderOptions.BitmapScalingMode="HighQuality" Margin="0,0,10,0" />
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="{Binding [Label.InsertPlugin], Source={x:Static loc:Strings.Current}}" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
+                <TextBlock FontSize="11" Foreground="{DynamicResource SubTextBrush}" Margin="0,2,0,0">
+                    <Run Text="{Binding [Label.InsertInto], Mode=OneWay, Source={x:Static loc:Strings.Current}}" />
+                    <Run Text="{Binding TrackName, Mode=OneWay}" Foreground="{DynamicResource TextBrush}" />
+                    <Run Text="{Binding [Label.IntoChain], Mode=OneWay, Source={x:Static loc:Strings.Current}}" />
+                </TextBlock>
+            </StackPanel>
         </StackPanel>
 
-        <Grid Grid.Row="1" Margin="0,12,0,0">
+        <Grid Grid.Row="1" Margin="0,14,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
@@ -46,13 +42,11 @@
 
             <TextBox x:Name="FilterBox" Grid.Column="0"
                      AutomationProperties.AutomationId="WenPluginPickerFilter"
-                     Padding="6,4" FontSize="11"
-                     Background="{DynamicResource SurfaceBrush}" Foreground="{DynamicResource TextBrush}"
-                     BorderBrush="{DynamicResource EdgeBrush}" CaretBrush="{DynamicResource TextBrush}"
+                     Padding="8,5" FontSize="12"
                      TextChanged="OnFilterChanged"
                      ToolTip="{Binding [Tip.Filter], Source={x:Static loc:Strings.Current}}" />
 
-            <Button Grid.Column="1" Margin="8,0,0,0" Padding="10,4"
+            <Button Grid.Column="1" Margin="8,0,0,0" Padding="12,5"
                     AutomationProperties.AutomationId="WenPluginPickerScan"
                     Style="{StaticResource RackMiniButton}"
                     Content="{Binding [Ctl.ScanVst3], Source={x:Static loc:Strings.Current}}"
@@ -60,42 +54,34 @@
                     ToolTip="{Binding [Tip.ScanVst3Full], Source={x:Static loc:Strings.Current}}" />
         </Grid>
 
-        <TextBlock Grid.Row="2" Margin="0,6,0,0" FontSize="9.5" Foreground="{DynamicResource MutedTextBrush}"
+        <TextBlock Grid.Row="2" Margin="0,7,0,0" FontSize="10.5" Foreground="{DynamicResource MutedTextBrush}"
                    Text="{Binding ScanText}" TextTrimming="CharacterEllipsis"
                    ToolTip="{Binding ScanTooltip}" />
 
-        <Grid Grid.Row="3" Margin="0,6,0,0">
+        <Grid Grid.Row="3" Margin="0,8,0,0">
             <ListBox x:Name="PluginList"
                      AutomationProperties.AutomationId="WenPluginPickerList"
                      ItemsSource="{Binding Items}"
                      SelectedItem="{Binding Selected, Mode=TwoWay}"
-                     Background="{DynamicResource RecessBrush}" BorderBrush="{DynamicResource RaisedBrush}"
                      MouseDoubleClick="OnListDoubleClick"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                 <ListBox.ItemContainerStyle>
-                    <Style TargetType="ListBoxItem">
-                        <Setter Property="Padding" Value="6,4" />
-                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                        <Setter Property="Padding" Value="10,7" />
                         <Setter Property="AutomationProperties.Name" Value="{Binding DisplayName}" />
                     </Style>
                 </ListBox.ItemContainerStyle>
                 <ListBox.ItemTemplate>
                     <DataTemplate>
                         <StackPanel>
-                            <!--
-                                The tag behind the name is the scan's own answer to "does this
-                                plugin have a window": it is asked once, in a child process, and
-                                remembered. A row with no tag is one the scan could not ask, not
-                                one that was answered no.
-                            -->
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="{Binding DisplayName}" FontSize="11.5"
+                                <TextBlock Text="{Binding DisplayName}" FontSize="12" FontWeight="Medium"
                                            Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis" />
-                                <TextBlock Text="{Binding EditorTagText, Mode=OneWay}" FontSize="9.5" Margin="8,0,0,0"
-                                           VerticalAlignment="Bottom"
-                                           Foreground="{DynamicResource MutedTextBrush}" />
+                                <TextBlock Text="{Binding EditorTagText, Mode=OneWay}" FontSize="10" Margin="8,0,0,0"
+                                           VerticalAlignment="Center"
+                                           Foreground="{DynamicResource AccentBrightBrush}" />
                             </StackPanel>
-                            <TextBlock FontSize="9.5" Foreground="{DynamicResource SubTextBrush}"
+                            <TextBlock FontSize="10" Foreground="{DynamicResource SubTextBrush}" Margin="0,2,0,0"
                                        TextTrimming="CharacterEllipsis">
                                 <Run Text="{Binding VendorText, Mode=OneWay}" />
                                 <Run Text="  ·  " />
@@ -107,7 +93,7 @@
             </ListBox>
 
             <TextBlock Text="{Binding EmptyHint}"
-                       Margin="10" FontSize="11" Foreground="{DynamicResource MutedTextBrush}"
+                       Margin="16" FontSize="12" Foreground="{DynamicResource MutedTextBrush}"
                        TextWrapping="Wrap" TextAlignment="Center"
                        VerticalAlignment="Center" IsHitTestVisible="False">
                 <TextBlock.Style>
@@ -123,17 +109,15 @@
             </TextBlock>
         </Grid>
 
-        <TextBlock Grid.Row="4" Margin="0,8,0,0" FontSize="10" Foreground="{DynamicResource WarningBrush}"
+        <TextBlock Grid.Row="4" Margin="0,8,0,0" FontSize="10.5" Foreground="{DynamicResource WarningBrush}"
                    TextWrapping="Wrap" Text="{Binding StatusText}" />
 
-        <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
-            <Button Content="{Binding [Ctl.Cancel], Source={x:Static loc:Strings.Current}}" IsCancel="True" Margin="0,0,8,0" Padding="14,5" FontSize="11"
-                    Style="{StaticResource RackMiniButton}"
+        <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <Button Content="{Binding [Ctl.Cancel], Source={x:Static loc:Strings.Current}}" IsCancel="True" Margin="0,0,8,0"
                     ToolTip="{Binding [Tip.Cancel], Source={x:Static loc:Strings.Current}}" />
-            <Button Content="{Binding [Ctl.Insert], Source={x:Static loc:Strings.Current}}" IsDefault="True" Padding="20,5" FontSize="11"
+            <Button Content="{Binding [Ctl.Insert], Source={x:Static loc:Strings.Current}}" IsDefault="True"
                     AutomationProperties.AutomationId="WenPluginPickerInsert"
-                    Style="{StaticResource RackMiniButton}"
-                    Foreground="{DynamicResource AccentBrightBrush}"
+                    Style="{StaticResource PrimaryAccentButton}"
                     ToolTip="{Binding [Tip.InsertPlugin], Source={x:Static loc:Strings.Current}}"
                     IsEnabled="{Binding CanInsert}"
                     Click="OnInsert" />

@@ -4,8 +4,9 @@
         xmlns:loc="clr-namespace:WenAudioBus.Core.Localization"
         xmlns:views="clr-namespace:WenAudioBus.Views"
         Title="{Binding [Label.Plugin], Source={x:Static loc:Strings.Current}}"
-        Width="820" Height="600"
-        MinWidth="560" MinHeight="400"
+        Icon="pack://application:,,,/WENAudioBus;component/Assets/wen.ico"
+        Width="860" Height="620"
+        MinWidth="580" MinHeight="420"
         WindowStartupLocation="CenterScreen"
         ShowInTaskbar="False"
         Background="{DynamicResource ChromeBrush}" Foreground="{DynamicResource TextBrush}"
@@ -28,15 +29,23 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <StackPanel Grid.Row="0">
-            <TextBlock Text="{Binding [Label.Plugin], Source={x:Static loc:Strings.Current}}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
-            <TextBlock FontSize="10.5" Foreground="{DynamicResource SubTextBrush}" Margin="0,3,0,0"
-                       TextTrimming="CharacterEllipsis">
-                <Run Text="{Binding [Label.Editing], Mode=OneWay, Source={x:Static loc:Strings.Current}}" />
-                <Run Text="{Binding SelectedChain.DisplayName, Mode=OneWay}" Foreground="{DynamicResource TextBrush}" />
-                <Run Text="{Binding [Text.ChainScope], Mode=OneWay, Source={x:Static loc:Strings.Current}}" />
-            </TextBlock>
-        </StackPanel>
+        <Grid Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Image Grid.Column="0" Source="pack://application:,,,/WENAudioBus;component/Assets/wen.ico" Width="24" Height="24"
+                   RenderOptions.BitmapScalingMode="HighQuality" Margin="0,0,10,0" VerticalAlignment="Center" />
+            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                <TextBlock Text="{Binding [Label.Plugin], Source={x:Static loc:Strings.Current}}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
+                <TextBlock FontSize="11" Foreground="{DynamicResource SubTextBrush}" Margin="0,2,0,0"
+                           TextTrimming="CharacterEllipsis">
+                    <Run Text="{Binding [Label.Editing], Mode=OneWay, Source={x:Static loc:Strings.Current}}" />
+                    <Run Text="{Binding SelectedChain.DisplayName, Mode=OneWay}" Foreground="{DynamicResource TextBrush}" />
+                    <Run Text="{Binding [Text.ChainScope], Mode=OneWay, Source={x:Static loc:Strings.Current}}" />
+                </TextBlock>
+            </StackPanel>
+        </Grid>
 
         <views:PluginRackPanel x:Name="Panel" Grid.Row="1" Margin="0,10,0,0" />
     </Grid>

@@ -35,8 +35,6 @@ internal sealed class WaveformScope : FrameworkElement
 
     private static readonly TimeSpan Tick = TimeSpan.FromMilliseconds(33);
 
-    private static readonly SolidColorBrush WellBrush = Frozen(46);
-
     private readonly float[] _peaks = new float[BarCount];
     private readonly DispatcherTimer _timer;
 
@@ -50,14 +48,6 @@ internal sealed class WaveformScope : FrameworkElement
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
         IsVisibleChanged += OnIsVisibleChanged;
-    }
-
-    /// <summary>A frozen black of a given alpha: the well behind the trace, built once.</summary>
-    private static SolidColorBrush Frozen(byte alpha)
-    {
-        var brush = new SolidColorBrush(Color.FromArgb(alpha, 0, 0, 0));
-        brush.Freeze();
-        return brush;
     }
 
     /// <summary>
@@ -148,7 +138,7 @@ internal sealed class WaveformScope : FrameworkElement
 
         // The area itself: a shallow well, so the waveform reads as an instrument and not as
         // decoration floating on the strip.
-        drawing.DrawRoundedRectangle(WellBrush, null, new Rect(0, 0, width, height), 3, 3);
+        drawing.DrawRoundedRectangle(PaletteBrushes.For("WellBrush"), null, new Rect(0, 0, width, height), 3, 3);
 
         var accent = PaletteBrushes.For("AccentBrush").Color;
         var lineColour = Color.FromArgb(_hasReading ? (byte)150 : (byte)90, accent.R, accent.G, accent.B);

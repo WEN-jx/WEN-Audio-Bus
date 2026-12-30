@@ -4,8 +4,8 @@ Windows 音频总线应用：按音频会话抓取系统 / 应用声音，经内
 
 - 平台：Windows 10 / 11 x64
 - 运行时：.NET 10（`net10.0-windows`）+ WPF
-- 音频后端：WASAPI（进程环回抓取、共享 / 独占输出）
-- 插件：自研 VST3 宿主，进程内加载，不依赖 Steinberg 官方 SDK
+- 音频后端：WASAPI（进程环回抓取 + 默认输出设备共享模式渲染，无独占模式、无重采样、无内核驱动）
+- 插件：自研 VST3 宿主，通过独立子进程桥接（共享内存 + 命名事件）隔离加载，不依赖 Steinberg 官方 SDK
 - 不捆绑任何第三方商业插件，插件由用户自行安装并提供路径
 
 ## 版本状态
@@ -15,7 +15,8 @@ Windows 音频总线应用：按音频会话抓取系统 / 应用声音，经内
 | 1.0.0 | 已发布 | `v1.0.0` → `9e8fb28` | `9e8fb28` | 交付文档完整 |
 | 2.0.0 | 已发布 | `v2.0.0` → `39cd344` | `39cd344`（2026-10-25） | 文档记录的发版点与产物不一致，见下方说明 |
 | 3.0.0 | 已发布 | 未打 tag | `2836beb` | V3 全部阶段；374 条用例 371 通过、0 失败、3 阻塞，安装卸载端到端 18/18；见 `docs/V3/V3-FINAL-REPORT.md` |
-| 3.0.19 | **当前发布** | `v3.0.19` | 同 `v3.0.19`（2026-11-04） | 插件参数第一次真正到达声音；见 `docs/release/V3-Release-Notes.md` |
+| 3.0.19 | 已发布 | `v3.0.19` | 同 `v3.0.19`（2026-11-04） | 插件参数第一次真正到达声音；见 `docs/release/V3-Release-Notes.md` |
+| 4.0.0 | **当前版本** | 工作区 | 本地构建 | WEN Studio Design System v1 界面重构、音频引擎与桥接稳定性修复及版本统一对齐 |
 
 ### 关于 V1 的两个提交
 
@@ -58,10 +59,10 @@ dotnet build WENAudioBus.slnx -c Debug
 dotnet run --project src/WenAudioBus/WenAudioBus.csproj
 ```
 
-生成安装包（需要 Windows SDK / WDK 环境，具体见 `packaging/Build-Release.ps1`）：
+生成安装包（需要 .NET 10 SDK，详见 `packaging/Build-Release.ps1`）：
 
 ```powershell
-pwsh -File packaging/Build-Release.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File packaging/Build-Release.ps1
 ```
 
 ## 已知限制

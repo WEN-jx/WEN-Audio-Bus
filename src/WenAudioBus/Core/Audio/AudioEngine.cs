@@ -1,5 +1,6 @@
 ﻿using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using WenAudioBus.Core.Audio.Wasapi;
 using WenAudioBus.Core.Dsp;
 
@@ -197,7 +198,7 @@ internal sealed class AudioEngine : IDisposable
     private MasterTapWriter? _tap;
 
     /// <summary>Why the tap is not published, or null when it is.</summary>
-    private string? _tapFailure;
+    private volatile string? _tapFailure;
 
     /// <summary>
     /// What the control plane asked for, and what the audio thread has applied. The tap is opened
@@ -223,11 +224,12 @@ internal sealed class AudioEngine : IDisposable
     private long _stalls;
     private double _maxStallMs;
 
-    private string _status = "音频通路未启动";
+    private volatile string _status = "音频通路未启动";
 
     public AudioEngine(MixGraph mix)
     {
         _mix = mix ?? throw new ArgumentNullException(nameof(mix));
+        UpdateSlewCoefficients(_sampleRate);
 
         _thread = new Thread(Run)
         {
@@ -609,58 +611,92 @@ internal sealed class AudioEngine : IDisposable
 
     private void Run()
     {
-        while (!_stop)
+        // Request MMCSS Pro Audio scheduling when available; fall back gracefully if denied.
+        IntPtr mmcssHandle = IntPtr.Zero;
+        try
         {
-            try
-            {
-                if (Volatile.Read(ref _revision) != _appliedRevision
-                    || Volatile.Read(ref _deviceGeneration) != _appliedDeviceGeneration
-                    || Volatile.Read(ref _tapWanted) != _tapApplied)
-                {
-                    Reconcile();
-                }
-
-                DrainOpened();
-
-                if (_render is null)
-                {
-                    _wake.Wait(200);
-                    _wake.Reset();
-                    continue;
-                }
-
-                if (ActiveCount() == 0 && PendingOpens == 0)
-                {
-                    // Nothing to carry — but the stream stays open for a moment. A capture being
-                    // opened, a fader crossing unity and a chain being switched on all make the
-                    // set empty for a block or two, and tearing the device down for that is what
-                    // a user hears as a gap.
-                    if (IdleExpired())
-                    {
-                        CloseRender();
-                        _status = "音频通路待机（没有需要处理的轨道）";
-                        continue;
-                    }
-                }
-                else
-                {
-                    _idle = false;
-                }
-
-                // The device signals when its buffer has room. A timeout keeps the loop responsive
-                // to a stop request and to a device that stopped signalling.
-                WasapiNative.WaitForSingleObject(_render.EventHandle, 50);
-                Pump();
-            }
-            catch (Exception ex)
-            {
-                Fail(ex);
-            }
+            uint taskIndex = 0;
+            mmcssHandle = AvSetMmThreadCharacteristicsW("Pro Audio", ref taskIndex);
+        }
+        catch
+        {
+            mmcssHandle = IntPtr.Zero;
         }
 
-        DrainQueueDiscarding();
-        CloseStreams();
+        try
+        {
+            while (!_stop)
+            {
+                try
+                {
+                    if (Volatile.Read(ref _revision) != _appliedRevision
+                        || Volatile.Read(ref _deviceGeneration) != _appliedDeviceGeneration
+                        || Volatile.Read(ref _tapWanted) != _tapApplied)
+                    {
+                        Reconcile();
+                    }
+
+                    DrainOpened();
+
+                    if (_render is null)
+                    {
+                        _wake.Wait(200);
+                        _wake.Reset();
+                        continue;
+                    }
+
+                    if (ActiveCount() == 0 && PendingOpens == 0)
+                    {
+                        // Nothing to carry — but the stream stays open for a moment. A capture being
+                        // opened, a fader crossing unity and a chain being switched on all make the
+                        // set empty for a block or two, and tearing the device down for that is what
+                        // a user hears as a gap.
+                        if (IdleExpired())
+                        {
+                            CloseRender();
+                            _status = "音频通路待机（没有需要处理的轨道）";
+                            continue;
+                        }
+                    }
+                    else
+                    {
+                        _idle = false;
+                    }
+
+                    // The device signals when its buffer has room. A timeout keeps the loop responsive
+                    // to a stop request and to a device that stopped signalling.
+                    WasapiNative.WaitForSingleObject(_render.EventHandle, 50);
+                    Pump();
+                }
+                catch (Exception ex)
+                {
+                    Fail(ex);
+                }
+            }
+
+            DrainQueueDiscarding();
+            CloseStreams();
+        }
+        finally
+        {
+            if (mmcssHandle != IntPtr.Zero)
+            {
+                try
+                {
+                    AvRevertMmThreadCharacteristics(mmcssHandle);
+                }
+                catch
+                {
+                }
+            }
+        }
     }
+
+    [DllImport("avrt.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr AvSetMmThreadCharacteristicsW(string taskName, ref uint taskIndex);
+
+    [DllImport("avrt.dll", SetLastError = true)]
+    private static extern bool AvRevertMmThreadCharacteristics(IntPtr avrtHandle);
 
     private int ActiveCount()
     {
@@ -1036,8 +1072,8 @@ internal sealed class AudioEngine : IDisposable
         // as the track repeating itself.
         float gain = track.GainNow;
         float coefficient = target < gain
-            ? SlewDownCoefficient
-            : (handoff ? HandoffSlewCoefficient : SlewUpCoefficient);
+            ? _slewDownCoefficient
+            : (handoff ? _handoffSlewCoefficient : _slewUpCoefficient);
 
         if (Math.Abs(target - gain) < 1e-4f)
         {
@@ -1060,40 +1096,21 @@ internal sealed class AudioEngine : IDisposable
         return gain;
     }
 
-    /// <summary>
-    /// The per-sample slew toward a smaller gain: about 1.5 ms, so a stand-down is essentially
-    /// immediate without the hard edge a single-block cut would leave.
-    /// </summary>
-    private float SlewDownCoefficient =>
-        1f - MathF.Exp(-1000f / (1.5f * Math.Max(1, _sampleRate)));
-
-    /// <summary>
-    /// The per-sample slew toward a larger gain: about 8 ms, fast enough that a fader feels
-    /// immediate, slow enough that a resume fades in instead of stepping.
-    /// </summary>
-    private float SlewUpCoefficient =>
-        1f - MathF.Exp(-1000f / (8f * Math.Max(1, _sampleRate)));
-
-    /// <summary>
-    /// The per-sample slew toward a larger gain <i>inside a handoff</i>: about 1 ms.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// The fade is only open for a few tens of milliseconds, because two copies of the same audio
-    /// with a capture's worth of delay between them stop being a cross-fade and become an echo as
-    /// soon as it lasts. The processed copy therefore has to be at full by the time the fade
-    /// closes, and this is the slew that gets it there.
-    /// </para>
-    /// <para>
-    /// A millisecond is still a fade, not a step: the gain applied per sample moves by roughly a
-    /// thousandth of the remaining distance, which is what keeps the join free of the click a
-    /// block-sized jump would leave.
-    /// </para>
-    /// </remarks>
-    private float HandoffSlewCoefficient =>
-        1f - MathF.Exp(-1000f / (1f * Math.Max(1, _sampleRate)));
+    /// <summary>Precomputed per-sample slew coefficients, refreshed only when sample rate changes.</summary>
+    private float _slewDownCoefficient;
+    private float _slewUpCoefficient;
+    private float _handoffSlewCoefficient;
 
     private int _sampleRate = 48000;
+
+    private void UpdateSlewCoefficients(int sampleRate)
+    {
+        float rate = Math.Max(1, sampleRate);
+        // ~1.5 ms down (fast stand-down), ~8 ms up (smooth resume), ~1 ms during handoff cross-fade.
+        _slewDownCoefficient = 1f - MathF.Exp(-1000f / (1.5f * rate));
+        _slewUpCoefficient = 1f - MathF.Exp(-1000f / (8f * rate));
+        _handoffSlewCoefficient = 1f - MathF.Exp(-1000f / (1f * rate));
+    }
 
     /// <summary>The loudest a restored block is allowed to leave, so one stale divisor cannot clip.</summary>
     internal const float MaxBlockPeak = 2f;
@@ -1249,7 +1266,26 @@ internal sealed class AudioEngine : IDisposable
     private void Reconcile()
     {
         _appliedRevision = Volatile.Read(ref _revision);
-        _appliedDeviceGeneration = Volatile.Read(ref _deviceGeneration);
+        int deviceGeneration = Volatile.Read(ref _deviceGeneration);
+        bool deviceChanged = _appliedDeviceGeneration >= 0 && deviceGeneration != _appliedDeviceGeneration;
+        _appliedDeviceGeneration = deviceGeneration;
+
+        // Default output device changed while streaming: close render and active captures so both
+        // reopen immediately against the new endpoint and mix format.
+        if (deviceChanged && _render is not null)
+        {
+            lock (_active)
+            {
+                foreach (var track in _active.Values)
+                {
+                    track.Capture.Dispose();
+                }
+
+                _active.Clear();
+            }
+
+            CloseRender();
+        }
 
         // The tap before anything else, so a toggle is applied on this pass rather than waiting for
         // a change to the carried set that may never come.
@@ -1289,7 +1325,11 @@ internal sealed class AudioEngine : IDisposable
             {
                 // Capture and render share one format by construction: the device's.
                 _mix.SetFormat(DspFormat.Create(format.SampleRate, format.Channels, BlockFrames));
-                _sampleRate = format.SampleRate;
+                if (_sampleRate != format.SampleRate)
+                {
+                    _sampleRate = format.SampleRate;
+                    UpdateSlewCoefficients(_sampleRate);
+                }
                 _mix.SetTrackBuffer(BlockFrames);
                 _mix.Replan();
             }
@@ -1370,7 +1410,7 @@ internal sealed class AudioEngine : IDisposable
 
             _openQueue.Enqueue(new PendingOpen(
                 request.Key, request.ProcessId, request.Muted, request.Volume, request.SessionVolume,
-                captureFormat, request.DeviceId));
+                captureFormat, deviceGeneration, request.DeviceId));
             _openSignal.Set();
         }
 
@@ -1487,7 +1527,7 @@ internal sealed class AudioEngine : IDisposable
 
             _opened.Enqueue(new OpenedCapture(
                 request.Key, request.ProcessId, request.Muted, request.Volume, request.SessionVolume,
-                capture, failure, request.DeviceId));
+                capture, failure, request.DeviceGeneration, request.DeviceId));
             _wake.Set();
         }
 
@@ -1511,6 +1551,12 @@ internal sealed class AudioEngine : IDisposable
                 // The control plane lowered this application's volume before asking; it has to be
                 // told, or the application would stay inaudible with nothing carrying it.
                 TrackRefused?.Invoke(result.Key, result.Failure ?? "unknown");
+                continue;
+            }
+
+            if (result.DeviceGeneration != _appliedDeviceGeneration)
+            {
+                result.Capture.Dispose();
                 continue;
             }
 
@@ -1698,19 +1744,15 @@ internal sealed class AudioEngine : IDisposable
         _wake.Set();
         _openSignal.Set();
 
-        if (_thread.IsAlive)
-        {
-            _thread.Join(2000);
-        }
+        bool threadJoined = !_thread.IsAlive || _thread.Join(2000);
+        bool openerJoined = !_opener.IsAlive || _opener.Join(2000);
 
-        if (_opener.IsAlive)
+        if (threadJoined && openerJoined)
         {
-            _opener.Join(2000);
+            CloseStreams();
+            _wake.Dispose();
+            _openSignal.Dispose();
         }
-
-        CloseStreams();
-        _wake.Dispose();
-        _openSignal.Dispose();
     }
 
     private readonly record struct PendingOpen(
@@ -1720,6 +1762,7 @@ internal sealed class AudioEngine : IDisposable
         float Volume,
         float SessionVolume,
         WasapiFormat Format,
+        int DeviceGeneration,
         string? DeviceId = null);
 
     private readonly record struct OpenedCapture(
@@ -1730,6 +1773,7 @@ internal sealed class AudioEngine : IDisposable
         float SessionVolume,
         CaptureStream? Capture,
         string? Failure,
+        int DeviceGeneration,
         string? DeviceId = null);
 
     private sealed class ActiveTrack(CaptureStream capture, DspTrack track, bool muted)

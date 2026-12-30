@@ -44,7 +44,10 @@ internal sealed class PlatformAdapter : IDisposable
 
     private PlatformConnection? _connection;
     private string? _token;
-    private bool _disposed;
+    private volatile bool _disposed;
+    private int _connecting;
+    private volatile bool _handshakeDropped;
+    private volatile PlatformConnectionState _state = PlatformConnectionState.Disconnected;
 
     public PlatformAdapter(string? pipeName = null, int connectTimeoutMs = 1500, int callTimeoutMs = 3000)
     {
@@ -56,7 +59,11 @@ internal sealed class PlatformAdapter : IDisposable
     /// <summary>Pipe this adapter talks to. The real host uses <see cref="PlatformWire.PipeName"/>.</summary>
     public string PipeName { get; }
 
-    public PlatformConnectionState State { get; private set; } = PlatformConnectionState.Disconnected;
+    public PlatformConnectionState State
+    {
+        get => _state;
+        private set => _state = value;
+    }
 
     /// <summary>Human-readable reason for the current non-connected state; null while connected.</summary>
     public string? LastError { get; private set; }
@@ -97,103 +104,129 @@ internal sealed class PlatformAdapter : IDisposable
     /// </remarks>
     public async Task<bool> ConnectAsync(CancellationToken ct = default)
     {
-        if (_disposed || State == PlatformConnectionState.Connecting)
+        if (_disposed || Interlocked.CompareExchange(ref _connecting, 1, 0) != 0)
         {
             return false;
         }
 
-        ConnectAttempts++;
-        LastError = null;
-        LastErrorCode = null;
-        State = PlatformConnectionState.Connecting;
-
-        var connection = new PlatformConnection(PipeName);
-        connection.Lost += OnConnectionLost;
-
-        var openError = await connection.OpenAsync(_connectTimeoutMs, ct).ConfigureAwait(false);
-        if (openError is not null)
+        try
         {
-            connection.Lost -= OnConnectionLost;
-            connection.Dispose();
-            Fail(null, openError);
-            return false;
+            if (_disposed)
+            {
+                return false;
+            }
+
+            ConnectAttempts++;
+            LastError = null;
+            LastErrorCode = null;
+            _handshakeDropped = false;
+            State = PlatformConnectionState.Connecting;
+
+            var connection = new PlatformConnection(PipeName);
+            connection.Lost += OnConnectionLost;
+
+            var openError = await connection.OpenAsync(_connectTimeoutMs, ct).ConfigureAwait(false);
+            if (openError is not null || _disposed)
+            {
+                connection.Lost -= OnConnectionLost;
+                connection.Dispose();
+                if (!_disposed)
+                {
+                    Fail(null, openError ?? "adapter disposed during connect");
+                }
+                return false;
+            }
+
+            _connection = connection;
+            HandshakeSteps = 0;
+
+            // Step 1 — register. The identity we present is the Bus's own application
+            // identity; no asset identity is involved or invented.
+            var registration = new PlatformRegistrationRequest
+            {
+                ApplicationId = PlatformIdentity.ApplicationId,
+                DisplayName = PlatformIdentity.DisplayName,
+                Version = ProductInfo.Version,
+                Kind = PlatformIdentity.Kind,
+                Capabilities = PlatformIdentity.Capabilities,
+                ProtocolVersion = PlatformWire.ClientProtocolVersion,
+                CapabilityDeclarations = PlatformIdentity.CapabilityDeclarations,
+            };
+
+            var registered = await CallAsync(PlatformWire.Methods.RegisterApplication, ToParams(registration), ct)
+                .ConfigureAwait(false);
+            if (!registered.IsSuccess)
+            {
+                return Abandon(registered.Code, registered.Message);
+            }
+
+            var result = Deserialize<PlatformRegistrationResult>(registered.Result);
+            if (string.IsNullOrEmpty(result?.Token))
+            {
+                return Abandon(PlatformWire.ErrorCodes.InvalidParams, "registration returned no token");
+            }
+
+            // The token is kept for the one capability-gated call we make later
+            // (ReportPluginProbe); the handshake calls above do not need it.
+            _token = result.Token;
+            PlatformInfo = result.Platform;
+            HandshakeSteps = 1;
+
+            // Step 2 — compatibility. A host we cannot speak to is worse than no host.
+            var compatibility = await CallAsync(
+                    PlatformWire.Methods.CheckCompatibility,
+                    new JsonObject { ["clientProtocolVersion"] = PlatformWire.ClientProtocolVersion },
+                    ct)
+                .ConfigureAwait(false);
+            if (!compatibility.IsSuccess)
+            {
+                return Abandon(compatibility.Code, compatibility.Message);
+            }
+
+            var compatible = Deserialize<PlatformCompatibilityResult>(compatibility.Result);
+            if (compatible is null || !compatible.Compatible)
+            {
+                return Abandon(
+                    PlatformWire.ErrorCodes.VersionIncompatible,
+                    compatible?.Reason ?? "the host reported the client protocol version as incompatible");
+            }
+
+            HandshakeSteps = 2;
+
+            // Step 3 — ask the host what it thinks we are. This is the check that the
+            // declared identity was actually accepted rather than merely sent.
+            var capabilities = await CallAsync(
+                    PlatformWire.Methods.GetApplicationCapabilities,
+                    TokenParams(result.Token),
+                    ct)
+                .ConfigureAwait(false);
+            if (!capabilities.IsSuccess)
+            {
+                return Abandon(capabilities.Code, capabilities.Message);
+            }
+
+            if (_disposed)
+            {
+                return Abandon(PlatformWire.ErrorCodes.InternalError, "adapter disposed during handshake");
+            }
+
+            if (_handshakeDropped || !connection.IsConnected)
+            {
+                return Abandon(PlatformWire.ErrorCodes.InternalError, "platform connection dropped during handshake");
+            }
+
+            PlatformCapabilities = DeserializeList<PlatformApplicationCapabilities>(capabilities.Result);
+            HandshakeSteps = 3;
+
+            State = PlatformConnectionState.Connected;
+            LastError = null;
+            LastErrorCode = null;
+            return true;
         }
-
-        _connection = connection;
-        HandshakeSteps = 0;
-
-        // Step 1 — register. The identity we present is the Bus's own application
-        // identity; no asset identity is involved or invented.
-        var registration = new PlatformRegistrationRequest
+        finally
         {
-            ApplicationId = PlatformIdentity.ApplicationId,
-            DisplayName = PlatformIdentity.DisplayName,
-            Version = ProductInfo.Version,
-            Kind = PlatformIdentity.Kind,
-            Capabilities = PlatformIdentity.Capabilities,
-            ProtocolVersion = PlatformWire.ClientProtocolVersion,
-            CapabilityDeclarations = PlatformIdentity.CapabilityDeclarations,
-        };
-
-        var registered = await CallAsync(PlatformWire.Methods.RegisterApplication, ToParams(registration), ct)
-            .ConfigureAwait(false);
-        if (!registered.IsSuccess)
-        {
-            return Abandon(registered.Code, registered.Message);
+            Interlocked.Exchange(ref _connecting, 0);
         }
-
-        var result = Deserialize<PlatformRegistrationResult>(registered.Result);
-        if (string.IsNullOrEmpty(result?.Token))
-        {
-            return Abandon(PlatformWire.ErrorCodes.InvalidParams, "registration returned no token");
-        }
-
-        // The token is kept for the one capability-gated call we make later
-        // (ReportPluginProbe); the handshake calls above do not need it.
-        _token = result.Token;
-        PlatformInfo = result.Platform;
-        HandshakeSteps = 1;
-
-        // Step 2 — compatibility. A host we cannot speak to is worse than no host.
-        var compatibility = await CallAsync(
-                PlatformWire.Methods.CheckCompatibility,
-                new JsonObject { ["clientProtocolVersion"] = PlatformWire.ClientProtocolVersion },
-                ct)
-            .ConfigureAwait(false);
-        if (!compatibility.IsSuccess)
-        {
-            return Abandon(compatibility.Code, compatibility.Message);
-        }
-
-        var compatible = Deserialize<PlatformCompatibilityResult>(compatibility.Result);
-        if (compatible is null || !compatible.Compatible)
-        {
-            return Abandon(
-                PlatformWire.ErrorCodes.VersionIncompatible,
-                compatible?.Reason ?? "the host reported the client protocol version as incompatible");
-        }
-
-        HandshakeSteps = 2;
-
-        // Step 3 — ask the host what it thinks we are. This is the check that the
-        // declared identity was actually accepted rather than merely sent.
-        var capabilities = await CallAsync(
-                PlatformWire.Methods.GetApplicationCapabilities,
-                TokenParams(result.Token),
-                ct)
-            .ConfigureAwait(false);
-        if (!capabilities.IsSuccess)
-        {
-            return Abandon(capabilities.Code, capabilities.Message);
-        }
-
-        PlatformCapabilities = DeserializeList<PlatformApplicationCapabilities>(capabilities.Result);
-        HandshakeSteps = 3;
-
-        State = PlatformConnectionState.Connected;
-        LastError = null;
-        LastErrorCode = null;
-        return true;
     }
 
     /// <summary>
@@ -310,7 +343,18 @@ internal sealed class PlatformAdapter : IDisposable
 
     private void OnConnectionLost(string reason)
     {
-        if (_disposed || State != PlatformConnectionState.Connected)
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (State == PlatformConnectionState.Connecting)
+        {
+            _handshakeDropped = true;
+            return;
+        }
+
+        if (State != PlatformConnectionState.Connected)
         {
             return;
         }

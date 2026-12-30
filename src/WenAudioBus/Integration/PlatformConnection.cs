@@ -267,27 +267,48 @@ internal sealed class PlatformConnection : IDisposable
                     break;
                 }
 
-                for (var i = 0; i < read; i++)
+                ReadOnlySpan<byte> remaining = chunk.AsSpan(0, read);
+                while (!remaining.IsEmpty)
                 {
-                    if (chunk[i] != (byte)'\n')
+                    int newline = remaining.IndexOf((byte)'\n');
+                    if (newline < 0)
                     {
-                        buffer.WriteByte(chunk[i]);
-                        if (buffer.Length > PlatformWire.MaxFrameBytes)
+                        if (buffer.Length + remaining.Length > PlatformWire.MaxFrameBytes)
                         {
                             reason = $"frame exceeded {PlatformWire.MaxFrameBytes} bytes";
                             break;
                         }
 
-                        continue;
+                        buffer.Write(remaining);
+                        break;
                     }
 
-                    if (buffer.Length == 0)
+                    ReadOnlySpan<byte> segment = remaining[..newline];
+                    remaining = remaining[(newline + 1)..];
+
+                    if (buffer.Length + segment.Length > PlatformWire.MaxFrameBytes)
+                    {
+                        reason = $"frame exceeded {PlatformWire.MaxFrameBytes} bytes";
+                        break;
+                    }
+
+                    if (buffer.Length == 0 && segment.IsEmpty)
                     {
                         continue;
                     }
 
-                    var line = Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
-                    buffer.SetLength(0);
+                    string line;
+                    if (buffer.Length == 0)
+                    {
+                        line = Encoding.UTF8.GetString(segment);
+                    }
+                    else
+                    {
+                        buffer.Write(segment);
+                        line = Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+                        buffer.SetLength(0);
+                    }
+
                     Interlocked.Increment(ref _framesRead);
                     HandleFrame(line);
                 }

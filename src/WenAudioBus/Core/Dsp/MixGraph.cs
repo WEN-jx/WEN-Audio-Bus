@@ -81,6 +81,7 @@ internal sealed class MixGraph : IDisposable
     private int _maxFrames;
     private int _blockFrames;
     private bool _blockOpen;
+    private bool _anySoloed;
     private bool _masterBypassed;
 
     /// <summary>The master fader position, 1 = 100%. Applied after the master chain.</summary>
@@ -709,6 +710,7 @@ internal sealed class MixGraph : IDisposable
         _blockFrames = frames;
         LastOutputFrames = frames;
         _blockOpen = true;
+        _anySoloed = AnySoloed;
 
         if (frames > 0)
         {
@@ -737,7 +739,7 @@ internal sealed class MixGraph : IDisposable
         }
 
         var track = _tracks[index];
-        if (!track.Participates(AnySoloed))
+        if (!track.Participates(_anySoloed))
         {
             return false;
         }

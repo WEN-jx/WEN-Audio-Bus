@@ -913,7 +913,7 @@ public partial class App : Application
         var menu = new ContextMenu();
 
         menu.Items.Add(MenuItem("打开 WEN Audio Bus", ShowCompact));
-        menu.Items.Add(MenuItem("打开完整 Mixer", ShowMixer));
+        menu.Items.Add(MenuItem("打开完整混音器", ShowMixer));
 
         // The frame: the panel, parked on the desktop, so reaching the mixer does not start with
         // finding the tray icon. Checkable, because it is a thing that is either there or not.
@@ -1037,6 +1037,8 @@ public partial class App : Application
 
         _instance?.Dispose();
         _instance = null;
+
+        Core.Theming.ThemeManager.Shutdown();
 
         base.OnExit(e);
     }

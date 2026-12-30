@@ -27,71 +27,89 @@ public sealed class ThemePalette
 {
     private readonly Dictionary<string, string> _colors;
 
-    private ThemePalette(string name, IReadOnlyList<(string Key, string Dark, string Light)> entries, bool dark)
+    private ThemePalette(
+        string name,
+        IReadOnlyList<(string Key, string Dark, string Light, string WarmSlate, string Midnight)> entries,
+        Func<(string Key, string Dark, string Light, string WarmSlate, string Midnight), string> pick)
     {
         Name = name;
-        _colors = entries.ToDictionary(e => e.Key, e => dark ? e.Dark : e.Light, StringComparer.Ordinal);
+        _colors = entries.ToDictionary(e => e.Key, pick, StringComparer.Ordinal);
         Keys = entries.Select(e => e.Key).ToArray();
     }
 
     /// <summary>
-    /// The colours themselves.
+    /// All four WEN Studio Design System v2.0 palettes side by side.
     /// </summary>
-    /// <remarks>
-    /// Grouped by what they are for, because that is the order a reader needs them in: surfaces from
-    /// the window inwards, then lines, then text, then the three colours that carry meaning.
-    /// </remarks>
-    private static readonly (string Key, string Dark, string Light)[] Entries =
+    private static readonly (string Key, string Dark, string Light, string WarmSlate, string Midnight)[] Entries =
     [
-        // ---- surfaces, from the window inwards ---------------------------------------------
-        ("ChromeBrush", "#FF1B1E24", "#FFF2F4F7"),
-        ("SurfaceBrush", "#FF232830", "#FFFFFFFF"),
-        ("SurfaceAltBrush", "#FF20242B", "#FFF7F8FA"),
-        ("RaisedBrush", "#FF262A32", "#FFEBEEF3"),
-        ("RecessBrush", "#FF1E222A", "#FFE8ECF1"),
-        ("WellBrush", "#FF12161C", "#FFDDE3E9"),
-        ("ConsoleBrush", "#FF1A1E25", "#FFEAEEF2"),
-        ("GrooveBrush", "#FF55606D", "#FFC9D1DA"),
+        // ---- WEN Studio Design System v2.0 surfaces (Panel, Surface, SurfaceAlt, Canvas, Hover, Pressed) ----
+        ("ChromeBrush", "#FF181B20", "#FFF6F8FA", "#FF23211E", "#FF141B27"),
+        ("SurfaceBrush", "#FF1E2228", "#FFFFFFFF", "#FF2A2724", "#FF1B2433"),
+        ("SurfaceAltBrush", "#FF242931", "#FFF0F3F7", "#FF322F2B", "#FF222D3F"),
+        ("RaisedBrush", "#FF242931", "#FFF0F3F7", "#FF322F2B", "#FF222D3F"),
+        ("RecessBrush", "#FF121417", "#FFEEF1F5", "#FF1A1917", "#FF0E131C"),
+        ("WellBrush", "#FF121417", "#FFEEF1F5", "#FF1A1917", "#FF0E131C"),
+        ("ConsoleBrush", "#FF121417", "#FFEEF1F5", "#FF1A1917", "#FF0E131C"),
+        ("GrooveBrush", "#FF2B313B", "#FFE5EAF1", "#FF3B3732", "#FF2A374C"),
+        ("PressedBrush", "#FF343C48", "#FFD8E0EA", "#FF46413B", "#FF34435C"),
 
-        // ---- lines -------------------------------------------------------------------------
-        ("DividerBrush", "#FF333B46", "#FFDCE1E7"),
-        ("EdgeBrush", "#FF323A46", "#FFD2D8DF"),
-        ("SoftEdgeBrush", "#FF2E353F", "#FFE3E7EC"),
-        ("StrongEdgeBrush", "#FF3A4048", "#FFBFC6CF"),
-        ("HeavyEdgeBrush", "#FF3A4453", "#FFA9B2BD"),
+        // ---- lines (1px hairlines: BorderSubtle, Border, BorderStrong) --------------------------------------
+        ("DividerBrush", "#FF262B34", "#FFE2E7EE", "#FF35322D", "#FF232E40"),
+        ("EdgeBrush", "#FF323944", "#FFCDD5E0", "#FF433F39", "#FF2F3D54"),
+        ("SoftEdgeBrush", "#FF262B34", "#FFE2E7EE", "#FF35322D", "#FF232E40"),
+        ("StrongEdgeBrush", "#FF444D5B", "#FFAEBAC9", "#FF57524B", "#FF415370"),
+        ("HeavyEdgeBrush", "#FF444D5B", "#FFAEBAC9", "#FF57524B", "#FF415370"),
 
-        // ---- text, brightest to faintest ---------------------------------------------------
-        ("TextBrush", "#FFDCDCDC", "#FF1B1E24"),
-        ("SubTextBrush", "#FF8E97A6", "#FF4E5865"),
-        ("MutedTextBrush", "#FF7A8490", "#FF6C7784"),
-        ("FaintTextBrush", "#FF5F6874", "#FF8B94A0"),
+        // ---- text, brightest to faintest -------------------------------------------------------------------
+        ("TextBrush", "#FFECEFF4", "#FF171C24", "#FFF2EDE6", "#FFEBF1F8"),
+        ("SubTextBrush", "#FFA4AEBC", "#FF434E5E", "#FFB7AEA3", "#FFA2B1C6"),
+        ("MutedTextBrush", "#FF8F9AA9", "#FF4F5B6D", "#FFA2998E", "#FF8D9DB5"),
+        ("FaintTextBrush", "#FF7E8A9B", "#FF5E6B7D", "#FF8F867B", "#FF7B8CA6"),
 
-        // ---- the accent: what is on, and what the user should look at -----------------------
-        ("AccentBrush", "#FF6FCF97", "#FF15875A"),
-        ("AccentBrightBrush", "#FF7BD9A2", "#FF0E9A64"),
-        ("AccentWellBrush", "#FF2E4A3C", "#FFD9F2E7"),
-        ("ThumbBrush", "#FFF2F4F6", "#FFFFFFFF"),
+        // ---- product accent: Studio Cyan (#22B8CF darks / #0B7C8F light) -----------------------------------
+        ("AccentBrush", "#FF22B8CF", "#FF0B7C8F", "#FF22B8CF", "#FF22B8CF"),
+        ("AccentBrightBrush", "#FF3BC9DB", "#FF096575", "#FF3BC9DB", "#FF3BC9DB"),
+        ("AccentPressedBrush", "#FF0EA5B7", "#FF075260", "#FF0EA5B7", "#FF0EA5B7"),
+        ("AccentWellBrush", "#FF11262D", "#FFE3F5F8", "#FF11262D", "#FF11262D"),
+        ("AccentFgBrush", "#FF0B1014", "#FFFFFFFF", "#FF0B1014", "#FF0B1014"),
+        ("ThumbBrush", "#FFE8ECF2", "#FFFFFFFF", "#FFF0EAE1", "#FFE6EEF8"),
 
-        // ---- a warning: something is playing that WEN cannot carry, or a value out of range -
-        ("WarningBrush", "#FFD9A441", "#FF9A6A05"),
-        ("WarningWellBrush", "#FF2C2620", "#FFFFF5DF"),
-        ("WarningEdgeBrush", "#FF4A3F2A", "#FFE7D2A5"),
-        ("WarningTextBrush", "#FFD8C8A8", "#FF6B5218"),
-        ("WarningMutedBrush", "#FF7A6A4A", "#FF97711F"),
+        // ---- semantic states -------------------------------------------------------------------------------
+        ("OkBrush", "#FF34D399", "#FF0E7A53", "#FF34D399", "#FF34D399"),
+        ("OkWellBrush", "#FF122A22", "#FFE2F6EE", "#FF122A22", "#FF122A22"),
+        ("MuteBrush", "#FFEAB308", "#FF9A6B00", "#FFEAB308", "#FFEAB308"),
+        ("MuteWellBrush", "#FF292310", "#FFFCF3D6", "#FF292310", "#FF292310"),
+        ("MeterPeakBrush", "#FFEF4444", "#FFDC2626", "#FFEF4444", "#FFEF4444"),
 
-        // ---- a failure: a plugin that will not load, a session that cannot be written ------
-        ("DangerBrush", "#FFD98A8A", "#FFB2332E"),
-        ("DangerStrongBrush", "#FFB45B5B", "#FFA02B27"),
-        ("DangerWellBrush", "#FF4A2A2E", "#FFFDECE9"),
+        // ---- warning ---------------------------------------------------------------------------------------
+        ("WarningBrush", "#FFF5B041", "#FF9A5D00", "#FFF5B041", "#FFF5B041"),
+        ("WarningWellBrush", "#FF2B2212", "#FFFDF2DD", "#FF2B2212", "#FF2B2212"),
+        ("WarningEdgeBrush", "#FF5C4720", "#FFE2CA92", "#FF5C4720", "#FF5C4720"),
+        ("WarningTextBrush", "#FFF7D38C", "#FF694303", "#FFF7D38C", "#FFF7D38C"),
+        ("WarningMutedBrush", "#FFD49B35", "#FF855606", "#FFD49B35", "#FFD49B35"),
+
+        // ---- danger ----------------------------------------------------------------------------------------
+        ("DangerBrush", "#FFF06464", "#FFC13333", "#FFF06464", "#FFF06464"),
+        ("DangerStrongBrush", "#FFD14343", "#FF9F2222", "#FFD14343", "#FFD14343"),
+        ("DangerWellBrush", "#FF2D1719", "#FFFDE8E8", "#FF2D1719", "#FF2D1719"),
     ];
 
-    /// <summary>The palette the product is designed around.</summary>
-    public static ThemePalette Dark { get; } = new("Dark", Entries, dark: true);
+    /// <summary>Obsidian dark palette (黑夜工作室).</summary>
+    public static ThemePalette Dark { get; } = new("Dark", Entries, static e => e.Dark);
 
-    /// <summary>The light palette: the same roles, the other way round.</summary>
-    public static ThemePalette Light { get; } = new("Light", Entries, dark: false);
+    /// <summary>Studio light palette (明亮白天).</summary>
+    public static ThemePalette Light { get; } = new("Light", Entries, static e => e.Light);
 
-    /// <summary>"Dark" or "Light", for a report.</summary>
+    /// <summary>Warm slate dark palette (石墨暖灰).</summary>
+    public static ThemePalette WarmSlate { get; } = new("WarmSlate", Entries, static e => e.WarmSlate);
+
+    /// <summary>Midnight navy dark palette (午夜深蓝).</summary>
+    public static ThemePalette Midnight { get; } = new("Midnight", Entries, static e => e.Midnight);
+
+    /// <summary>All built-in palettes in display order.</summary>
+    public static IReadOnlyList<ThemePalette> All { get; } = [Dark, Light, WarmSlate, Midnight];
+
+    /// <summary>Palette name for diagnostics and reports.</summary>
     public string Name { get; }
 
     /// <summary>Every role this palette defines.</summary>

@@ -297,8 +297,8 @@ internal sealed class RackTrackViewModel : INotifyPropertyChanged
 
     /// <summary>A short note about why the row is there.</summary>
     public string DetailText => IsMaster
-        ? "everything that is summed, after the sum"
-        : IsLive ? "application" : "not playing now";
+        ? Strings.Current["Rack.MasterDetail"]
+        : IsLive ? Strings.Current["Rack.AppLive"] : Strings.Current["Rack.AppIdle"];
 
     internal void MarkLive(string displayName, bool live)
     {
@@ -519,7 +519,7 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
 
         _master = new RackTrackViewModel(
             MasterKey,
-            "Master bus",
+            Strings.Current["Rack.MasterBus"],
             isMaster: true,
             _mix.MasterChain,
             _mix.MasterEngine,
@@ -731,14 +731,19 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
 
     /// <summary>The alignment the graph is currently using, in words.</summary>
     public string AlignmentText => _mix.AlignmentIsExact
-        ? $"aligned at {_mix.AlignmentTargetFrames} frame(s) "
-            + $"({_mix.Format.FramesToMilliseconds(_mix.AlignmentTargetFrames):0.##} ms)"
-        : _mix.AlignmentLimitationReason ?? "alignment is limited";
+        ? string.Format(
+            Strings.Current["Rack.Aligned"],
+            _mix.AlignmentTargetFrames,
+            _mix.Format.FramesToMilliseconds(_mix.AlignmentTargetFrames))
+        : _mix.AlignmentLimitationReason ?? Strings.Current["Rack.AlignmentLimited"];
 
     /// <summary>What the graph is configured for, so a mismatch with the device is visible.</summary>
-    public string GraphText =>
-        $"{_mix.Format.SampleRate} Hz · {_mix.Format.Channels} ch · {_mix.TrackCount} track(s) "
-        + $"· master {_mix.MasterChain.Count} plugin(s)";
+    public string GraphText => string.Format(
+        Strings.Current["Rack.GraphSummary"],
+        _mix.Format.SampleRate,
+        _mix.Format.Channels,
+        _mix.TrackCount,
+        _mix.MasterChain.Count);
 
     /// <summary>How many chains the rack is holding.</summary>
     public int ChainCount => Chains.Count;
@@ -1175,7 +1180,7 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
         }
 
         _scanInFlight = true;
-        ScanText = "scanning the VST3 folders…";
+        ScanText = Strings.Current["Rack.Scanning"];
         StatusText = string.Empty;
 
         var roots = PluginScanner.DefaultRoots();
@@ -1192,7 +1197,7 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
                 var scanner = NewScanner(force);
                 scanner.Progress = text => _dispatcher.BeginInvoke(
                     DispatcherPriority.Background,
-                    new Action(() => ScanText = "scanning  " + text));
+                    new Action(() => ScanText = string.Format(Strings.Current["Rack.ScanningFolder"], text)));
 
                 entries = scanner.Scan(roots);
                 probed = scanner.LastScanProbed;
@@ -1542,7 +1547,7 @@ internal sealed class PluginRackViewModel : INotifyPropertyChanged, IDisposable
 
             if (string.Equals(chain.TrackKey, MasterKey, StringComparison.Ordinal))
             {
-                _master.MarkLive("Master bus", true);
+                _master.MarkLive(Strings.Current["Rack.MasterBus"], true);
             }
             else if (!EnsureTrack(chain.TrackKey, name))
             {

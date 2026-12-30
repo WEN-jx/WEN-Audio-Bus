@@ -5,22 +5,34 @@
                     xmlns:views="clr-namespace:WenAudioBus.Views">
 
     <!--
-        Shared mixer look. Both the compact panel and the full mixer merge this
-        dictionary, so a channel is drawn identically in both and there is only
-        one place to change it.
+        WEN Audio Bus — WEN Studio Design System v1.0 (Studio Cyan).
+        Zero Aero2 / zero light OS chrome leakage in Dark mode; every color resolves
+        dynamically from ThemePalette so Light/Dark switches repaint live.
+        Minimum font size: 10px across the entire console.
     -->
 
     <BooleanToVisibilityConverter x:Key="BoolToVis" />
 
-    <!--
-        The scrollbar the console uses.
+    <!-- Shared typography families -->
+    <FontFamily x:Key="StudioUiFont">Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI</FontFamily>
+    <FontFamily x:Key="StudioMonoFont">Cascadia Mono, Consolas, Courier New</FontFamily>
 
-        The stock one is seventeen pixels of light grey with two arrow buttons, which on this
-        surface reads as a piece of another program: the channel area scrolls sideways as soon as
-        there are more applications than fit, so it is not a rare sight. This one is a ten-pixel
-        rail with a quiet thumb and no arrows; it brightens under the pointer and is otherwise a
-        line, which is all a scrollbar has to be.
-    -->
+    <!-- Tabular monospace numeric readout -->
+    <Style x:Key="TabularMonoText" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource StudioMonoFont}" />
+        <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
+    </Style>
+
+    <!-- Default Window typography -->
+    <Style TargetType="Window">
+        <Setter Property="FontFamily" Value="{StaticResource StudioUiFont}" />
+        <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
+        <Setter Property="UseLayoutRounding" Value="True" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+    </Style>
+
+    <!-- ================= scrollbars (implicit + explicit) ================= -->
+
     <Style x:Key="ConsoleScrollPage" TargetType="RepeatButton">
         <Setter Property="Focusable" Value="False" />
         <Setter Property="IsTabStop" Value="False" />
@@ -39,10 +51,15 @@
             <Setter.Value>
                 <ControlTemplate TargetType="Thumb">
                     <Border x:Name="Bar" CornerRadius="3" Margin="2"
-                            Background="{DynamicResource GrooveBrush}" />
+                            Background="{DynamicResource StrongEdgeBrush}" Opacity="0.72" />
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bar" Property="Background" Value="{DynamicResource StrongEdgeBrush}" />
+                            <Setter TargetName="Bar" Property="Background" Value="{DynamicResource AccentBrush}" />
+                            <Setter TargetName="Bar" Property="Opacity" Value="0.85" />
+                        </Trigger>
+                        <Trigger Property="IsDragging" Value="True">
+                            <Setter TargetName="Bar" Property="Background" Value="{DynamicResource AccentBrightBrush}" />
+                            <Setter TargetName="Bar" Property="Opacity" Value="1" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -77,45 +94,494 @@
     </ControlTemplate>
 
     <Style x:Key="ConsoleScrollBar" TargetType="ScrollBar">
-        <Setter Property="Width" Value="10" />
+        <Setter Property="Width" Value="9" />
+        <Setter Property="MinWidth" Value="9" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Template" Value="{StaticResource ConsoleScrollBarTemplate}" />
         <Style.Triggers>
             <Trigger Property="Orientation" Value="Horizontal">
                 <Setter Property="Width" Value="Auto" />
-                <Setter Property="Height" Value="10" />
+                <Setter Property="MinWidth" Value="0" />
+                <Setter Property="Height" Value="9" />
+                <Setter Property="MinHeight" Value="9" />
             </Trigger>
         </Style.Triggers>
     </Style>
 
+    <Style TargetType="ScrollBar" BasedOn="{StaticResource ConsoleScrollBar}" />
 
-    <!-- ================= vertical volume slider ================= -->
+    <!-- ================= native controls (zero Aero2 leaks) ================= -->
 
-    <Style x:Key="MixerSliderThumb" TargetType="Thumb">
+    <Style TargetType="ToolTip">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="FontFamily" Value="{StaticResource StudioUiFont}" />
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        <Setter Property="HasDropShadow" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToolTip">
+                    <Border CornerRadius="6" Padding="9,6" MaxWidth="360"
+                            Background="{DynamicResource SurfaceAltBrush}"
+                            BorderBrush="{DynamicResource StrongEdgeBrush}"
+                            BorderThickness="1">
+                        <ContentPresenter />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style TargetType="Button">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="FontFamily" Value="{StaticResource StudioUiFont}" />
+        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="Padding" Value="12,5" />
+        <Setter Property="MinHeight" Value="26" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        <Setter Property="Background" Value="{DynamicResource RaisedBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource EdgeBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Chrome" CornerRadius="4"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                          RecognizesAccessKey="True" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource GrooveBrush}" />
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource StrongEdgeBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource PressedBrush}" />
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.42" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="PrimaryAccentButton" TargetType="Button">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="FontFamily" Value="{StaticResource StudioUiFont}" />
+        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Padding" Value="16,5" />
+        <Setter Property="MinHeight" Value="28" />
+        <Setter Property="Foreground" Value="{DynamicResource AccentFgBrush}" />
+        <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Chrome" CornerRadius="4"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                          RecognizesAccessKey="True" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AccentBrightBrush}" />
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentBrightBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AccentPressedBrush}" />
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentPressedBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.4" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style TargetType="TextBox">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="FontFamily" Value="{StaticResource StudioUiFont}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Padding" Value="8,4" />
+        <Setter Property="MinHeight" Value="28" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        <Setter Property="Background" Value="{DynamicResource WellBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource EdgeBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CaretBrush" Value="{DynamicResource AccentBrightBrush}" />
+        <Setter Property="SelectionBrush" Value="{DynamicResource AccentWellBrush}" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="TextBox">
+                    <Border x:Name="Chrome" CornerRadius="4"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}">
+                        <ScrollViewer x:Name="PART_ContentHost" Focusable="False"
+                                      HorizontalScrollBarVisibility="Hidden"
+                                      VerticalScrollBarVisibility="Hidden" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource StrongEdgeBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style TargetType="CheckBox">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="FontFamily" Value="{StaticResource StudioUiFont}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="CheckBox">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="{TemplateBinding VerticalContentAlignment}">
+                        <Border x:Name="Box" Width="16" Height="16" CornerRadius="4" Margin="0,0,8,0"
+                                Background="{DynamicResource WellBrush}"
+                                BorderBrush="{DynamicResource StrongEdgeBrush}" BorderThickness="1"
+                                VerticalAlignment="Center">
+                            <Grid>
+                                <Path x:Name="CheckMark" Visibility="Collapsed"
+                                      Data="M 3,8 L 6.5,11.5 L 13,4.5"
+                                      Stroke="{DynamicResource AccentFgBrush}"
+                                      StrokeThickness="2"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                                <Border x:Name="IndeterminateMark" Visibility="Collapsed"
+                                        Width="8" Height="2" CornerRadius="1"
+                                        Background="{DynamicResource AccentFgBrush}" />
+                            </Grid>
+                        </Border>
+                        <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True" />
+                    </StackPanel>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Box" Property="Background" Value="{DynamicResource AccentBrush}" />
+                            <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                            <Setter TargetName="CheckMark" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="{x:Null}">
+                            <Setter TargetName="Box" Property="Background" Value="{DynamicResource AccentBrush}" />
+                            <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                            <Setter TargetName="IndeterminateMark" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style TargetType="ComboBoxItem">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="FontFamily" Value="{StaticResource StudioUiFont}" />
+        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="Padding" Value="8,5" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ComboBoxItem">
+                    <Border x:Name="Chrome" CornerRadius="3" Margin="2,1"
+                            Background="Transparent" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsHighlighted" Value="True">
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AccentWellBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource AccentBrightBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AccentBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource AccentFgBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.4" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style TargetType="ComboBox">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="FontFamily" Value="{StaticResource StudioUiFont}" />
+        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="MinHeight" Value="28" />
+        <Setter Property="Padding" Value="9,4,26,4" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        <Setter Property="Background" Value="{DynamicResource RaisedBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource EdgeBrush}" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ComboBox">
+                    <Grid>
+                        <ToggleButton x:Name="ToggleButton" Focusable="False" ClickMode="Press"
+                                      IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                            <ToggleButton.Template>
+                                <ControlTemplate TargetType="ToggleButton">
+                                    <Border x:Name="Chrome" CornerRadius="4"
+                                            Background="{DynamicResource RaisedBrush}"
+                                            BorderBrush="{DynamicResource EdgeBrush}"
+                                            BorderThickness="1">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="24" />
+                                            </Grid.ColumnDefinitions>
+                                            <Path Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                  Data="M 0 0 L 4 4 L 8 0"
+                                                  Stroke="{DynamicResource SubTextBrush}" StrokeThickness="1.5"
+                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                                        </Grid>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource GrooveBrush}" />
+                                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                        </Trigger>
+                                        <Trigger Property="IsChecked" Value="True">
+                                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                        </Trigger>
+                                        <Trigger Property="IsEnabled" Value="False">
+                                            <Setter Property="Opacity" Value="0.4" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </ToggleButton.Template>
+                        </ToggleButton>
+
+                        <ContentPresenter x:Name="ContentSite" IsHitTestVisible="False"
+                                          Content="{TemplateBinding SelectionBoxItem}"
+                                          ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                          Margin="{TemplateBinding Padding}"
+                                          HorizontalAlignment="Left" VerticalAlignment="Center" />
+
+                        <Popup x:Name="PART_Popup" AllowsTransparency="True" Placement="Bottom"
+                               PopupAnimation="None" Focusable="False"
+                               IsOpen="{TemplateBinding IsDropDownOpen}">
+                            <Border MinWidth="{TemplateBinding ActualWidth}"
+                                    MaxHeight="{TemplateBinding MaxDropDownHeight}"
+                                    Margin="0,3,0,0" Padding="2" CornerRadius="6"
+                                    Background="{DynamicResource SurfaceAltBrush}"
+                                    BorderBrush="{DynamicResource StrongEdgeBrush}"
+                                    BorderThickness="1">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                    <ItemsPresenter />
+                                </ScrollViewer>
+                            </Border>
+                        </Popup>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="ContentSite" Property="Opacity" Value="0.4" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style TargetType="ListBoxItem">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="FontFamily" Value="{StaticResource StudioUiFont}" />
+        <Setter Property="Padding" Value="8,5" />
+        <Setter Property="Margin" Value="0,0,0,1" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                    <Border x:Name="Chrome" CornerRadius="4" Padding="{TemplateBinding Padding}"
+                            Background="Transparent"
+                            BorderBrush="Transparent" BorderThickness="1">
+                        <ContentPresenter />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource RaisedBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AccentWellBrush}" />
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.4" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style TargetType="ListBox">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="Background" Value="{DynamicResource WellBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource EdgeBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBox">
+                    <Border CornerRadius="6" Padding="3"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}">
+                        <ScrollViewer Focusable="False" Padding="1"
+                                      HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
+                                      VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}">
+                            <ItemsPresenter SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
+                        </ScrollViewer>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Default horizontal Slider (ensures SettingsWindow and dialogs never render Aero2) -->
+    <Style x:Key="StudioSliderThumb" TargetType="Thumb">
         <Setter Property="Width" Value="14" />
         <Setter Property="Height" Value="14" />
+        <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Thumb">
-                    <!-- Transparent background keeps the whole thumb hit-testable. -->
                     <Grid Background="Transparent">
-                        <Ellipse Fill="{DynamicResource ThumbBrush}"
-                                 Stroke="{DynamicResource AccentBrush}"
-                                 StrokeThickness="2" />
+                        <Ellipse x:Name="Dot" Fill="{DynamicResource ThumbBrush}"
+                                 Stroke="{DynamicResource AccentBrush}" StrokeThickness="2" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Dot" Property="Stroke" Value="{DynamicResource AccentBrightBrush}" />
+                            <Setter TargetName="Dot" Property="StrokeThickness" Value="2.5" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style TargetType="Slider">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="Height" Value="20" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Slider">
+                    <Grid Background="Transparent">
+                        <Border Height="6" CornerRadius="3" VerticalAlignment="Center"
+                                Background="{DynamicResource WellBrush}"
+                                BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1" />
+                        <Track x:Name="PART_Track" Orientation="Horizontal" Height="16" VerticalAlignment="Center">
+                            <Track.DecreaseRepeatButton>
+                                <RepeatButton Command="Slider.DecreaseLarge" Focusable="False">
+                                    <RepeatButton.Template>
+                                        <ControlTemplate TargetType="RepeatButton">
+                                            <Border Height="6" CornerRadius="3" VerticalAlignment="Center"
+                                                    Background="{DynamicResource AccentBrush}" />
+                                        </ControlTemplate>
+                                    </RepeatButton.Template>
+                                </RepeatButton>
+                            </Track.DecreaseRepeatButton>
+                            <Track.Thumb>
+                                <Thumb Style="{StaticResource StudioSliderThumb}" />
+                            </Track.Thumb>
+                            <Track.IncreaseRepeatButton>
+                                <RepeatButton Command="Slider.IncreaseLarge" Focusable="False">
+                                    <RepeatButton.Template>
+                                        <ControlTemplate TargetType="RepeatButton">
+                                            <Border Background="Transparent" />
+                                        </ControlTemplate>
+                                    </RepeatButton.Template>
+                                </RepeatButton>
+                            </Track.IncreaseRepeatButton>
+                        </Track>
                     </Grid>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
     </Style>
 
-    <!-- The part between the minimum and the thumb: the filled portion. -->
+    <!-- ================= vertical volume slider (compact/frame) ================= -->
+
+    <Style x:Key="MixerSliderThumb" TargetType="Thumb">
+        <Setter Property="Width" Value="18" />
+        <Setter Property="Height" Value="11" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Thumb">
+                    <Grid Background="Transparent">
+                        <Border x:Name="Cap" CornerRadius="3"
+                                Background="{DynamicResource SurfaceAltBrush}"
+                                BorderBrush="{DynamicResource StrongEdgeBrush}" BorderThickness="1">
+                            <Border Height="2" Margin="3,0" CornerRadius="1" VerticalAlignment="Center"
+                                    Background="{DynamicResource AccentBrightBrush}" />
+                        </Border>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Cap" Property="Background" Value="{DynamicResource GrooveBrush}" />
+                            <Setter TargetName="Cap" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <Style x:Key="MixerSliderFill" TargetType="RepeatButton">
         <Setter Property="Focusable" Value="False" />
         <Setter Property="IsTabStop" Value="False" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="RepeatButton">
-                    <Border Width="6" CornerRadius="3"
+                    <Border Width="4" CornerRadius="2"
                             HorizontalAlignment="Center" VerticalAlignment="Stretch"
                             Background="{DynamicResource AccentBrush}" />
                 </ControlTemplate>
@@ -123,7 +589,6 @@
         </Setter>
     </Style>
 
-    <!-- The part between the thumb and the maximum: the empty rail. -->
     <Style x:Key="MixerSliderRail" TargetType="RepeatButton">
         <Setter Property="Focusable" Value="False" />
         <Setter Property="IsTabStop" Value="False" />
@@ -136,14 +601,13 @@
         </Setter>
     </Style>
 
-    <!-- Same fill, horizontal: the part of the master rail left of the thumb. -->
     <Style x:Key="MixerSliderFillHorizontal" TargetType="RepeatButton">
         <Setter Property="Focusable" Value="False" />
         <Setter Property="IsTabStop" Value="False" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="RepeatButton">
-                    <Border Height="6" CornerRadius="3"
+                    <Border Height="4" CornerRadius="2"
                             VerticalAlignment="Center"
                             Background="{DynamicResource AccentBrush}" />
                 </ControlTemplate>
@@ -151,11 +615,6 @@
         </Setter>
     </Style>
 
-    <!--
-        The compact panel's fader, 0-200%, with unity (100% = 0 dB) marked at the middle of the
-        travel: below the mark the fader is the application's Windows volume, above it WEN's own gain.
-        The same one-fader rule as the console strip, in the small form.
-    -->
     <Style x:Key="VerticalFaderSlider" TargetType="controls:ClickSlider">
         <Setter Property="Orientation" Value="Vertical" />
         <Setter Property="Minimum" Value="0" />
@@ -170,15 +629,15 @@
                     <Grid Background="Transparent">
                         <Border Width="6" CornerRadius="3"
                                 HorizontalAlignment="Center" VerticalAlignment="Stretch"
-                                Background="{DynamicResource RecessBrush}" />
+                                Background="{DynamicResource WellBrush}"
+                                BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1" />
 
-                        <!-- Unity. Everything above it is WEN's own gain, everything below the
-                             Windows session volume. -->
-                        <Border Width="16" Height="1" HorizontalAlignment="Center"
-                                VerticalAlignment="Center" Background="{DynamicResource GrooveBrush}" />
+                        <!-- Unity 0 dB tick -->
+                        <Border Width="22" Height="1" HorizontalAlignment="Center"
+                                VerticalAlignment="Center" Background="{DynamicResource StrongEdgeBrush}" />
 
                         <Track x:Name="PART_Track" Orientation="Vertical"
-                               Width="14" HorizontalAlignment="Center">
+                               Width="18" HorizontalAlignment="Center">
                             <Track.DecreaseRepeatButton>
                                 <RepeatButton Style="{StaticResource MixerSliderFill}"
                                               Command="Slider.DecreaseLarge" />
@@ -197,33 +656,39 @@
         </Setter>
     </Style>
 
-    <!-- ================= console faders (0-100% volume, 0-200% gain) ================= -->
-    <!--
-        The console's faders, drawn apart from the compact panel's.
-
-        One difference from the V1 fader, and it is about reading a wall of columns rather than a row
-        of six: the thumb is a wide cap instead of a dot, so a long travel still reads as a fader and
-        not as a line with a bead on it.
-
-        Each channel has exactly one fader, 0-200%, with 100% (0 dB) marked at the middle of its
-        travel. Below the mark it drives the application's Windows volume; above it, the rest is
-        WEN's own gain — the only way past the 100% the operating system caps a session at. The
-        master output column keeps the 0-100% form, because the endpoint really is capped at 100%.
-    -->
+    <!-- ================= studio console faders (0-100% master, 0-200% channel) ================= -->
 
     <Style x:Key="ConsoleVolumeThumb" TargetType="Thumb">
-        <Setter Property="Width" Value="30" />
-        <Setter Property="Height" Value="16" />
+        <Setter Property="Width" Value="32" />
+        <Setter Property="Height" Value="18" />
+        <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Thumb">
                     <Grid Background="Transparent">
-                        <Border CornerRadius="3" Background="{DynamicResource ThumbBrush}"
-                                BorderBrush="{DynamicResource SubTextBrush}" BorderThickness="1" />
-                        <Border Height="2" Margin="4,0" CornerRadius="1"
-                                VerticalAlignment="Center"
-                                Background="{DynamicResource AccentBrush}" />
+                        <Border x:Name="Cap" CornerRadius="4"
+                                Background="{DynamicResource ThumbBrush}"
+                                BorderBrush="{DynamicResource HeavyEdgeBrush}" BorderThickness="1">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="2" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <Border Grid.Row="0" CornerRadius="3,3,0,0"
+                                        Background="{DynamicResource SurfaceAltBrush}" Opacity="0.12" />
+                                <Border Grid.Row="1" Margin="4,0" CornerRadius="1"
+                                        Background="{DynamicResource AccentBrush}" />
+                                <Border Grid.Row="2" CornerRadius="0,0,3,3"
+                                        Background="{DynamicResource WellBrush}" Opacity="0.18" />
+                            </Grid>
+                        </Border>
                     </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Cap" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -235,7 +700,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="RepeatButton">
-                    <Border Width="8" CornerRadius="4"
+                    <Border Width="4" CornerRadius="2"
                             HorizontalAlignment="Center" VerticalAlignment="Stretch"
                             Background="{DynamicResource AccentBrush}" />
                 </ControlTemplate>
@@ -243,16 +708,15 @@
         </Setter>
     </Style>
 
-    <!-- The empty rail behind the console fader: a groove, so the filled part reads as travel. -->
     <Style x:Key="ConsoleRail" TargetType="RepeatButton">
         <Setter Property="Focusable" Value="False" />
         <Setter Property="IsTabStop" Value="False" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="RepeatButton">
-                    <Border Width="3" CornerRadius="1.5"
+                    <Border Width="2" CornerRadius="1"
                             HorizontalAlignment="Center" VerticalAlignment="Stretch"
-                            Background="{DynamicResource StrongEdgeBrush}" />
+                            Background="{DynamicResource DividerBrush}" />
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -270,12 +734,13 @@
             <Setter.Value>
                 <ControlTemplate TargetType="controls:ClickSlider">
                     <Grid Background="Transparent">
-                        <Border Width="8" CornerRadius="4"
+                        <Border Width="6" CornerRadius="3"
                                 HorizontalAlignment="Center" VerticalAlignment="Stretch"
-                                Background="{DynamicResource ConsoleBrush}" />
+                                Background="{DynamicResource WellBrush}"
+                                BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1" />
 
                         <Track x:Name="PART_Track" Orientation="Vertical"
-                               Width="30" HorizontalAlignment="Center">
+                               Width="32" HorizontalAlignment="Center">
                             <Track.DecreaseRepeatButton>
                                 <RepeatButton Style="{StaticResource ConsoleVolumeFill}"
                                               Command="Slider.DecreaseLarge" />
@@ -294,10 +759,6 @@
         </Setter>
     </Style>
 
-    <!--
-        The console's one fader per channel: the whole travel, 0-200%, with unity (100% = 0 dB) marked
-        at the middle. Below the mark it is the application's Windows volume; above it, WEN's own gain.
-    -->
     <Style x:Key="ConsoleFaderSlider" TargetType="controls:ClickSlider">
         <Setter Property="Orientation" Value="Vertical" />
         <Setter Property="Minimum" Value="0" />
@@ -310,17 +771,24 @@
             <Setter.Value>
                 <ControlTemplate TargetType="controls:ClickSlider">
                     <Grid Background="Transparent">
-                        <Border Width="8" CornerRadius="4"
+                        <Border Width="6" CornerRadius="3"
                                 HorizontalAlignment="Center" VerticalAlignment="Stretch"
-                                Background="{DynamicResource ConsoleBrush}" />
+                                Background="{DynamicResource WellBrush}"
+                                BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1" />
 
-                        <!-- Unity. A fader that can boost has to show where neutrality is, or
-                             "100%" is only a number in a tooltip. -->
-                        <Border Width="20" Height="1" HorizontalAlignment="Center"
-                                VerticalAlignment="Center" Background="{DynamicResource GrooveBrush}" />
+                        <!-- Subtle scale ticks flanking unity -->
+                        <Border Width="14" Height="1" HorizontalAlignment="Center"
+                                VerticalAlignment="Top" Margin="0,12,0,0"
+                                Background="{DynamicResource DividerBrush}" />
+                        <Border Width="28" Height="1" HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Background="{DynamicResource StrongEdgeBrush}" />
+                        <Border Width="14" Height="1" HorizontalAlignment="Center"
+                                VerticalAlignment="Bottom" Margin="0,0,0,12"
+                                Background="{DynamicResource DividerBrush}" />
 
                         <Track x:Name="PART_Track" Orientation="Vertical"
-                               Width="30" HorizontalAlignment="Center">
+                               Width="32" HorizontalAlignment="Center">
                             <Track.DecreaseRepeatButton>
                                 <RepeatButton Style="{StaticResource ConsoleVolumeFill}"
                                               Command="Slider.DecreaseLarge" />
@@ -339,31 +807,19 @@
         </Setter>
     </Style>
 
-    <!-- ================= the same faders, laid on their side ================= -->
-    <!--
-        V3-11: a channel strip that is too short for a standing fader lays it down.
-
-        A standing fader needs height, and the height a channel can have is whatever the
-        window leaves it. Below a certain height the fader is not short, it is useless:
-        forty pixels of travel cannot express 0-200%, and a control the user cannot
-        aim is worse than a control that reads differently. So the fader turns on its
-        side, where the strip has width to spare and the travel stays long.
-
-        The two forms are the same control with the same range and the same rules -
-        only the axis differs - because two controls that can drift apart eventually do.
-    -->
+    <!-- ================= horizontal faders ================= -->
 
     <ControlTemplate x:Key="HorizontalFaderTemplate" TargetType="controls:ClickSlider">
         <Grid Background="Transparent">
             <Border Height="6" CornerRadius="3"
                     VerticalAlignment="Center" HorizontalAlignment="Stretch"
-                    Background="{DynamicResource RecessBrush}" />
+                    Background="{DynamicResource WellBrush}"
+                    BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1" />
 
-            <!-- Unity, at the middle of the travel: below it the Windows session
-                 volume, above it WEN's own gain. -->
+            <!-- Unity / Center tick -->
             <Border Width="1" Height="16" VerticalAlignment="Center"
                     HorizontalAlignment="Center"
-                    Background="{DynamicResource GrooveBrush}" />
+                    Background="{DynamicResource StrongEdgeBrush}" />
 
             <Track x:Name="PART_Track" Orientation="Horizontal"
                    Height="14" VerticalAlignment="Center">
@@ -372,7 +828,7 @@
                                   Command="Slider.DecreaseLarge" />
                 </Track.DecreaseRepeatButton>
                 <Track.Thumb>
-                    <Thumb Style="{StaticResource MixerSliderThumb}" />
+                    <Thumb Style="{StaticResource StudioSliderThumb}" Width="12" Height="12" />
                 </Track.Thumb>
                 <Track.IncreaseRepeatButton>
                     <RepeatButton Style="{StaticResource MixerSliderRail}"
@@ -382,16 +838,6 @@
         </Grid>
     </ControlTemplate>
 
-    <!--
-        The input fader, lying down.
-
-        Same control, same range, same one-fader rule as the standing form - only the axis
-        differs. An input row is wide and short by nature: a device name, a level, a
-        waveform. Standing the fader up in it bought 12px of travel for 54px of height, and
-        a microphone started reading as a channel strip. It is not one: it is a level on the
-        way in, not a channel on the way out, and it is the one place in the window where
-        the row has width to spare and no height to waste.
-    -->
     <Style x:Key="InputFaderSlider" TargetType="controls:ClickSlider"
            BasedOn="{StaticResource VerticalFaderSlider}">
         <Setter Property="Orientation" Value="Horizontal" />
@@ -399,14 +845,13 @@
         <Setter Property="Template" Value="{StaticResource HorizontalFaderTemplate}" />
     </Style>
 
-    <!-- The console fader's horizontal parts: a filled groove and an empty one. -->
     <Style x:Key="ConsoleVolumeFillHorizontal" TargetType="RepeatButton">
         <Setter Property="Focusable" Value="False" />
         <Setter Property="IsTabStop" Value="False" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="RepeatButton">
-                    <Border Height="8" CornerRadius="4"
+                    <Border Height="6" CornerRadius="3"
                             VerticalAlignment="Center" HorizontalAlignment="Stretch"
                             Background="{DynamicResource AccentBrush}" />
                 </ControlTemplate>
@@ -420,9 +865,9 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="RepeatButton">
-                    <Border Height="3" CornerRadius="1.5"
+                    <Border Height="2" CornerRadius="1"
                             VerticalAlignment="Center" HorizontalAlignment="Stretch"
-                            Background="{DynamicResource StrongEdgeBrush}" />
+                            Background="{DynamicResource DividerBrush}" />
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -430,13 +875,14 @@
 
     <ControlTemplate x:Key="ConsoleHorizontalFaderTemplate" TargetType="controls:ClickSlider">
         <Grid Background="Transparent">
-            <Border Height="8" CornerRadius="4"
+            <Border Height="6" CornerRadius="3"
                     VerticalAlignment="Center" HorizontalAlignment="Stretch"
-                    Background="{DynamicResource ConsoleBrush}" />
+                    Background="{DynamicResource WellBrush}"
+                    BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1" />
 
-            <Border Width="1" Height="20" VerticalAlignment="Center"
+            <Border Width="1" Height="18" VerticalAlignment="Center"
                     HorizontalAlignment="Center"
-                    Background="{DynamicResource GrooveBrush}" />
+                    Background="{DynamicResource StrongEdgeBrush}" />
 
             <Track x:Name="PART_Track" Orientation="Horizontal"
                    Height="18" VerticalAlignment="Center">
@@ -445,7 +891,7 @@
                                   Command="Slider.DecreaseLarge" />
                 </Track.DecreaseRepeatButton>
                 <Track.Thumb>
-                    <Thumb Style="{StaticResource ConsoleVolumeThumb}" />
+                    <Thumb Style="{StaticResource ConsoleVolumeThumb}" Width="18" Height="22" />
                 </Track.Thumb>
                 <Track.IncreaseRepeatButton>
                     <RepeatButton Style="{StaticResource ConsoleRailHorizontal}"
@@ -455,14 +901,6 @@
         </Grid>
     </ControlTemplate>
 
-    <!-- ================= horizontal master volume slider ================= -->
-
-    <!--
-        The system master volume uses the same interaction rules as a channel
-        slider (click to position, hold to drag, wheel ignored) but reads
-        horizontally, because it is one value for the whole machine rather than
-        one of a row of channels.
-    -->
     <Style x:Key="MasterVolumeSlider" TargetType="controls:ClickSlider">
         <Setter Property="Orientation" Value="Horizontal" />
         <Setter Property="Minimum" Value="0" />
@@ -478,10 +916,9 @@
                     <Grid Background="Transparent">
                         <Border Height="6" CornerRadius="3"
                                 VerticalAlignment="Center" HorizontalAlignment="Stretch"
-                                Background="{DynamicResource RecessBrush}" />
+                                Background="{DynamicResource WellBrush}"
+                                BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1" />
 
-                        <!-- PART_Track is the name the control looks up to turn a
-                             pointer position into a value. -->
                         <Track x:Name="PART_Track" Orientation="Horizontal"
                                Height="14" VerticalAlignment="Center">
                             <Track.DecreaseRepeatButton>
@@ -489,7 +926,7 @@
                                               Command="Slider.DecreaseLarge" />
                             </Track.DecreaseRepeatButton>
                             <Track.Thumb>
-                                <Thumb Style="{StaticResource MixerSliderThumb}" />
+                                <Thumb Style="{StaticResource StudioSliderThumb}" Width="13" Height="13" />
                             </Track.Thumb>
                             <Track.IncreaseRepeatButton>
                                 <RepeatButton Style="{StaticResource MixerSliderRail}"
@@ -502,32 +939,34 @@
         </Setter>
     </Style>
 
-    <!-- ================= mute toggle ================= -->
+    <!-- ================= mute / solo switches ================= -->
 
     <Style x:Key="MixerMuteButton" TargetType="ToggleButton">
-        <Setter Property="Width" Value="28" />
-        <Setter Property="Height" Value="26" />
+        <Setter Property="Width" Value="30" />
+        <Setter Property="Height" Value="28" />
         <Setter Property="FontFamily" Value="Segoe MDL2 Assets" />
-        <Setter Property="FontSize" Value="14" />
+        <Setter Property="FontSize" Value="13" />
         <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ToggleButton">
-                    <Border x:Name="Chrome" CornerRadius="5"
+                    <Border x:Name="Chrome" CornerRadius="4"
                             Background="{DynamicResource RaisedBrush}"
-                            BorderBrush="{DynamicResource StrongEdgeBrush}" BorderThickness="1">
+                            BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource DangerWellBrush}" />
-                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource DangerStrongBrush}" />
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource MuteWellBrush}" />
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource MuteBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource MuteBrush}" />
                         </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource StrongEdgeBrush}" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
-                            <Setter Property="Opacity" Value="0.4" />
+                            <Setter Property="Opacity" Value="0.38" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -535,22 +974,11 @@
         </Setter>
     </Style>
 
-    <!--
-        The console's two letters.
-
-        S and M, spelled out, rather than icons. The mute mark used to be a code point in the icon
-        font, and a code point in the icon font is not a letter: on this machine it drew an empty
-        box, which is the one thing a switch must never look like. Two characters are also the
-        width of a thumb, which is what a strip has room for.
-
-        The same style serves both, and only the "on" colour differs: danger for mute (something is
-        being silenced), accent for solo (one thing is being singled out). Which of the two a
-        button is, its letter already says.
-    -->
+    <!-- M button: DAW Mute amber (#EAB308 / #292310) -->
     <Style x:Key="MixerLetterButton" TargetType="ToggleButton">
-        <Setter Property="Width" Value="21" />
-        <Setter Property="Height" Value="19" />
-        <Setter Property="FontFamily" Value="Segoe UI" />
+        <Setter Property="Width" Value="24" />
+        <Setter Property="Height" Value="21" />
+        <Setter Property="FontFamily" Value="{StaticResource StudioUiFont}" />
         <Setter Property="FontSize" Value="10.5" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Foreground" Value="{DynamicResource SubTextBrush}" />
@@ -561,17 +989,18 @@
                 <ControlTemplate TargetType="ToggleButton">
                     <Border x:Name="Chrome" CornerRadius="4"
                             Background="{DynamicResource RaisedBrush}"
-                            BorderBrush="{DynamicResource StrongEdgeBrush}" BorderThickness="1">
+                            BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource DangerWellBrush}" />
-                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource DangerStrongBrush}" />
-                            <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource MuteWellBrush}" />
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource MuteBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource MuteBrush}" />
                         </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource GrooveBrush}" />
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource StrongEdgeBrush}" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.35" />
@@ -582,13 +1011,14 @@
         </Setter>
     </Style>
 
+    <!-- S button: Studio Cyan solo (#22B8CF / #11262D) -->
     <Style x:Key="MixerSoloButton" TargetType="ToggleButton" BasedOn="{StaticResource MixerLetterButton}">
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ToggleButton">
                     <Border x:Name="Chrome" CornerRadius="4"
                             Background="{DynamicResource RaisedBrush}"
-                            BorderBrush="{DynamicResource StrongEdgeBrush}" BorderThickness="1">
+                            BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
@@ -598,6 +1028,7 @@
                             <Setter Property="Foreground" Value="{DynamicResource AccentBrightBrush}" />
                         </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource GrooveBrush}" />
                             <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
@@ -611,20 +1042,9 @@
 
     <!-- ================= snapshot chips ================= -->
 
-    <!--
-        One snapshot, as the picture the user gave it.
-
-        A named snapshot is a state to get back to, and getting back to it should be one click on
-        something recognisable — the headphones for "listening", the speaker for "the room". The
-        name is still there, in the tooltip: a row of icons is quicker to aim at than a row of words
-        and takes a fraction of the width, and the words are one hover away.
-
-        Icon font, not emoji: the code points are the ones the icon font actually has, and they stay
-        the same size and colour as everything around them.
-    -->
     <Style x:Key="SnapshotChipButton" TargetType="Button">
         <Setter Property="Width" Value="32" />
-        <Setter Property="Height" Value="24" />
+        <Setter Property="Height" Value="26" />
         <Setter Property="Margin" Value="0,0,4,0" />
         <Setter Property="FontFamily" Value="Segoe MDL2 Assets" />
         <Setter Property="FontSize" Value="13" />
@@ -636,11 +1056,12 @@
                 <ControlTemplate TargetType="Button">
                     <Border x:Name="Chrome" CornerRadius="4"
                             Background="{DynamicResource RaisedBrush}"
-                            BorderBrush="{DynamicResource StrongEdgeBrush}" BorderThickness="1">
+                            BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource GrooveBrush}" />
                             <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
                         </Trigger>
@@ -654,36 +1075,21 @@
         </Setter>
     </Style>
 
-    <!--
-        The same mark, at the size the compact panel can afford.
-
-        The panel is where snapshots are actually pressed, and the row under the channels
-        has the room, so the marks are larger there than on the mixer's strip. An icon you
-        have to aim at is a menu item; this is supposed to be a picture you hit.
-    -->
     <Style x:Key="CompactSnapshotChipButton" TargetType="Button"
            BasedOn="{StaticResource SnapshotChipButton}">
         <Setter Property="Width" Value="46" />
         <Setter Property="Height" Value="34" />
-        <Setter Property="FontSize" Value="18" />
+        <Setter Property="FontSize" Value="17" />
         <Setter Property="Margin" Value="0,0,6,0" />
     </Style>
 
     <!-- ================= disclosure toggles ================= -->
 
-    <!--
-        The chevron on a section header.
-
-        It exists because a column has more on it than anyone needs at every glance: the output
-        compressor and the internal master are read once in a while, and left on the surface they
-        made a wall of small type. The channels themselves are columns again, with everything in
-        them visible, so this mark is only used by the two output sections.
-    -->
     <Style x:Key="ChannelDetailToggle" TargetType="ToggleButton">
-        <Setter Property="Width" Value="18" />
-        <Setter Property="Height" Value="18" />
+        <Setter Property="Width" Value="20" />
+        <Setter Property="Height" Value="20" />
         <Setter Property="FontFamily" Value="Segoe MDL2 Assets" />
-        <Setter Property="FontSize" Value="9" />
+        <Setter Property="FontSize" Value="10" />
         <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Focusable" Value="False" />
@@ -691,7 +1097,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ToggleButton">
-                    <Border x:Name="Chrome" CornerRadius="3" Background="Transparent"
+                    <Border x:Name="Chrome" CornerRadius="4" Background="Transparent"
                             BorderBrush="Transparent" BorderThickness="1">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
@@ -710,21 +1116,17 @@
         </Setter>
     </Style>
 
-    <!--
-        A section header that opens and closes: the whole row is the target, and the chevron turns
-        when it is open. Used for the parts of the output column that are read, not used.
-    -->
     <Style x:Key="SectionToggle" TargetType="ToggleButton">
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Focusable" Value="False" />
-        <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource SubTextBrush}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ToggleButton">
-                    <Border x:Name="Shell" CornerRadius="4" Padding="6,4"
-                            Background="{DynamicResource SurfaceAltBrush}"
-                            BorderBrush="{DynamicResource SoftEdgeBrush}" BorderThickness="1">
+                    <Border x:Name="Shell" CornerRadius="4" Padding="8,5"
+                            Background="{DynamicResource SurfaceBrush}"
+                            BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
@@ -732,10 +1134,10 @@
                             </Grid.ColumnDefinitions>
 
                             <ContentPresenter Grid.Column="0" VerticalAlignment="Center"
-                                              TextElement.FontSize="10" />
+                                              TextElement.FontSize="10.5" />
 
                             <TextBlock Grid.Column="1" x:Name="Chevron" Text="&#xE70D;"
-                                       FontFamily="Segoe MDL2 Assets" FontSize="9"
+                                       FontFamily="Segoe MDL2 Assets" FontSize="10"
                                        VerticalAlignment="Center" Margin="6,0,0,0" />
                         </Grid>
                     </Border>
@@ -743,7 +1145,7 @@
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="Chevron" Property="Text" Value="&#xE70E;" />
                             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-                            <Setter TargetName="Shell" Property="BorderBrush" Value="{DynamicResource EdgeBrush}" />
+                            <Setter TargetName="Shell" Property="BorderBrush" Value="{DynamicResource StrongEdgeBrush}" />
                         </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
@@ -757,14 +1159,10 @@
 
     <!-- ================= compact panel link button ================= -->
 
-    <!--
-        The small "open the full mixer" affordance on the compact panel. Kept
-        flat and quiet so it reads as a way out of the panel rather than as
-        another control competing with the channels.
-    -->
     <Style x:Key="CompactLinkButton" TargetType="Button">
-        <Setter Property="Padding" Value="9,2" />
-        <Setter Property="FontSize" Value="10.5" />
+        <Setter Property="Padding" Value="10,4" />
+        <Setter Property="FontFamily" Value="{StaticResource StudioUiFont}" />
+        <Setter Property="FontSize" Value="11" />
         <Setter Property="Foreground" Value="{DynamicResource SubTextBrush}" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Focusable" Value="False" />
@@ -773,14 +1171,18 @@
                 <ControlTemplate TargetType="Button">
                     <Border x:Name="Chrome" CornerRadius="4"
                             Background="{DynamicResource RaisedBrush}"
-                            BorderBrush="{DynamicResource StrongEdgeBrush}" BorderThickness="1"
+                            BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1"
                             Padding="{TemplateBinding Padding}">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource GrooveBrush}" />
                             <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource PressedBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -790,34 +1192,44 @@
 
     <!-- ================= insert cells ================= -->
 
-    <!--
-        One cell of a channel's insert rack.
-
-        A cell, not a button: it fills the strip's width so the whole cell is the target, and it reads
-        as a place when it is empty and as a plugin when it is not — the empty ones are quiet, so the
-        plugins on the channel read first.
-    -->
     <Style x:Key="InsertSlotButton" TargetType="Button">
-        <Setter Property="Height" Value="15" />
-        <Setter Property="Margin" Value="0,0,0,2" />
-        <Setter Property="Padding" Value="2,0" />
-        <Setter Property="FontSize" Value="8.5" />
+        <Setter Property="Height" Value="19" />
+        <Setter Property="Margin" Value="0,0,0,3" />
+        <Setter Property="Padding" Value="5,0" />
+        <Setter Property="FontFamily" Value="{StaticResource StudioUiFont}" />
+        <Setter Property="FontSize" Value="10" />
         <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Focusable" Value="False" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="Chrome" CornerRadius="2"
-                            Background="{DynamicResource RecessBrush}"
-                            BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1"
-                            Padding="{TemplateBinding Padding}">
-                        <TextBlock Text="{TemplateBinding Content}"
-                                   TextTrimming="CharacterEllipsis"
-                                   TextAlignment="Center" VerticalAlignment="Center"
-                                   Foreground="{TemplateBinding Foreground}" />
+                    <Border x:Name="Chrome" CornerRadius="4"
+                            Background="{DynamicResource SurfaceAltBrush}"
+                            BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1">
+                        <Grid>
+                            <Border x:Name="LedBar" Width="2" CornerRadius="1"
+                                    HorizontalAlignment="Left" Margin="2,3,0,3"
+                                    Background="{DynamicResource AccentBrush}" />
+                            <TextBlock Text="{TemplateBinding Content}"
+                                       Margin="7,0,4,0"
+                                       FontSize="{TemplateBinding FontSize}"
+                                       TextTrimming="CharacterEllipsis"
+                                       TextAlignment="Left" VerticalAlignment="Center"
+                                       Foreground="{TemplateBinding Foreground}" />
+                        </Grid>
                     </Border>
                     <ControlTemplate.Triggers>
+                        <DataTrigger Binding="{Binding IsEmpty}" Value="True">
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource WellBrush}" />
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
+                            <Setter TargetName="LedBar" Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding IsOverflow}" Value="True">
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource WarningWellBrush}" />
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource WarningEdgeBrush}" />
+                            <Setter TargetName="LedBar" Property="Background" Value="{DynamicResource WarningBrush}" />
+                        </DataTrigger>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                         </Trigger>
@@ -830,199 +1242,131 @@
                 <Setter Property="Foreground" Value="{DynamicResource FaintTextBrush}" />
             </DataTrigger>
             <DataTrigger Binding="{Binding IsOverflow}" Value="True">
-                <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
+                <Setter Property="Foreground" Value="{DynamicResource WarningTextBrush}" />
             </DataTrigger>
         </Style.Triggers>
     </Style>
 
-    <!-- ================= one mixer channel ================= -->
+    <!-- ================= one mixer channel (compact panel) ================= -->
 
-    <!--
-        Icon -> name -> reading -> insert cells -> fader -> mute, which is the order the compact mixer
-        is specified around, with the cells where a DAW puts them: under the track, above its fader.
-
-        The width is fixed so that six channels always fit the compact panel without it growing.
-    -->
     <DataTemplate x:Key="MixerChannelTemplate">
-        <Grid Width="70" Margin="6,0,6,0">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="30" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
+        <Border Width="88" Margin="4,0,4,8" Padding="6,8,6,7" CornerRadius="6"
+                Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="28" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
 
-            <!-- Icon, with a glyph stand-in when the shell could not supply one. -->
-            <Grid Grid.Row="0" Width="30" Height="30" HorizontalAlignment="Center">
-                <TextBlock Text="{Binding IconGlyph}"
-                           FontFamily="Segoe MDL2 Assets" FontSize="19"
-                           Foreground="{DynamicResource SubTextBrush}"
-                           HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <TextBlock.Style>
-                        <Style TargetType="TextBlock">
-                            <Setter Property="Visibility" Value="Collapsed" />
+                <Grid Grid.Row="0" Width="28" Height="28" HorizontalAlignment="Center">
+                    <TextBlock Text="{Binding IconGlyph}"
+                               FontFamily="Segoe MDL2 Assets" FontSize="18"
+                               Foreground="{DynamicResource SubTextBrush}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasIcon}" Value="False">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+
+                    <Image Source="{Binding Icon}" Width="26" Height="26" Stretch="Uniform">
+                        <Image.Style>
+                            <Style TargetType="Image">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasIcon}" Value="False">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Image.Style>
+                    </Image>
+
+                    <Ellipse Width="8" Height="8"
+                             HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                             Fill="{DynamicResource OkBrush}"
+                             Stroke="{DynamicResource SurfaceBrush}" StrokeThickness="1.5"
+                             ToolTip="{Binding [Tip.Processing], Source={x:Static loc:Strings.Current}}"
+                             Visibility="{Binding CaptureActive, Converter={StaticResource BoolToVis}}" />
+
+                    <Ellipse Width="8" Height="8"
+                             HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                             Fill="{DynamicResource WarningBrush}"
+                             Stroke="{DynamicResource SurfaceBrush}" StrokeThickness="1.5"
+                             ToolTip="{Binding ChainNote}"
+                             Visibility="{Binding ChainInactive, Converter={StaticResource BoolToVis}}" />
+                </Grid>
+
+                <TextBlock Grid.Row="1" Margin="0,5,0,0"
+                           Text="{Binding DisplayName}"
+                           ToolTip="{Binding DisplayName}"
+                           FontSize="10.5" Foreground="{DynamicResource TextBrush}"
+                           TextAlignment="Center" TextTrimming="CharacterEllipsis" />
+
+                <TextBlock Grid.Row="2" Margin="0,2,0,4"
+                           Style="{StaticResource TabularMonoText}"
+                           Text="{Binding FaderText}"
+                           FontSize="10.5" Foreground="{Binding VolumeBrush}"
+                           TextAlignment="Center" />
+
+                <views:InsertSlotStrip Grid.Row="3" Margin="0,0,0,4" />
+
+                <controls:ClickSlider Grid.Row="4"
+                                      AutomationProperties.AutomationId="WenChannelFader"
+                                      Value="{Binding Fader, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                      IsEnabled="{Binding FaderAvailable}"
+                                      ToolTip="{Binding [Tip.Fader], Source={x:Static loc:Strings.Current}}">
+                    <controls:ClickSlider.Style>
+                        <Style TargetType="controls:ClickSlider"
+                               BasedOn="{StaticResource VerticalFaderSlider}">
+                            <Setter Property="Height" Value="92" />
                             <Style.Triggers>
-                                <DataTrigger Binding="{Binding HasIcon}" Value="False">
-                                    <Setter Property="Visibility" Value="Visible" />
+                                <DataTrigger Binding="{Binding RelativeSource={RelativeSource Self}, Path=(controls:FaderLayout.Horizontal)}"
+                                             Value="True">
+                                    <Setter Property="Orientation" Value="Horizontal" />
+                                    <Setter Property="Height" Value="20" />
+                                    <Setter Property="Template"
+                                            Value="{StaticResource HorizontalFaderTemplate}" />
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>
-                    </TextBlock.Style>
-                </TextBlock>
+                    </controls:ClickSlider.Style>
+                </controls:ClickSlider>
 
-                <Image Source="{Binding Icon}" Width="28" Height="28" Stretch="Uniform">
-                    <Image.Style>
-                        <Style TargetType="Image">
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding HasIcon}" Value="False">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Image.Style>
-                </Image>
+                <StackPanel Grid.Row="5" Margin="0,6,0,0"
+                            Orientation="Horizontal" HorizontalAlignment="Center">
+                    <ToggleButton Style="{StaticResource MixerSoloButton}" Margin="0,0,5,0"
+                                  AutomationProperties.AutomationId="WenChannelSolo"
+                                  Content="S"
+                                  IsChecked="{Binding Solo, Mode=TwoWay}"
+                                  IsEnabled="{Binding SoloAvailable}"
+                                  ToolTip="{Binding [Tip.Solo], Source={x:Static loc:Strings.Current}}" />
 
-                <!--
-                    V3-12: whether WEN is actually carrying this application's audio.
-
-                    Seventy pixels cannot hold the words the full mixer puts beside the fader, so
-                    the same fact is a lamp on the icon's corner - a console's convention for
-                    "this channel is live". It is drawn over the icon, so it costs no layout, and
-                    the tooltip carries the sentence. Without it, a plugin that does not change
-                    what is heard looks like a broken plugin rather than an application that was
-                    never taken over.
-                -->
-                <Ellipse Width="9" Height="9"
-                         HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                         Fill="{DynamicResource AccentBrightBrush}"
-                         Stroke="{DynamicResource SurfaceBrush}" StrokeThickness="1.5"
-                         ToolTip="{Binding [Tip.Processing], Source={x:Static loc:Strings.Current}}"
-                         Visibility="{Binding CaptureActive, Converter={StaticResource BoolToVis}}" />
-
-                <!--
-                    The other half of the same lamp: a chain is loaded and is not in the path, so
-                    the light is amber rather than green and the tooltip is the whole sentence.
-                    The two never show at once - an application is carried or it is not - so they
-                    can share the corner without ever reading as two states at the same time.
-                -->
-                <Ellipse Width="9" Height="9"
-                         HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                         Fill="{DynamicResource WarningBrush}"
-                         Stroke="{DynamicResource SurfaceBrush}" StrokeThickness="1.5"
-                         ToolTip="{Binding ChainNote}"
-                         Visibility="{Binding ChainInactive, Converter={StaticResource BoolToVis}}" />
+                    <ToggleButton Style="{StaticResource MixerLetterButton}"
+                                  AutomationProperties.AutomationId="WenChannelMute"
+                                  Content="M"
+                                  IsChecked="{Binding Mute, Mode=TwoWay}"
+                                  IsEnabled="{Binding VolumeAvailable}"
+                                  ToolTip="{Binding [Tip.Mute], Source={x:Static loc:Strings.Current}}" />
+                </StackPanel>
             </Grid>
-
-            <!-- Single line, ellipsised, full name in the tooltip. -->
-            <TextBlock Grid.Row="1" Margin="0,6,0,0"
-                       Text="{Binding DisplayName}"
-                       ToolTip="{Binding DisplayName}"
-                       FontSize="10.5" Foreground="{DynamicResource TextBrush}"
-                       TextAlignment="Center" TextTrimming="CharacterEllipsis" />
-
-            <TextBlock Grid.Row="2" Margin="0,2,0,4"
-                       Text="{Binding FaderText}"
-                       FontSize="11" Foreground="{Binding VolumeBrush}"
-                       TextAlignment="Center" />
-
-            <!-- The channel's insert cells: empty ones take the next plugin, filled ones open it. -->
-            <views:InsertSlotStrip Grid.Row="3" Margin="0,0,0,2" />
-
-            <!--
-                V3-11: the fader stands when the strip has height for it and lies down when it
-                does not. The row is Auto, so the height comes from the fader itself and the two
-                forms cannot disagree about how much room they need.
-            -->
-            <controls:ClickSlider Grid.Row="4"
-                                  AutomationProperties.AutomationId="WenChannelFader"
-                                  Value="{Binding Fader, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                  IsEnabled="{Binding FaderAvailable}"
-                                  ToolTip="{Binding [Tip.Fader], Source={x:Static loc:Strings.Current}}">
-                <controls:ClickSlider.Style>
-                    <Style TargetType="controls:ClickSlider"
-                           BasedOn="{StaticResource VerticalFaderSlider}">
-                        <Setter Property="Height" Value="92" />
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding RelativeSource={RelativeSource Self}, Path=(controls:FaderLayout.Horizontal)}"
-                                         Value="True">
-                                <Setter Property="Orientation" Value="Horizontal" />
-                                <Setter Property="Height" Value="20" />
-                                <Setter Property="Template"
-                                        Value="{StaticResource HorizontalFaderTemplate}" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </controls:ClickSlider.Style>
-            </controls:ClickSlider>
-
-            <!--
-                Solo, one of the two controls that have no equivalent in Windows.
-
-                It lives in WEN's sum, so it is also a reason for the application to be carried:
-                switching it on a channel WEN is not processing yet brings that channel into the
-                mix instead of doing nothing. The tooltip says so, because "I pressed it and
-                nothing happened" is the failure this product is not allowed to have.
-
-                V3-11: the balance slider that used to sit beside this button is gone from the
-                compact strip. Two sliders and a fader in seventy pixels is a crowd, and the
-                compact panel is the one place that has to stay readable at a glance. Balance
-                moved to the full mixer, which has the height for it.
-            -->
-            <!--
-                S and M side by side: seventy pixels of height cannot afford two rows of buttons,
-                and the two switches are read together anyway - "is this one muted or singled out"
-                is one question, not two.
-            -->
-            <StackPanel Grid.Row="5" Grid.RowSpan="2" Margin="0,5,0,0"
-                        Orientation="Horizontal" HorizontalAlignment="Center">
-                <ToggleButton Style="{StaticResource MixerSoloButton}" Margin="0,0,4,0"
-                              AutomationProperties.AutomationId="WenChannelSolo"
-                              Content="S"
-                              IsChecked="{Binding Solo, Mode=TwoWay}"
-                              IsEnabled="{Binding SoloAvailable}"
-                              ToolTip="{Binding [Tip.Solo], Source={x:Static loc:Strings.Current}}" />
-
-                <ToggleButton Style="{StaticResource MixerLetterButton}"
-                              AutomationProperties.AutomationId="WenChannelMute"
-                              Content="M"
-                              IsChecked="{Binding Mute, Mode=TwoWay}"
-                              IsEnabled="{Binding VolumeAvailable}"
-                              ToolTip="{Binding [Tip.Mute], Source={x:Static loc:Strings.Current}}" />
-            </StackPanel>
-
-            <!--
-                V3-1 put one row per Windows session here, because a track's own fader writes the
-                whole set and a session that could not be written had to be visible.
-
-                V3-9 takes them out of this strip. Seventy pixels already hold an icon, a name, a
-                reading, a fader and two switches; three session cards under them (#32240 100%,
-                #32240 100%, #32240 100%) turned one channel into four rows of which three say
-                nothing a glance can use. The rows still exist and the full mixer still draws them,
-                inside the channel's detail fold - which is the surface for "one of this
-                application's sessions is not right". The compact panel's question is "how loud is
-                this application", and the fader above answers it.
-            -->
-        </Grid>
+        </Border>
     </DataTemplate>
 
-    <!--
-        One application, as the desktop frame draws it.
+    <!-- ================= desktop frame channel strip ================= -->
 
-        The same channel, carrying only what a widget is allowed to carry: the mark, the name, the
-        fader and the two switches. No level readout (the fader's position is the reading), no
-        insert cell (a widget is not where plugin chains are built), no session rows.
-
-        It is a second template rather than a trimmed copy of the first because the two are not the
-        same object at different sizes. A panel is read: it explains what it is showing. A frame is
-        glanced at: it has to answer "how loud is this application" from across a room, and every
-        element that is not that answer is a reason not to look at it.
-    -->
     <DataTemplate x:Key="FrameChannelTemplate">
-        <Grid Width="58" Margin="4,0,4,0">
+        <Grid Width="62" Margin="4,0,4,0">
             <Grid.RowDefinitions>
                 <RowDefinition Height="26" />
                 <RowDefinition Height="Auto" />
@@ -1059,11 +1403,10 @@
                     </Image.Style>
                 </Image>
 
-                <!-- The same lamp as the panel's: green while WEN carries this application. -->
                 <Ellipse Width="8" Height="8"
                          HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                         Fill="{DynamicResource AccentBrightBrush}"
-                         Stroke="{DynamicResource SurfaceBrush}" StrokeThickness="1.5"
+                         Fill="{DynamicResource OkBrush}"
+                         Stroke="{DynamicResource ChromeBrush}" StrokeThickness="1.5"
                          ToolTip="{Binding [Tip.Processing], Source={x:Static loc:Strings.Current}}"
                          Visibility="{Binding CaptureActive, Converter={StaticResource BoolToVis}}" />
             </Grid>
@@ -1071,7 +1414,7 @@
             <TextBlock Grid.Row="1" Margin="0,5,0,0"
                        Text="{Binding DisplayName}"
                        ToolTip="{Binding DisplayName}"
-                       FontSize="9.5" Foreground="{DynamicResource TextBrush}"
+                       FontSize="10" Foreground="{DynamicResource TextBrush}"
                        TextAlignment="Center" TextTrimming="CharacterEllipsis" />
 
             <controls:ClickSlider Grid.Row="2" Margin="0,6,0,0" Height="84"
@@ -1083,7 +1426,7 @@
 
             <StackPanel Grid.Row="3" Margin="0,6,0,0"
                         Orientation="Horizontal" HorizontalAlignment="Center">
-                <ToggleButton Style="{StaticResource MixerSoloButton}" Margin="0,0,3,0"
+                <ToggleButton Style="{StaticResource MixerSoloButton}" Margin="0,0,4,0"
                               Content="S"
                               IsChecked="{Binding Solo, Mode=TwoWay}"
                               IsEnabled="{Binding SoloAvailable}"
@@ -1098,23 +1441,12 @@
         </Grid>
     </DataTemplate>
 
-    <!--
-        One session under an application track. It appears only when there is more than one,
-        so a strip can say "this application plays to three endpoints" without turning into a
-        wall of controls. The row is information, not a control: the strip's own fader is the
-        only thing that moves the sound (see the note inside the template).
-    -->
-    <!--
-        The sessions under one application, drawn small.
+    <!-- ================= multi-session chip inside console column ================= -->
 
-        These are the least important thing on a strip and there can be three of them: an
-        application that plays to several endpoints gets one session per endpoint, each with
-        its own number. Left at the size of a control they pushed the fader up to a stub, which
-        is the one thing on a strip that has to keep its length.
-    -->
     <DataTemplate x:Key="SessionRowTemplate">
-        <Border Margin="0,1,0,1" Padding="2,1" CornerRadius="3"
-                Background="{DynamicResource RecessBrush}" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1">
+        <Border Margin="0,0,0,3" Padding="5,3" CornerRadius="4"
+                Background="{DynamicResource WellBrush}"
+                BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
@@ -1128,32 +1460,22 @@
 
                 <TextBlock Grid.Row="0" Grid.Column="0"
                            Text="{Binding Label}"
-                           FontSize="7.5" Foreground="{DynamicResource SubTextBrush}" />
+                           FontSize="10" Foreground="{DynamicResource SubTextBrush}"
+                           TextTrimming="CharacterEllipsis" />
 
                 <TextBlock Grid.Row="0" Grid.Column="1" Margin="4,0,0,0"
+                           Style="{StaticResource TabularMonoText}"
                            Text="{Binding VolumeText}"
-                           FontSize="7.5" Foreground="{Binding VolumeBrush}" />
+                           FontSize="10" Foreground="{Binding VolumeBrush}" />
 
-                <!--
-                    No fader here, deliberately.
-
-                    A session's volume is the Windows session volume, and a session WEN carries
-                    has that volume pinned at 1e-4 and multiplied back by 10000 inside the mix.
-                    Both halves are needed — the pin is what stops the application from being
-                    heard twice — but they mean a fader written to the session moves the pin and
-                    the compensation by the same amount, so the product is unchanged and the
-                    sound does not move. That was measured: the slider travelled and nothing else
-                    did. A control that cannot do what it looks like it does is worse than no
-                    control, so this one is gone and the strip's own fader — which writes WEN's
-                    gain, not Windows' — is the one that works.
-                -->
                 <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Margin="0,1,0,0"
-                           Text="跟随轨道推子"
-                           FontSize="7.5" Foreground="{DynamicResource FaintTextBrush}" />
+                           Text="{Binding [Session.FollowTrack], Source={x:Static loc:Strings.Current}}"
+                           FontSize="10" Foreground="{DynamicResource FaintTextBrush}"
+                           TextTrimming="CharacterEllipsis" />
 
                 <TextBlock Grid.Row="2" Grid.ColumnSpan="2"
                            Text="{Binding Note}"
-                           FontSize="7.5" Foreground="{DynamicResource WarningBrush}"
+                           FontSize="10" Foreground="{DynamicResource WarningBrush}"
                            TextTrimming="CharacterEllipsis"
                            ToolTip="{Binding Note}"
                            Visibility="{Binding HasNote, Converter={StaticResource BoolToVis}}" />
@@ -1161,33 +1483,21 @@
         </Border>
     </DataTemplate>
 
-    <!--
-        Menus.
+    <!-- ================= dark context menus (zero Aero2) ================= -->
 
-        WPF's stock menu is the Windows of another decade: a white rectangle with a silver
-        three-dimensional border, twelve-pixel black text and a highlight that is a band of
-        system blue. On this console it reads as a piece of a different program - and the frame
-        has one, so it is seen over a wallpaper, next to the widget it belongs to.
-
-        These are implicit styles, so every menu in the product takes them: the tray's, the one
-        the frame opens, and the chain menu under an insert cell. The roles a menu can play -
-        a plain item, a checkable one, one that opens a submenu - are one template with three
-        triggers rather than three templates, because they differ only in a glyph and whether a
-        popup opens.
-    -->
     <Style TargetType="ContextMenu">
         <Setter Property="OverridesDefaultStyle" Value="True" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
         <Setter Property="UseLayoutRounding" Value="True" />
-        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="FontFamily" Value="{StaticResource StudioUiFont}" />
+        <Setter Property="FontSize" Value="12" />
         <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ContextMenu">
-                    <!-- The two pixels on the right and bottom are the room a shadow would take. -->
-                    <Border Margin="0,0,2,2" Padding="4" CornerRadius="7"
-                            Background="{DynamicResource SurfaceBrush}"
-                            BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1">
+                    <Border Margin="0,0,2,2" Padding="4" CornerRadius="6"
+                            Background="{DynamicResource SurfaceAltBrush}"
+                            BorderBrush="{DynamicResource StrongEdgeBrush}" BorderThickness="1">
                         <StackPanel IsItemsHost="True"
                                     KeyboardNavigation.DirectionalNavigation="Cycle" />
                     </Border>
@@ -1200,7 +1510,8 @@
         <Setter Property="OverridesDefaultStyle" Value="True" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
         <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="FontFamily" Value="{StaticResource StudioUiFont}" />
+        <Setter Property="FontSize" Value="12" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="MenuItem">
@@ -1213,18 +1524,16 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
 
-                                <!-- The tick column is always there, so a checkable item and a
-                                     plain one start their text at the same place. -->
                                 <Path x:Name="Tick" Grid.Column="0" Visibility="Collapsed"
-                                      Data="M 0,4 L 3,7 L 8,0" StrokeThickness="1.4"
-                                      Stroke="{DynamicResource AccentBrush}"
+                                      Data="M 0,4 L 3,7 L 8,0" StrokeThickness="1.6"
+                                      Stroke="{DynamicResource AccentBrightBrush}"
                                       VerticalAlignment="Center" HorizontalAlignment="Left" />
 
                                 <ContentPresenter Grid.Column="1" ContentSource="Header"
                                                   RecognizesAccessKey="True" VerticalAlignment="Center" />
 
                                 <Path x:Name="Arrow" Grid.Column="2" Visibility="Collapsed" Margin="14,0,0,0"
-                                      Data="M 0,0 L 4,4 L 0,8" StrokeThickness="1.3"
+                                      Data="M 0,0 L 4,4 L 0,8" StrokeThickness="1.4"
                                       Stroke="{DynamicResource SubTextBrush}"
                                       VerticalAlignment="Center" />
                             </Grid>
@@ -1232,10 +1541,10 @@
 
                         <Popup x:Name="PART_Popup" Placement="Right" HorizontalOffset="2"
                                IsOpen="{TemplateBinding IsSubmenuOpen}"
-                               AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
-                            <Border Padding="4" Margin="0,0,2,2" CornerRadius="7"
-                                    Background="{DynamicResource SurfaceBrush}"
-                                    BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1">
+                               AllowsTransparency="True" Focusable="False" PopupAnimation="None">
+                            <Border Padding="4" Margin="0,0,2,2" CornerRadius="6"
+                                    Background="{DynamicResource SurfaceAltBrush}"
+                                    BorderBrush="{DynamicResource StrongEdgeBrush}" BorderThickness="1">
                                 <StackPanel IsItemsHost="True"
                                             KeyboardNavigation.DirectionalNavigation="Cycle" />
                             </Border>
@@ -1249,7 +1558,7 @@
                             <Setter TargetName="Tick" Property="Visibility" Value="Visible" />
                         </Trigger>
                         <Trigger Property="IsHighlighted" Value="True">
-                            <Setter TargetName="Row" Property="Background" Value="{DynamicResource RaisedBrush}" />
+                            <Setter TargetName="Row" Property="Background" Value="{DynamicResource GrooveBrush}" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Foreground" Value="{DynamicResource FaintTextBrush}" />
@@ -1260,14 +1569,6 @@
         </Setter>
     </Style>
 
-    <!--
-        The rule between two groups of menu items.
-
-        A separator inside a menu is not styled by an implicit Separator style: the menu hands it
-        the style registered under MenuItem.SeparatorStyleKey, and an assigned style beats anything
-        the app offers by type. Without this key the line is the stock one - a light grey bar, the
-        brightest thing on a dark menu.
-    -->
     <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}" TargetType="Separator">
         <Setter Property="OverridesDefaultStyle" Value="True" />
         <Setter Property="Template">
@@ -1279,7 +1580,6 @@
         </Setter>
     </Style>
 
-    <!-- The same rule for a Separator that is not inside a menu. -->
     <Style TargetType="Separator" BasedOn="{StaticResource {x:Static MenuItem.SeparatorStyleKey}}" />
 
 </ResourceDictionary>

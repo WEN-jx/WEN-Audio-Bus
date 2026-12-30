@@ -173,7 +173,7 @@ internal sealed class RemoteVst3PluginStage : DspStage, IBypassableStage, IPlugi
 
         _latencySamples = _client.LatencySamples;
         _latencyKnown = _client.LatencyKnown;
-        _tailBlocksDeclared = _client.TailBlocks;
+        _tailBlocksDeclared = _client.TailDeclaredBlocks;
         _failure = null;
         _prepared = true;
     }
@@ -271,7 +271,7 @@ internal sealed class RemoteVst3PluginStage : DspStage, IBypassableStage, IPlugi
         {
             _latencySamples = _client.LatencySamples;
             _latencyKnown = _client.LatencyKnown;
-            _tailBlocksDeclared = _client.TailBlocks;
+            _tailBlocksDeclared = _client.TailDeclaredBlocks;
         }
     }
 

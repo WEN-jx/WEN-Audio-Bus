@@ -73,7 +73,7 @@ public partial class MixerWindow : Window
     /// output column is not a channel, so it keeps its own button, and both end in one place.
     /// </remarks>
     private void OnQuickAddMasterPlugin(object sender, RoutedEventArgs e) =>
-        App.RequestPluginPicker(PluginRackViewModel.MasterKey, "输出（主链）");
+        App.RequestPluginPicker(PluginRackViewModel.MasterKey, Core.Localization.Strings.Current["Label.OutputMasterChain"]);
 
     /// <summary>Output compression off.</summary>
     private void OnOutputOff(object sender, RoutedEventArgs e) =>

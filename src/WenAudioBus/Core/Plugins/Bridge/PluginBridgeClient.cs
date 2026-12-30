@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace WenAudioBus.Core.Plugins.Bridge;
 
 /// <summary>
@@ -329,11 +331,22 @@ internal sealed class PluginBridgeClient : IDisposable
 
         events.SignalAudioIn();
 
-        int remaining = PluginBridgeProtocol.AudioExchangeTimeoutMs;
+        // Use monotonic ticks (zero allocation on the audio thread) so retries honour the full budget.
+        long deadline = Stopwatch.GetTimestamp()
+            + (long)(PluginBridgeProtocol.AudioExchangeTimeoutMs * (Stopwatch.Frequency / 1000.0));
 
         while (true)
         {
-            if (events.WaitForAudioOut(remaining))
+            long remainingTicks = deadline - Stopwatch.GetTimestamp();
+            if (remainingTicks <= 0)
+            {
+                return false;
+            }
+
+            int remainingMs = (int)Math.Ceiling(remainingTicks * 1000.0 / Stopwatch.Frequency);
+            int sliceMs = Math.Min(remainingMs, 25);
+
+            if (events.WaitForAudioOut(sliceMs))
             {
                 memory.ReadAudioOut(planarOut, frames * channels);
                 TailBlocks = memory.Read(PluginBridgeField.TailBlocks);
@@ -357,22 +370,6 @@ internal sealed class PluginBridgeClient : IDisposable
                 // product.
                 return false;
             }
-
-            if (remaining <= 0)
-            {
-                return false;
-            }
-
-            // The child is alive but busy, which is expected while a control command is being
-            // served. Waiting again for what is left of the budget keeps a legitimate load from
-            // being reported as a hang, while still bounding the total.
-            int waited = PluginBridgeProtocol.AudioExchangeTimeoutMs - remaining;
-            if (waited <= 0)
-            {
-                return false;
-            }
-
-            remaining = Math.Max(1, remaining / 2);
         }
     }
 

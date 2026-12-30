@@ -794,9 +794,9 @@ internal sealed class PluginBridgeServer : IDisposable
         }
         else
         {
-            // Nothing was produced, so the parent must not be left waiting. Answering with silence
-            // is worse than not answering at all here, so the block is simply refused and the
-            // parent's timeout turns it into a fault.
+            // Refuse invalid audio blocks explicitly with a fault code before signaling the parent,
+            // so the parent isolates the fault immediately instead of reading stale/silent output.
+            memory.Write(PluginBridgeField.FaultCode, 400);
             events.SignalAudioOut();
         }
     }

@@ -148,8 +148,7 @@ internal sealed class TrayIcon : IDisposable
             var path = Path.Combine(AppContext.BaseDirectory, "Assets", "wen.ico");
             if (File.Exists(path))
             {
-                var cx = GetSystemMetrics(SmCxSmIcon);
-                var cy = GetSystemMetrics(SmCySmIcon);
+                var (cx, cy) = SmallIconMetrics();
                 var handle = LoadImage(IntPtr.Zero, path, ImageIcon, cx, cy, LrLoadFromFile);
 
                 if (handle != IntPtr.Zero)
@@ -262,6 +261,12 @@ internal sealed class TrayIcon : IDisposable
             _installed = false;
         }
 
+        if (_icon != IntPtr.Zero)
+        {
+            DestroyIcon(_icon);
+            _icon = IntPtr.Zero;
+        }
+
         if (_source is not null)
         {
             _source.RemoveHook(WndProc);
@@ -270,6 +275,29 @@ internal sealed class TrayIcon : IDisposable
         }
 
         _handle = IntPtr.Zero;
+    }
+
+    private static (int Cx, int Cy) SmallIconMetrics()
+    {
+        try
+        {
+            uint dpi = GetDpiForSystem();
+            if (dpi > 0)
+            {
+                int cx = GetSystemMetricsForDpi(SmCxSmIcon, dpi);
+                int cy = GetSystemMetricsForDpi(SmCySmIcon, dpi);
+                if (cx > 0 && cy > 0)
+                {
+                    return (cx, cy);
+                }
+            }
+        }
+        catch (EntryPointNotFoundException)
+        {
+            // Older Windows fallback below.
+        }
+
+        return (GetSystemMetrics(SmCxSmIcon), GetSystemMetrics(SmCySmIcon));
     }
 
     // -----------------------------------------------------------------
@@ -314,6 +342,12 @@ internal sealed class TrayIcon : IDisposable
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern int GetSystemMetrics(int nIndex);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern int GetSystemMetricsForDpi(int nIndex, uint dpi);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForSystem();
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern uint ExtractIconEx(string file, int index, out IntPtr large, out IntPtr small, uint count);

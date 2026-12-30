@@ -3,154 +3,161 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:loc="clr-namespace:WenAudioBus.Core.Localization"
         Title="{Binding [Settings.Title], Source={x:Static loc:Strings.Current}}"
-        Width="520" Height="600"
-        MinWidth="440" MinHeight="540"
+        Icon="pack://application:,,,/WENAudioBus;component/Assets/wen.ico"
+        Width="540" Height="640"
+        MinWidth="460" MinHeight="560"
         WindowStartupLocation="CenterScreen"
         ShowInTaskbar="False"
         Background="{DynamicResource ChromeBrush}" Foreground="{DynamicResource TextBrush}"
         AutomationProperties.AutomationId="WenSettings">
 
-    <!--
-        Settings.
-
-        Four things, each a choice the user makes once: the language, the look, whether the product
-        starts with Windows, and where it keeps what it owns. Nothing here duplicates a control that
-        lives next to what it affects - the device list stays in the mixer, and the mix stays in the
-        mix.
-
-        Every change is written as it is made. There is no Save button, because a preference that
-        needs one is a preference the user can lose by closing a window.
-
-        Every colour here is a palette role, not a value: this window is the one that switches the
-        palette, and a window that painted itself with literals would be the one that did not change.
-    -->
-    <Grid Margin="18">
+    <Grid Margin="20,18,20,18">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <TextBlock Grid.Row="0"
-                   Text="{Binding [Settings.Title], Source={x:Static loc:Strings.Current}}"
-                   FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
-
-        <!-- Language -->
-        <StackPanel Grid.Row="1" Margin="0,16,0,0">
-            <TextBlock Text="{Binding [Settings.Language], Source={x:Static loc:Strings.Current}}"
-                       FontSize="11.5" Foreground="{DynamicResource SubTextBrush}" />
-
-            <ComboBox x:Name="LanguageBox" Margin="0,6,0,0" Width="220" HorizontalAlignment="Left"
-                      AutomationProperties.AutomationId="WenSettingsLanguage"
-                      ItemsSource="{Binding Languages, Mode=OneWay}"
-                      SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}"
-                      SelectionChanged="OnLanguageChanged" />
-
-            <TextBlock Margin="0,5,0,0" FontSize="10" Foreground="{DynamicResource FaintTextBrush}"
-                       TextWrapping="Wrap"
-                       Text="{Binding [Settings.Language.Note], Source={x:Static loc:Strings.Current}}" />
+        <!-- Header -->
+        <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,14">
+            <Image Source="pack://application:,,,/WENAudioBus;component/Assets/wen.ico" Width="26" Height="26"
+                   RenderOptions.BitmapScalingMode="HighQuality" Margin="0,0,10,0" />
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="{Binding [Settings.Title], Source={x:Static loc:Strings.Current}}"
+                           FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
+            </StackPanel>
         </StackPanel>
 
-        <!-- Look -->
-        <StackPanel Grid.Row="2" Margin="0,18,0,0">
-            <TextBlock Text="{Binding [Settings.Theme], Source={x:Static loc:Strings.Current}}"
-                       FontSize="11.5" Foreground="{DynamicResource SubTextBrush}" />
+        <!-- Card-grouped settings -->
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>
+                <!-- Appearance & Language card -->
+                <Border CornerRadius="6" Padding="14,12" Margin="0,0,0,10"
+                        Background="{DynamicResource SurfaceBrush}"
+                        BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1">
+                    <StackPanel>
+                        <TextBlock Text="{Binding [Settings.Language], Source={x:Static loc:Strings.Current}}"
+                                   FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
 
-            <ComboBox x:Name="ThemeBox" Margin="0,6,0,0" Width="220" HorizontalAlignment="Left"
-                      AutomationProperties.AutomationId="WenSettingsTheme"
-                      ItemsSource="{Binding Themes, Mode=OneWay}"
-                      SelectedItem="{Binding SelectedTheme, Mode=TwoWay}"
-                      SelectionChanged="OnThemeChanged" />
+                        <ComboBox x:Name="LanguageBox" Margin="0,7,0,0" Width="240" HorizontalAlignment="Left"
+                                  AutomationProperties.AutomationId="WenSettingsLanguage"
+                                  ItemsSource="{Binding Languages, Mode=OneWay}"
+                                  SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}"
+                                  SelectionChanged="OnLanguageChanged" />
 
-            <TextBlock Margin="0,5,0,0" FontSize="10" Foreground="{DynamicResource FaintTextBrush}"
-                       TextWrapping="Wrap"
-                       Text="{Binding [Settings.Theme.Note], Source={x:Static loc:Strings.Current}}" />
-        </StackPanel>
+                        <TextBlock Margin="0,5,0,0" FontSize="10.5" Foreground="{DynamicResource FaintTextBrush}"
+                                   TextWrapping="Wrap"
+                                   Text="{Binding [Settings.Language.Note], Source={x:Static loc:Strings.Current}}" />
 
-        <!-- Start with Windows -->
-        <StackPanel Grid.Row="3" Margin="0,18,0,0">
-            <CheckBox x:Name="StartupBox"
-                      AutomationProperties.AutomationId="WenSettingsStartup"
-                      IsChecked="{Binding StartupEnabled, Mode=TwoWay}"
-                      Foreground="{DynamicResource TextBrush}"
-                      Content="{Binding [Settings.Startup], Source={x:Static loc:Strings.Current}}" />
+                        <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,12,0,12" />
 
-            <TextBlock Margin="20,5,0,0" FontSize="10" Foreground="{DynamicResource FaintTextBrush}"
-                       TextWrapping="Wrap"
-                       Text="{Binding [Settings.Startup.Note], Source={x:Static loc:Strings.Current}}" />
+                        <TextBlock Text="{Binding [Settings.Theme], Source={x:Static loc:Strings.Current}}"
+                                   FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
 
-            <!-- Shown only when Windows refused: the checkbox has already gone back to the truth. -->
-            <TextBlock Margin="20,4,0,0" FontSize="10" TextWrapping="Wrap"
-                       Foreground="{DynamicResource DangerBrush}"
-                       Text="{Binding StartupFailure, Mode=OneWay}"
-                       Visibility="{Binding HasStartupFailure, Converter={StaticResource BoolToVis}}" />
-        </StackPanel>
+                        <ComboBox x:Name="ThemeBox" Margin="0,7,0,0" Width="240" HorizontalAlignment="Left"
+                                  AutomationProperties.AutomationId="WenSettingsTheme"
+                                  ItemsSource="{Binding Themes, Mode=OneWay}"
+                                  SelectedItem="{Binding SelectedTheme, Mode=TwoWay}"
+                                  SelectionChanged="OnThemeChanged" />
 
-        <!-- Data folder -->
-        <StackPanel Grid.Row="4" Margin="0,18,0,0">
-            <TextBlock Text="{Binding [Settings.Data], Source={x:Static loc:Strings.Current}}"
-                       FontSize="11.5" Foreground="{DynamicResource SubTextBrush}" />
+                        <TextBlock Margin="0,5,0,0" FontSize="10.5" Foreground="{DynamicResource FaintTextBrush}"
+                                   TextWrapping="Wrap"
+                                   Text="{Binding [Settings.Theme.Note], Source={x:Static loc:Strings.Current}}" />
+                    </StackPanel>
+                </Border>
 
-            <Grid Margin="0,6,0,0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
+                <!-- Startup & Frame opacity card -->
+                <Border CornerRadius="6" Padding="14,12" Margin="0,0,0,10"
+                        Background="{DynamicResource SurfaceBrush}"
+                        BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1">
+                    <StackPanel>
+                        <CheckBox x:Name="StartupBox"
+                                  AutomationProperties.AutomationId="WenSettingsStartup"
+                                  IsChecked="{Binding StartupEnabled, Mode=TwoWay}"
+                                  FontSize="12" FontWeight="SemiBold"
+                                  Foreground="{DynamicResource TextBrush}"
+                                  Content="{Binding [Settings.Startup], Source={x:Static loc:Strings.Current}}" />
 
-                <TextBox Grid.Column="0" IsReadOnly="True" FontSize="10.5"
-                         Background="{DynamicResource WellBrush}"
-                         Foreground="{DynamicResource SubTextBrush}"
-                         BorderBrush="{DynamicResource SoftEdgeBrush}"
-                         Text="{Binding DataDirectory, Mode=OneWay}"
-                         AutomationProperties.AutomationId="WenSettingsDataPath" />
+                        <TextBlock Margin="24,5,0,0" FontSize="10.5" Foreground="{DynamicResource FaintTextBrush}"
+                                   TextWrapping="Wrap"
+                                   Text="{Binding [Settings.Startup.Note], Source={x:Static loc:Strings.Current}}" />
 
-                <Button Grid.Column="1" Margin="8,0,0,0" Padding="10,3"
-                        Content="{Binding [Settings.OpenFolder], Source={x:Static loc:Strings.Current}}"
-                        ToolTip="{Binding [Tip.OpenDataFolder], Source={x:Static loc:Strings.Current}}"
-                        Click="OnOpenFolder" />
-            </Grid>
+                        <TextBlock Margin="24,4,0,0" FontSize="10.5" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource DangerBrush}"
+                                   Text="{Binding StartupFailure, Mode=OneWay}"
+                                   Visibility="{Binding HasStartupFailure, Converter={StaticResource BoolToVis}}" />
 
-            <TextBlock Margin="0,5,0,0" FontSize="10" Foreground="{DynamicResource FaintTextBrush}"
-                       TextWrapping="Wrap"
-                       Text="{Binding [Settings.Data.Note], Source={x:Static loc:Strings.Current}}" />
-        </StackPanel>
+                        <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,12,0,12" />
 
-        <!-- Desktop frame: how much of the wallpaper shows through it -->
-        <StackPanel Grid.Row="5" Margin="0,18,0,0">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
 
-                <TextBlock Grid.Column="0"
-                           Text="{Binding [Settings.FrameOpacity], Source={x:Static loc:Strings.Current}}"
-                           FontSize="11.5" Foreground="{DynamicResource SubTextBrush}"
-                           VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="0"
+                                       Text="{Binding [Settings.FrameOpacity], Source={x:Static loc:Strings.Current}}"
+                                       FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"
+                                       VerticalAlignment="Center" />
 
-                <TextBlock Grid.Column="1" Margin="10,0,0,0"
-                           Text="{Binding FrameOpacityText, Mode=OneWay}"
-                           FontSize="11" Foreground="{DynamicResource MutedTextBrush}"
-                           VerticalAlignment="Center" />
-            </Grid>
+                            <TextBlock Grid.Column="1" Margin="10,0,0,0"
+                                       Style="{StaticResource TabularMonoText}"
+                                       Text="{Binding FrameOpacityText, Mode=OneWay}"
+                                       FontSize="11.5" Foreground="{DynamicResource AccentBrightBrush}"
+                                       VerticalAlignment="Center" />
+                        </Grid>
 
-            <Slider x:Name="FrameOpacitySlider" Margin="0,8,0,0"
-                    AutomationProperties.AutomationId="WenSettingsFrameOpacity"
-                    Minimum="0.2" Maximum="1" SmallChange="0.02" LargeChange="0.1"
-                    TickFrequency="0.1" IsSnapToTickEnabled="False"
-                    Value="{Binding FrameOpacity, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        <Slider x:Name="FrameOpacitySlider" Margin="0,8,0,0"
+                                AutomationProperties.AutomationId="WenSettingsFrameOpacity"
+                                Minimum="0.2" Maximum="1" SmallChange="0.02" LargeChange="0.1"
+                                TickFrequency="0.1" IsSnapToTickEnabled="False"
+                                Value="{Binding FrameOpacity, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
 
-            <TextBlock Margin="0,5,0,0" FontSize="10" Foreground="{DynamicResource FaintTextBrush}"
-                       TextWrapping="Wrap"
-                       Text="{Binding [Settings.FrameOpacity.Note], Source={x:Static loc:Strings.Current}}" />
-        </StackPanel>
+                        <TextBlock Margin="0,5,0,0" FontSize="10.5" Foreground="{DynamicResource FaintTextBrush}"
+                                   TextWrapping="Wrap"
+                                   Text="{Binding [Settings.FrameOpacity.Note], Source={x:Static loc:Strings.Current}}" />
+                    </StackPanel>
+                </Border>
 
-        <Button Grid.Row="7" HorizontalAlignment="Right" Padding="16,5"
+                <!-- Data folder card -->
+                <Border CornerRadius="6" Padding="14,12"
+                        Background="{DynamicResource SurfaceBrush}"
+                        BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1">
+                    <StackPanel>
+                        <TextBlock Text="{Binding [Settings.Data], Source={x:Static loc:Strings.Current}}"
+                                   FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
+
+                        <Grid Margin="0,8,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <TextBox Grid.Column="0" IsReadOnly="True" FontSize="11"
+                                     FontFamily="{StaticResource StudioMonoFont}"
+                                     Background="{DynamicResource WellBrush}"
+                                     Foreground="{DynamicResource SubTextBrush}"
+                                     BorderBrush="{DynamicResource EdgeBrush}"
+                                     Text="{Binding DataDirectory, Mode=OneWay}"
+                                     AutomationProperties.AutomationId="WenSettingsDataPath" />
+
+                            <Button Grid.Column="1" Margin="8,0,0,0" Padding="12,4"
+                                    Content="{Binding [Settings.OpenFolder], Source={x:Static loc:Strings.Current}}"
+                                    ToolTip="{Binding [Tip.OpenDataFolder], Source={x:Static loc:Strings.Current}}"
+                                    Click="OnOpenFolder" />
+                        </Grid>
+
+                        <TextBlock Margin="0,6,0,0" FontSize="10.5" Foreground="{DynamicResource FaintTextBrush}"
+                                   TextWrapping="Wrap"
+                                   Text="{Binding [Settings.Data.Note], Source={x:Static loc:Strings.Current}}" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Footer -->
+        <Button Grid.Row="2" HorizontalAlignment="Right" Margin="0,14,0,0"
+                Style="{StaticResource PrimaryAccentButton}"
                 Click="OnClose"
                 ToolTip="{Binding [Tip.CloseSettings], Source={x:Static loc:Strings.Current}}"
                 Content="{Binding [Settings.Close], Source={x:Static loc:Strings.Current}}" />

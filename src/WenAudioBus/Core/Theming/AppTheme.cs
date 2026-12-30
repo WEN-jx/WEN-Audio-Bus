@@ -16,27 +16,39 @@ public enum AppTheme
     /// <summary>Whatever Windows is set to.</summary>
     FollowSystem = 0,
 
-    /// <summary>The dark console the product was designed as.</summary>
+    /// <summary>Obsidian dark console (黑夜工作室).</summary>
     Dark = 1,
 
-    /// <summary>A light surface, for a bright room or a projector.</summary>
+    /// <summary>Studio light surface for bright rooms (明亮白天).</summary>
     Light = 2,
+
+    /// <summary>Warm graphite slate dark console (石墨暖灰).</summary>
+    WarmSlate = 3,
+
+    /// <summary>Midnight navy dark console (午夜深蓝).</summary>
+    Midnight = 4,
 }
 
 /// <summary>Turns a theme preference into the palette actually drawn.</summary>
 public static class AppThemeChoice
 {
-    /// <summary>Whether the preference resolves to the dark palette on this machine.</summary>
+    /// <summary>Whether the preference resolves to one of the dark palettes on this machine.</summary>
     public static bool IsDark(AppTheme preference) => preference switch
     {
-        AppTheme.Dark => true,
+        AppTheme.Dark or AppTheme.WarmSlate or AppTheme.Midnight => true,
         AppTheme.Light => false,
         _ => !WindowsPrefersLight(),
     };
 
     /// <summary>The palette a preference resolves to.</summary>
-    public static ThemePalette Resolve(AppTheme preference)
-        => IsDark(preference) ? ThemePalette.Dark : ThemePalette.Light;
+    public static ThemePalette Resolve(AppTheme preference) => preference switch
+    {
+        AppTheme.Dark => ThemePalette.Dark,
+        AppTheme.Light => ThemePalette.Light,
+        AppTheme.WarmSlate => ThemePalette.WarmSlate,
+        AppTheme.Midnight => ThemePalette.Midnight,
+        _ => WindowsPrefersLight() ? ThemePalette.Light : ThemePalette.Dark,
+    };
 
     /// <summary>
     /// Whether Windows is set to light app mode.

@@ -47,6 +47,8 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
             new ThemeOption(AppTheme.FollowSystem, "Settings.Theme.System"),
             new ThemeOption(AppTheme.Dark, "Settings.Theme.Dark"),
             new ThemeOption(AppTheme.Light, "Settings.Theme.Light"),
+            new ThemeOption(AppTheme.WarmSlate, "Settings.Theme.WarmSlate"),
+            new ThemeOption(AppTheme.Midnight, "Settings.Theme.Midnight"),
         ];
 
         SelectedLanguage = Languages.FirstOrDefault(o => o.Value == _settings.Settings.Language)

@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Media;
+using Microsoft.Win32;
 
 namespace WenAudioBus.Core.Theming;
 
@@ -25,6 +26,7 @@ namespace WenAudioBus.Core.Theming;
 public static class ThemeManager
 {
     private static ResourceDictionary? _published;
+    private static bool _listeningSystemPreference;
 
     /// <summary>The choice the user made, before "follow the system" is resolved.</summary>
     public static AppTheme Preference { get; private set; } = AppTheme.FollowSystem;
@@ -54,6 +56,7 @@ public static class ThemeManager
 
         Preference = preference;
         Current = resolved;
+        EnsureSystemPreferenceListener(preference == AppTheme.FollowSystem);
 
         // Code-side brushes first: they are what a playing row's colour comes from, and a palette
         // change that reached the windows but not them would leave the product half-dressed.
@@ -61,6 +64,61 @@ public static class ThemeManager
         Publish(resolved);
 
         Applied?.Invoke(null, EventArgs.Empty);
+    }
+
+    /// <summary>Unsubscribes the Windows theme change listener during process shutdown.</summary>
+    public static void Shutdown()
+    {
+        if (!_listeningSystemPreference)
+        {
+            return;
+        }
+
+        _listeningSystemPreference = false;
+        SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
+    }
+
+    private static void EnsureSystemPreferenceListener(bool listen)
+    {
+        if (listen && !_listeningSystemPreference)
+        {
+            _listeningSystemPreference = true;
+            SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+        }
+        else if (!listen && _listeningSystemPreference)
+        {
+            _listeningSystemPreference = false;
+            SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
+        }
+    }
+
+    private static void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
+    {
+        if (e.Category != UserPreferenceCategory.General || Preference != AppTheme.FollowSystem)
+        {
+            return;
+        }
+
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is null)
+        {
+            return;
+        }
+
+        if (dispatcher.CheckAccess())
+        {
+            Apply(AppTheme.FollowSystem);
+        }
+        else
+        {
+            dispatcher.BeginInvoke(() =>
+            {
+                if (Preference == AppTheme.FollowSystem)
+                {
+                    Apply(AppTheme.FollowSystem);
+                }
+            });
+        }
     }
 
     private static void Publish(ThemePalette palette)

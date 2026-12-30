@@ -36,24 +36,25 @@ internal static class V3ThemeChecks
 
     private static TestCase BothPalettesNameTheSameRoles() => new(
         "V3-T-MOD-001",
-        "The two palettes are the same set of roles, and no role is left unchanged",
+        "All palettes share the same roles, Dark and Light differ on every role, and WarmSlate/Midnight differ on surfaces",
         CaseKind.Model,
         "None.",
-        "Walk both palettes, compare their role lists, and compare each role's value across them.",
-        "Both name the same roles in the same order, and every role has a different value in each - "
-        + "a role that did not change is a piece of the window that stays dark in the light theme.",
+        "Walk Dark, Light, WarmSlate, and Midnight palettes, compare their role lists, and verify surface/semantic differentiation.",
+        "All four name the same roles in the same order; every role differs between Dark and Light; and WarmSlate/Midnight differ from Dark and Light on neutral surfaces.",
         ctx =>
         {
             var dark = ThemePalette.Dark.Keys;
-            var light = ThemePalette.Light.Keys;
             var problems = new List<string>();
 
-            if (!dark.SequenceEqual(light, StringComparer.Ordinal))
+            foreach (var palette in ThemePalette.All.Skip(1))
             {
-                var missing = dark.Except(light, StringComparer.Ordinal).ToList();
-                var extra = light.Except(dark, StringComparer.Ordinal).ToList();
-                problems.Add($"roles differ: dark-only={string.Join(",", missing)}; "
-                    + $"light-only={string.Join(",", extra)}");
+                if (!dark.SequenceEqual(palette.Keys, StringComparer.Ordinal))
+                {
+                    var missing = dark.Except(palette.Keys, StringComparer.Ordinal).ToList();
+                    var extra = palette.Keys.Except(dark, StringComparer.Ordinal).ToList();
+                    problems.Add($"roles differ for {palette.Name}: missing={string.Join(",", missing)}; "
+                        + $"extra={string.Join(",", extra)}");
+                }
             }
 
             var unchanged = new List<string>();
@@ -67,17 +68,29 @@ internal static class V3ThemeChecks
 
             if (unchanged.Count > 0)
             {
-                problems.Add($"identical in both: {string.Join(",", unchanged)}");
+                problems.Add($"identical in Dark and Light: {string.Join(",", unchanged)}");
             }
 
-            var evidence = $"roles={dark.Count}; light={light.Count}; unchanged={unchanged.Count}";
+            foreach (var variant in new[] { ThemePalette.WarmSlate, ThemePalette.Midnight })
+            {
+                foreach (var surface in new[] { "ChromeBrush", "SurfaceBrush", "RecessBrush", "TextBrush" })
+                {
+                    if (string.Equals(variant[surface], ThemePalette.Dark[surface], StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(variant[surface], ThemePalette.Light[surface], StringComparison.OrdinalIgnoreCase))
+                    {
+                        problems.Add($"{variant.Name} does not distinguish {surface} ({variant[surface]})");
+                    }
+                }
+            }
+
+            var evidence = $"palettes={ThemePalette.All.Count}; roles={dark.Count}; darkLightUnchanged={unchanged.Count}";
             ctx.WriteEvidence("v3-t-mod-001-palettes.txt", evidence
                 + Environment.NewLine
                 + string.Join(Environment.NewLine, dark.Select(k =>
-                    $"{k}: {ThemePalette.Dark[k]} -> {ThemePalette.Light[k]}")));
+                    $"{k}: Dark={ThemePalette.Dark[k]} Light={ThemePalette.Light[k]} WarmSlate={ThemePalette.WarmSlate[k]} Midnight={ThemePalette.Midnight[k]}")));
 
             return problems.Count == 0
-                ? CaseVerdict.Pass($"{dark.Count} roles, each with a dark and a different light value")
+                ? CaseVerdict.Pass($"{ThemePalette.All.Count} palettes × {dark.Count} roles, all consistent and distinct")
                 : CaseVerdict.Fail(string.Join("; ", problems), evidence);
         });
 
@@ -116,6 +129,28 @@ internal static class V3ThemeChecks
                     if (reopened.Settings.Theme != AppTheme.Light)
                     {
                         problems.Add($"the choice came back as {reopened.Settings.Theme}");
+                    }
+                }
+
+                // Each explicit theme must persist and resolve to its matching palette.
+                foreach (var choice in new[] { AppTheme.WarmSlate, AppTheme.Midnight, AppTheme.Light })
+                {
+                    using (var store = SettingsStore.Load(ctx.Dispatcher, directory))
+                    {
+                        store.Settings.Theme = choice;
+                        store.NoteChanged();
+                        if (!store.Flush())
+                        {
+                            return CaseVerdict.Fail($"the file was not written for {choice}: {store.LastSaveError}");
+                        }
+                    }
+
+                    using (var reopened = SettingsStore.Load(ctx.Dispatcher, directory))
+                    {
+                        if (reopened.Settings.Theme != choice)
+                        {
+                            problems.Add($"the choice {choice} came back as {reopened.Settings.Theme}");
+                        }
                     }
                 }
 
@@ -227,6 +262,26 @@ internal static class V3ThemeChecks
                              .ConvertFromString(ThemePalette.Light["ChromeBrush"]))
                 {
                     problems.Add("the published window colour is not the light palette's");
+                }
+
+                // Verify WarmSlate and Midnight also repaint the same brush instances and build full dictionaries.
+                foreach (var (choice, palette) in new[]
+                         {
+                             (AppTheme.WarmSlate, ThemePalette.WarmSlate),
+                             (AppTheme.Midnight, ThemePalette.Midnight),
+                         })
+                {
+                    ThemeManager.Apply(choice);
+                    var dict = ThemeManager.BuildDictionary(palette);
+                    var chromeBrush = PaletteBrushes.For("ChromeBrush");
+                    var expectedChrome = (System.Windows.Media.Color)System.Windows.Media.ColorConverter
+                        .ConvertFromString(palette["ChromeBrush"]);
+                    if (!ReferenceEquals(ThemeManager.Current, palette)
+                        || chromeBrush.Color != expectedChrome
+                        || dict.Count != palette.Keys.Count)
+                    {
+                        problems.Add($"{choice} did not apply cleanly (current={ThemeManager.Current.Name}, chrome={chromeBrush.Color}, expected={expectedChrome}, count={dict.Count})");
+                    }
                 }
 
                 var evidence = $"brush={before} -> {after}; announced={raised}";

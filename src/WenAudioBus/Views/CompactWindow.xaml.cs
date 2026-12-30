@@ -46,7 +46,7 @@ public partial class CompactWindow : Window
     private const double FrameOutputWidth = 100;
 
     /// <summary>One application strip and its margins.</summary>
-    private const double FrameStripWidth = 66;
+    private const double FrameStripWidth = 70;
 
     /// <summary>The band between the channels and the snapshot shelf.</summary>
     private const double FrameShelfGap = 8;
@@ -241,6 +241,7 @@ public partial class CompactWindow : Window
         // is not lost with them: it is the frame's own first strip, right below.
         MasterCard.Visibility = Visibility.Collapsed;
         FooterRow.Visibility = Visibility.Collapsed;
+        CompactEmptyHost.Visibility = Visibility.Collapsed;
 
         // The shelf stays, and it is the only furniture that does. It is not furniture while it is
         // empty - the box is collapsed until a snapshot puts something in it - and while it holds
@@ -350,10 +351,11 @@ public partial class CompactWindow : Window
             ? e.NewSize.Height + FrameShelfGap
             : 0;
 
-        var wanted = FrameBaseHeight + extra;
-        if (Math.Abs(Height - wanted) > 0.5)
+        // Only grow when the shelf needs more room; never shrink back a frame the user dragged taller.
+        var minimum = FrameBaseHeight + extra;
+        if (Height < minimum)
         {
-            Height = wanted;
+            Height = minimum;
         }
     }
 

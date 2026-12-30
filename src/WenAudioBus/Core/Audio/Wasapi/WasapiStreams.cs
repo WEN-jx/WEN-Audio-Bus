@@ -166,7 +166,7 @@ internal abstract class CaptureStream : IDisposable
         if (frames == 0)
         {
             _capture.ReleaseBuffer(0);
-            return true;
+            return false;
         }
 
         Push(data, frames, (flags & WasapiConstants.BufferFlagsSilent) != 0);
@@ -190,7 +190,10 @@ internal abstract class CaptureStream : IDisposable
                 _read = 0;
                 _write = 0;
                 _count = RingFrames;
-                HeardAudio |= HasSignal(_ring, RingFrames * _channels);
+                if (!HeardAudio && HasSignal(_ring, RingFrames * _channels))
+                {
+                    HeardAudio = true;
+                }
                 return;
             }
 
@@ -232,7 +235,10 @@ internal abstract class CaptureStream : IDisposable
         }
 
         SampleCodec.Decode(data, _ring, offset, samples, _encoding);
-        HeardAudio |= HasSignal(_ring, offset, samples);
+        if (!HeardAudio && HasSignal(_ring, offset, samples))
+        {
+            HeardAudio = true;
+        }
     }
 
     private void DropOldest()
@@ -366,6 +372,14 @@ internal sealed class ProcessCaptureStream : CaptureStream
 
             if (hr < 0)
             {
+                // IAudioClient cannot be initialized twice after a failed attempt; activate a fresh instance.
+                SafeRelease(client);
+                client = WasapiEndpoint.ActivateProcessCapture(processId, out failure);
+                if (client is null)
+                {
+                    return null;
+                }
+
                 hr = client.Initialize(
                     WasapiConstants.ShareModeShared,
                     WasapiConstants.StreamFlagsLoopback,
@@ -378,7 +392,8 @@ internal sealed class ProcessCaptureStream : CaptureStream
             if (hr < 0)
             {
                 failure = $"capture Initialize failed: 0x{hr:X8}";
-                Marshal.ReleaseComObject(client);
+                SafeRelease(client);
+                client = null;
                 return null;
             }
 
@@ -387,7 +402,8 @@ internal sealed class ProcessCaptureStream : CaptureStream
             if (hr < 0)
             {
                 failure = $"GetService(IAudioCaptureClient) failed: 0x{hr:X8}";
-                Marshal.ReleaseComObject(client);
+                SafeRelease(client);
+                client = null;
                 return null;
             }
 
@@ -398,8 +414,9 @@ internal sealed class ProcessCaptureStream : CaptureStream
             if (hr < 0)
             {
                 failure = $"capture Start failed: 0x{hr:X8}";
-                Marshal.ReleaseComObject(capture);
-                Marshal.ReleaseComObject(client);
+                SafeRelease(capture);
+                SafeRelease(client);
+                client = null;
                 return null;
             }
 
@@ -474,6 +491,9 @@ internal sealed class EndpointCaptureStream : CaptureStream
         failure = null;
         IMMDevice? device = null;
         IAudioClient? client = null;
+        IAudioCaptureClient? capture = null;
+        WasapiFormat? deviceFormat = null;
+        bool transferred = false;
 
         try
         {
@@ -508,11 +528,10 @@ internal sealed class EndpointCaptureStream : CaptureStream
             if (hr < 0)
             {
                 failure = $"GetMixFormat failed: 0x{hr:X8}";
-                Marshal.ReleaseComObject(client);
                 return null;
             }
 
-            var deviceFormat = WasapiFormat.FromPointer(pFormat);
+            deviceFormat = WasapiFormat.FromPointer(pFormat);
             Marshal.FreeCoTaskMem(pFormat);
 
             // The container is converted, not refused: a 24-bit interface is an ordinary interface,
@@ -521,8 +540,6 @@ internal sealed class EndpointCaptureStream : CaptureStream
             if (!deviceFormat.IsSupported)
             {
                 failure = "这个输入设备的样本格式无法转换：" + deviceFormat.Describe();
-                deviceFormat.Free();
-                Marshal.ReleaseComObject(client);
                 return null;
             }
 
@@ -531,8 +548,6 @@ internal sealed class EndpointCaptureStream : CaptureStream
                 failure = $"采样率不一样：输入是 {deviceFormat.SampleRate} Hz，"
                     + $"混音是 {mixFormat.SampleRate} Hz。WEN 不重采样，"
                     + "把两边设成同一个采样率就能用";
-                deviceFormat.Free();
-                Marshal.ReleaseComObject(client);
                 return null;
             }
 
@@ -549,53 +564,51 @@ internal sealed class EndpointCaptureStream : CaptureStream
             if (hr < 0)
             {
                 failure = $"capture Initialize failed: 0x{hr:X8}";
-                deviceFormat.Free();
-                Marshal.ReleaseComObject(client);
                 return null;
             }
 
+            int deviceChannels = deviceFormat.Channels;
+            SampleEncoding encoding = deviceFormat.Encoding;
             deviceFormat.Free();
+            deviceFormat = null;
 
             var captureIid = WasapiConstants.IidAudioCaptureClient;
             hr = client.GetService(ref captureIid, out IntPtr rawCapture);
             if (hr < 0)
             {
                 failure = $"GetService(IAudioCaptureClient) failed: 0x{hr:X8}";
-                Marshal.ReleaseComObject(client);
                 return null;
             }
 
-            var capture = (IAudioCaptureClient)Marshal.GetObjectForIUnknown(rawCapture);
+            capture = (IAudioCaptureClient)Marshal.GetObjectForIUnknown(rawCapture);
             Marshal.Release(rawCapture);
 
             hr = client.Start();
             if (hr < 0)
             {
                 failure = $"capture Start failed: 0x{hr:X8}";
-                Marshal.ReleaseComObject(capture);
-                Marshal.ReleaseComObject(client);
                 return null;
             }
 
+            transferred = true;
             return new EndpointCaptureStream(
-                deviceId, device, client, capture, deviceFormat.Channels, mixFormat.Channels,
-                deviceFormat.Encoding);
+                deviceId, device, client, capture, deviceChannels, mixFormat.Channels, encoding);
         }
         catch (Exception ex)
         {
             failure = ex.GetType().Name + ": " + ex.Message;
+            return null;
+        }
+        finally
+        {
+            deviceFormat?.Free();
 
-            if (client is not null)
+            if (!transferred)
             {
+                SafeRelease(capture);
                 SafeRelease(client);
-            }
-
-            if (device is not null)
-            {
                 SafeRelease(device);
             }
-
-            return null;
         }
     }
 
@@ -691,6 +704,10 @@ internal sealed class RenderStream : IDisposable
         failure = null;
         IMMDevice? device = null;
         IAudioClient? client = null;
+        IAudioRenderClient? render = null;
+        WasapiFormat? format = null;
+        IntPtr handle = IntPtr.Zero;
+        bool transferred = false;
 
         try
         {
@@ -719,27 +736,22 @@ internal sealed class RenderStream : IDisposable
             if (hr < 0)
             {
                 failure = $"GetMixFormat failed: 0x{hr:X8}";
-                Marshal.ReleaseComObject(client);
                 return null;
             }
 
-            var format = WasapiFormat.FromPointer(pFormat);
+            format = WasapiFormat.FromPointer(pFormat);
             Marshal.FreeCoTaskMem(pFormat);
 
             if (!format.IsSupported)
             {
                 failure = "the device mix format cannot be converted: " + format.Describe();
-                format.Free();
-                Marshal.ReleaseComObject(client);
                 return null;
             }
 
             // Shared mode treats the duration as a hint, and the engine rounds it up to its own
             // period — but a device whose period is longer than what was asked can refuse outright.
             // The ask is therefore tried at its stated depth and, if the device says no, once more
-            // at double: a deeper buffer is a worse answer to lip-sync, and it is still an answer.
-            // Refusing to open would leave the machine with no sound at all, which is not a
-            // trade a latency preference is allowed to make.
+            // on a freshly activated IAudioClient at double depth.
             hr = client.Initialize(
                 WasapiConstants.ShareModeShared,
                 WasapiConstants.StreamFlagsEventCallback,
@@ -750,6 +762,19 @@ internal sealed class RenderStream : IDisposable
 
             if (hr < 0)
             {
+                try
+                {
+                    Marshal.ReleaseComObject(client);
+                }
+                catch
+                {
+                }
+
+                client = null;
+                var retryIid = WasapiConstants.IidAudioClient;
+                device.Activate(ref retryIid, WasapiConstants.ClsCtxAll, IntPtr.Zero, out object retryRaw);
+                client = (IAudioClient)retryRaw;
+
                 hr = client.Initialize(
                     WasapiConstants.ShareModeShared,
                     WasapiConstants.StreamFlagsEventCallback,
@@ -762,19 +787,15 @@ internal sealed class RenderStream : IDisposable
             if (hr < 0)
             {
                 failure = $"render Initialize failed: 0x{hr:X8}";
-                format.Free();
-                Marshal.ReleaseComObject(client);
                 return null;
             }
 
             client.GetBufferSize(out uint bufferFrames);
 
-            IntPtr handle = WasapiNative.CreateEventW(IntPtr.Zero, false, false, IntPtr.Zero);
+            handle = WasapiNative.CreateEventW(IntPtr.Zero, false, false, IntPtr.Zero);
             if (handle == IntPtr.Zero)
             {
                 failure = "CreateEvent failed";
-                format.Free();
-                Marshal.ReleaseComObject(client);
                 return null;
             }
 
@@ -782,9 +803,6 @@ internal sealed class RenderStream : IDisposable
             if (hr < 0)
             {
                 failure = $"SetEventHandle failed: 0x{hr:X8}";
-                WasapiNative.CloseHandle(handle);
-                format.Free();
-                Marshal.ReleaseComObject(client);
                 return null;
             }
 
@@ -793,47 +811,49 @@ internal sealed class RenderStream : IDisposable
             if (hr < 0)
             {
                 failure = $"GetService(IAudioRenderClient) failed: 0x{hr:X8}";
-                WasapiNative.CloseHandle(handle);
-                format.Free();
-                Marshal.ReleaseComObject(client);
                 return null;
             }
 
-            var render = (IAudioRenderClient)Marshal.GetObjectForIUnknown(rawRender);
+            render = (IAudioRenderClient)Marshal.GetObjectForIUnknown(rawRender);
             Marshal.Release(rawRender);
 
             hr = client.Start();
             if (hr < 0)
             {
                 failure = $"render Start failed: 0x{hr:X8}";
-                Marshal.ReleaseComObject(render);
-                WasapiNative.CloseHandle(handle);
-                format.Free();
-                Marshal.ReleaseComObject(client);
                 return null;
             }
 
+            transferred = true;
             return new RenderStream(client, render, format, bufferFrames, handle);
         }
         catch (Exception ex)
         {
             failure = ex.GetType().Name + ": " + ex.Message;
-
-            if (client is not null)
-            {
-                try
-                {
-                    Marshal.ReleaseComObject(client);
-                }
-                catch
-                {
-                }
-            }
-
             return null;
         }
         finally
         {
+            if (!transferred)
+            {
+                if (handle != IntPtr.Zero)
+                {
+                    WasapiNative.CloseHandle(handle);
+                }
+
+                if (render is not null)
+                {
+                    try { Marshal.ReleaseComObject(render); } catch { }
+                }
+
+                if (client is not null)
+                {
+                    try { Marshal.ReleaseComObject(client); } catch { }
+                }
+
+                format?.Free();
+            }
+
             if (device is not null)
             {
                 try

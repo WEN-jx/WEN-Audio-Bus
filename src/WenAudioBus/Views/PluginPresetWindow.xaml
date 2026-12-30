@@ -3,125 +3,124 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:loc="clr-namespace:WenAudioBus.Core.Localization"
         Title="{Binding [Label.PluginPresets], Source={x:Static loc:Strings.Current}}"
-        Width="620" Height="480"
-        MinWidth="480" MinHeight="340"
+        Icon="pack://application:,,,/WENAudioBus;component/Assets/wen.ico"
+        Width="640" Height="500"
+        MinWidth="500" MinHeight="360"
         WindowStartupLocation="CenterScreen"
         ShowInTaskbar="False"
         Background="{DynamicResource ChromeBrush}" Foreground="{DynamicResource TextBrush}"
         AutomationProperties.AutomationId="WenPresetWindow">
 
-    <!--
-        One plugin's own presets.
-
-        The settings remember whatever the rack was when the process ended, and a named snapshot
-        remembers a whole mixer. Neither is a way to take one plugin's sound and put it somewhere
-        else, which is what a preset is for.
-
-        Two things here are deliberate to the point of being the whole design:
-          - A snapshot keeps a plugin's real parameters inline, never the name of a preset, so
-            editing or deleting a preset here cannot change what a saved snapshot restores.
-          - An import never overwrites. A preset whose name is taken arrives beside the existing
-            one, because replacing work the user saved is the one thing an import must not do.
-    -->
-    <Grid Margin="16">
+    <Grid Margin="18">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <StackPanel Grid.Row="0">
-            <TextBlock Text="{Binding [Label.PluginPresets], Source={x:Static loc:Strings.Current}}" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
-            <TextBlock FontSize="10.5" Foreground="{DynamicResource SubTextBrush}" Margin="0,3,0,0" TextWrapping="Wrap">
-                <Run Text="{Binding [Label.Editing], Mode=OneWay, Source={x:Static loc:Strings.Current}}" />
-                <Run Text="{Binding PluginText, Mode=OneWay}" Foreground="{DynamicResource TextBrush}" />
-                <Run Text="{Binding [Label.PresetScope], Mode=OneWay, Source={x:Static loc:Strings.Current}}" />
-            </TextBlock>
-        </StackPanel>
+        <Grid Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Image Grid.Column="0" Source="pack://application:,,,/WENAudioBus;component/Assets/wen.ico" Width="24" Height="24"
+                   RenderOptions.BitmapScalingMode="HighQuality" Margin="0,2,10,0" VerticalAlignment="Top" />
+            <StackPanel Grid.Column="1">
+                <TextBlock Text="{Binding [Label.PluginPresets], Source={x:Static loc:Strings.Current}}" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
+                <TextBlock FontSize="11" Foreground="{DynamicResource SubTextBrush}" Margin="0,3,0,0" TextWrapping="Wrap">
+                    <Run Text="{Binding [Label.Editing], Mode=OneWay, Source={x:Static loc:Strings.Current}}" />
+                    <Run Text="{Binding PluginText, Mode=OneWay}" Foreground="{DynamicResource TextBrush}" />
+                    <Run Text="{Binding [Label.PresetScope], Mode=OneWay, Source={x:Static loc:Strings.Current}}" />
+                </TextBlock>
+            </StackPanel>
+        </Grid>
 
-        <ListBox Grid.Row="1" Margin="0,12,0,0" x:Name="List"
-                 AutomationProperties.AutomationId="WenPresetList"
-                 Style="{StaticResource RackChainList}"
-                 ItemsSource="{Binding Items, Mode=OneWay}"
-                 SelectedItem="{Binding Selected, Mode=TwoWay}"
-                 SelectionChanged="OnSelectionChanged">
-            <ListBox.ItemTemplate>
-                <DataTemplate>
-                    <Grid Margin="2,3">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
+        <Border Grid.Row="1" Margin="0,14,0,0" CornerRadius="6" Padding="4"
+                Background="{DynamicResource WellBrush}"
+                BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1">
+            <ListBox x:Name="List"
+                     AutomationProperties.AutomationId="WenPresetList"
+                     Style="{StaticResource RackChainList}"
+                     ItemsSource="{Binding Items, Mode=OneWay}"
+                     SelectedItem="{Binding Selected, Mode=TwoWay}"
+                     SelectionChanged="OnSelectionChanged">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <Grid Margin="4,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
 
-                        <TextBlock Grid.Column="0" Text="{Binding Name, Mode=OneWay}"
-                                   FontSize="12" Foreground="{DynamicResource TextBrush}" />
+                            <TextBlock Grid.Column="0" Text="{Binding Name, Mode=OneWay}"
+                                       FontSize="12" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" />
 
-                        <TextBlock Grid.Column="1" Margin="10,0,0,0"
-                                   Text="{Binding SizeText, Mode=OneWay}"
-                                   FontSize="9.5" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1" Margin="10,0,0,0"
+                                       Style="{StaticResource TabularMonoText}"
+                                       Text="{Binding SizeText, Mode=OneWay}"
+                                       FontSize="10" Foreground="{DynamicResource FaintTextBrush}" VerticalAlignment="Center" />
 
-                        <TextBlock Grid.Column="2" Margin="10,0,0,0"
-                                   Text="{Binding UpdatedText, Mode=OneWay}"
-                                   FontSize="9.5" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
-                    </Grid>
-                </DataTemplate>
-            </ListBox.ItemTemplate>
-        </ListBox>
+                            <TextBlock Grid.Column="2" Margin="10,0,0,0"
+                                       Style="{StaticResource TabularMonoText}"
+                                       Text="{Binding UpdatedText, Mode=OneWay}"
+                                       FontSize="10" Foreground="{DynamicResource FaintTextBrush}" VerticalAlignment="Center" />
+                        </Grid>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </Border>
 
-        <Grid Grid.Row="2" Margin="0,10,0,0">
+        <Grid Grid.Row="2" Margin="0,12,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <TextBox Grid.Column="0" x:Name="NameBox" Padding="6,4" FontSize="11"
+            <TextBox Grid.Column="0" x:Name="NameBox" Padding="8,5" FontSize="12"
                      AutomationProperties.AutomationId="WenPresetName"
-                     Background="{DynamicResource SurfaceBrush}" Foreground="{DynamicResource TextBrush}"
-                     BorderBrush="{DynamicResource EdgeBrush}" CaretBrush="{DynamicResource TextBrush}"
                      ToolTip="{Binding [Tip.PresetName], Source={x:Static loc:Strings.Current}}" />
 
-            <Button Grid.Column="1" Margin="8,0,0,0" Padding="12,4"
+            <Button Grid.Column="1" Margin="8,0,0,0"
                     AutomationProperties.AutomationId="WenPresetSave"
-                    Style="{StaticResource RackMiniButton}"
+                    Style="{StaticResource PrimaryAccentButton}"
                     Content="{Binding [Ctl.SaveCurrent], Source={x:Static loc:Strings.Current}}" Click="OnSave"
                     IsEnabled="{Binding CanSave, Mode=OneWay}"
                     ToolTip="{Binding [Tip.PresetSave], Source={x:Static loc:Strings.Current}}" />
         </Grid>
 
-        <WrapPanel Grid.Row="3" Margin="0,8,0,0">
-            <Button Padding="12,4"
+        <WrapPanel Grid.Row="3" Margin="0,10,0,0">
+            <Button Padding="12,5"
                     AutomationProperties.AutomationId="WenPresetApply"
                     Style="{StaticResource RackMiniButton}"
                     Content="{Binding [Ctl.Recall], Source={x:Static loc:Strings.Current}}" Click="OnApply"
                     IsEnabled="{Binding HasSelection, Mode=OneWay}"
                     ToolTip="{Binding [Tip.PresetRecall], Source={x:Static loc:Strings.Current}}" />
 
-            <Button Margin="6,0,0,0" Padding="12,4"
+            <Button Margin="6,0,0,0" Padding="12,5"
                     AutomationProperties.AutomationId="WenPresetRename"
                     Style="{StaticResource RackMiniButton}"
                     Content="{Binding [Ctl.Rename], Source={x:Static loc:Strings.Current}}" Click="OnRename"
                     IsEnabled="{Binding HasSelection, Mode=OneWay}"
                     ToolTip="{Binding [Tip.PresetRename], Source={x:Static loc:Strings.Current}}" />
 
-            <Button Margin="6,0,0,0" Padding="12,4"
+            <Button Margin="6,0,0,0" Padding="12,5"
                     AutomationProperties.AutomationId="WenPresetDelete"
                     Style="{StaticResource RackMiniButton}"
                     Content="{Binding [Ctl.Delete], Source={x:Static loc:Strings.Current}}" Click="OnDelete"
                     IsEnabled="{Binding HasSelection, Mode=OneWay}"
                     ToolTip="{Binding [Tip.PresetDelete], Source={x:Static loc:Strings.Current}}" />
 
-            <Button Margin="6,0,0,0" Padding="12,4"
+            <Button Margin="6,0,0,0" Padding="12,5"
                     AutomationProperties.AutomationId="WenPresetExport"
                     Style="{StaticResource RackMiniButton}"
                     Content="{Binding [Ctl.Export], Source={x:Static loc:Strings.Current}}" Click="OnExport"
                     IsEnabled="{Binding HasSelection, Mode=OneWay}"
                     ToolTip="{Binding [Tip.PresetExport], Source={x:Static loc:Strings.Current}}" />
 
-            <Button Margin="6,0,0,0" Padding="12,4"
+            <Button Margin="6,0,0,0" Padding="12,5"
                     AutomationProperties.AutomationId="WenPresetImport"
                     Style="{StaticResource RackMiniButton}"
                     Content="{Binding [Ctl.Import], Source={x:Static loc:Strings.Current}}" Click="OnImport"

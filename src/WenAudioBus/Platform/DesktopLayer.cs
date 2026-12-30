@@ -67,7 +67,13 @@ internal static class DesktopLayer
 
         if (Hooked.Add(handle))
         {
-            HwndSource.FromHwnd(handle)?.AddHook(OnWindowPosChanging);
+            var source = HwndSource.FromHwnd(handle);
+            source?.AddHook(OnWindowPosChanging);
+            window.Closed += (_, _) =>
+            {
+                Hooked.Remove(handle);
+                HwndSource.FromHwnd(handle)?.RemoveHook(OnWindowPosChanging);
+            };
         }
 
         SendToBottom(handle);

@@ -84,39 +84,49 @@ public sealed class Strings : INotifyPropertyChanged
         ["App.Name"] = new("WEN 音频总线", "WEN Audio Bus"),
 
         // ---- the compact panel -------------------------------------------------------------
-        ["Compact.Output"] = new("输出", "Output"),
+        ["Compact.Output"] = new("输出音效", "Output FX"),
         ["Compact.Snapshots"] = new("快照", "Snapshots"),
         ["Compact.Settings"] = new("设置", "Settings"),
-        ["Compact.FullMixer"] = new("完整 Mixer", "Full mixer"),
-        ["Compact.MoreInMixer"] = new("更多 App 请在完整 Mixer 中查看", "More apps are in the full mixer"),
-        ["Compact.Empty"] = new("没有需要处理的声音。播放点东西试试。", "Nothing needs carrying. Play something."),
+        ["Compact.FullMixer"] = new("完整混音器", "Full mixer"),
+        ["Compact.MoreInMixer"] = new("更多应用请在完整混音器中查看", "More apps are in the full mixer"),
+        ["Compact.Empty"] = new("暂时没有应用在发声，播放点内容就能在这里调音量。", "Nothing is playing right now. Play audio to adjust it here."),
         ["Compact.OutputDevice"] = new("输出设备", "Output device"),
         ["Compact.OutputCurrent"] = new("（当前）", " (current)"),
         ["Compact.OutputSwitchHint"] = new(
-            "默认输出设备在 Windows 声音设置里切换；这里选择的是记住的那一台",
-            "Windows owns the default device; choosing here remembers the one you want"),
+            "默认播放设备在 Windows 声音设置里切换；这里会记住你常用的那一台",
+            "Windows owns the default output; picking here remembers the one you prefer"),
 
         // ---- the mixer ---------------------------------------------------------------------
         ["Mixer.Title"] = new("WEN 音频总线", "WEN Audio Bus"),
         ["Mixer.Snapshots"] = new("快照", "Snapshots"),
         ["Mixer.Settings"] = new("设置", "Settings"),
         ["Mixer.OutputDevices"] = new("播放设备", "Output device"),
-        ["Mixer.InternalMaster"] = new("内部 Master", "Internal master"),
+        ["Mixer.InternalMaster"] = new("纯净输出（供录屏）", "Clean output (OBS)"),
         ["Mixer.Diagnostics"] = new("诊断", "Diagnostics"),
         ["Mixer.Close"] = new("关闭", "Close"),
         ["Mixer.BuiltIn"] = new("内置", "Built-in"),
-        ["Mixer.AddToMaster"] = new("插插件到主链", "Add a plugin to the master"),
+        ["Mixer.AddToMaster"] = new("给全局输出加音效", "Add effect to output"),
         ["Mixer.Balance"] = new("一键平衡", "Balance"),
-        ["Mixer.SwitchInWindows"] = new("在 Windows 里切换", "Switch in Windows"),
+        ["Mixer.SwitchInWindows"] = new("去 Windows 切换", "Switch in Windows"),
 
         // ---- the rack ----------------------------------------------------------------------
-        ["Rack.Sources"] = new("音源输入", "Sources"),
-        ["Rack.Chain"] = new("插件链", "Chain"),
+        ["Rack.Sources"] = new("应用与输出", "Apps & output"),
+        ["Rack.Chain"] = new("音效插件", "Sound effects"),
         ["Rack.Remove"] = new("移除", "Remove"),
         ["Rack.Scan"] = new("扫描", "Scan"),
         ["Rack.Presets"] = new("预设", "Presets"),
         ["Rack.HasEditor"] = new("有界面", "has UI"),
         ["Rack.NoEditor"] = new("无界面", "no UI"),
+        ["Rack.MasterBus"] = new("全局输出", "Master bus"),
+        ["Rack.MasterDetail"] = new("汇总后的全局输出音效", "Everything summed, after the sum"),
+        ["Rack.AppLive"] = new("正在播放", "Playing now"),
+        ["Rack.AppIdle"] = new("未在播放", "Not playing now"),
+        ["Rack.EmptyChain"] = new("还没有添加音效插件 — 点上方按钮添加", "No plugins yet — add one to this chain"),
+        ["Rack.Scanning"] = new("正在扫描 VST3 文件夹…", "Scanning VST3 folders..."),
+        ["Rack.ScanningFolder"] = new("正在扫描  {0}", "Scanning  {0}"),
+        ["Rack.Aligned"] = new("已对齐 {0} 帧（{1:0.##} ms）", "Aligned at {0} frame(s) ({1:0.##} ms)"),
+        ["Rack.AlignmentLimited"] = new("对齐受限", "Alignment is limited"),
+        ["Rack.GraphSummary"] = new("{0} Hz · {1} 声道 · {2} 条应用轨 · 输出 {3} 个插件", "{0} Hz · {1} ch · {2} track(s) · master {3} plugin(s)"),
 
         // ---- settings ----------------------------------------------------------------------
         ["Settings.Title"] = new("设置", "Settings"),
@@ -128,9 +138,11 @@ public sealed class Strings : INotifyPropertyChanged
             "切换后立即生效，不需要重启。",
             "Takes effect immediately; no restart."),
         ["Settings.Theme"] = new("外观", "Look"),
-        ["Settings.Theme.System"] = new("跟随系统", "Follow Windows"),
-        ["Settings.Theme.Dark"] = new("深色", "Dark"),
-        ["Settings.Theme.Light"] = new("浅色", "Light"),
+        ["Settings.Theme.System"] = new("跟随系统", "Follow system"),
+        ["Settings.Theme.Dark"] = new("黑夜工作室", "Obsidian dark"),
+        ["Settings.Theme.Light"] = new("明亮白天", "Studio light"),
+        ["Settings.Theme.WarmSlate"] = new("石墨暖灰", "Warm slate"),
+        ["Settings.Theme.Midnight"] = new("午夜深蓝", "Midnight navy"),
         ["Settings.Theme.Note"] = new(
             "只改颜色，不改大小和位置，正在处理的声音不会中断。",
             "Changes colours only, not sizes or positions, and does not interrupt what is playing."),
@@ -145,10 +157,10 @@ public sealed class Strings : INotifyPropertyChanged
             "Settings, snapshots and plugin presets live here. Nothing cleans it up automatically."),
         ["Settings.Close"] = new("关闭", "Close"),
         ["Settings.OpenFolder"] = new("打开文件夹", "Open folder"),
-        ["Settings.FrameOpacity"] = new("桌面小框的背景不透明度", "Desktop frame opacity"),
+        ["Settings.FrameOpacity"] = new("桌面小框背景透明度", "Desktop frame opacity"),
         ["Settings.FrameOpacity.Note"] = new(
-            "只改小框的背板，推子和文字保持不透明。也可以在小框上按住 Ctrl 滚动滚轮。",
-            "Changes the frame's backing plane only; the faders and text stay opaque. Ctrl+wheel over the frame does the same."),
+            "只调整背景透明度，按钮和文字依然清晰。也可以在小框上按住 Ctrl 滚动滚轮。",
+            "Adjusts the background only; controls and text stay crisp. Ctrl+wheel on the frame does the same."),
 
         // ---- the shared control words, said once and used by every window ----------
         // A button that says Close says Close everywhere; twelve windows each writing their own copy is how the same product ends up with four words for one thing.
@@ -183,20 +195,20 @@ public sealed class Strings : INotifyPropertyChanged
             "保存当前",
             "Save current"),
         ["Ctl.Bypass"] = new(
-            "旁路",
+            "暂时关闭",
             "Bypass"),
         ["Ctl.Editor"] = new(
-            "界面",
+            "打开界面",
             "Editor"),
         ["Ctl.Parameters"] = new(
-            "参数",
-            "Parameters"),
+            "调参数",
+            "Controls"),
         ["Ctl.PopOut"] = new(
-            "弹窗",
+            "独立窗口",
             "Pop out"),
         ["Ctl.AddToChain"] = new(
-            "加入链",
-            "Add to chain"),
+            "添加",
+            "Add"),
         ["Ctl.ScanVst3"] = new(
             "扫描 VST3",
             "Scan VST3"),
@@ -288,9 +300,18 @@ public sealed class Strings : INotifyPropertyChanged
         ["Label.Output"] = new(
             "输出",
             "Output"),
+        ["Label.OutputMasterChain"] = new(
+            "输出音效（全局）",
+            "Output effects (all audio)"),
+        ["Session.FollowTrack"] = new(
+            "跟随应用音量",
+            "Follows app volume"),
+        ["Snapshots.Description"] = new(
+            "保存当前各应用的音量、音效插件和输出设置，方便下次一键切换。如果某个插件以后找不到了，其余设置仍会正常恢复并提示原因。",
+            "Saves all app volumes, sound effects, and output settings for one-click recall. If a plugin is missing later, everything else still restores and tells you what was skipped."),
         ["Label.OutputCompressor"] = new(
-            "输出压缩",
-            "Output compressor"),
+            "防爆音 / 均衡压缩",
+            "Volume leveling"),
         ["Label.OutputDevice"] = new(
             "播放设备",
             "Output device"),
@@ -323,38 +344,38 @@ public sealed class Strings : INotifyPropertyChanged
             "补偿",
             "Makeup"),
         ["Label.LatencyFix"] = new(
-            "延迟修正",
-            "Latency correction"),
+            "音画同步微调",
+            "Sync offset"),
         ["Label.Plugin"] = new(
-            "插件",
-            "Plugin"),
+            "音效插件",
+            "Sound effects"),
         ["Label.PluginPresets"] = new(
             "插件预设",
-            "Plugin presets"),
+            "Effect presets"),
         ["Label.InsertPlugin"] = new(
-            "插插件",
-            "Insert a plugin"),
+            "添加音效插件",
+            "Add a sound effect"),
         ["Label.InsertInto"] = new(
-            "插入到：",
-            "Insert into:"),
+            "添加到：",
+            "Add to:"),
         ["Label.IntoChain"] = new(
-            " 的插件链",
-            " chain"),
+            " 的音效列表",
+            " effects"),
         ["Label.Editing"] = new(
-            "正在编辑：",
+            "正在调整：",
             "Editing:"),
         ["Label.PresetScope"] = new(
-            " · 保存的是插件自己的参数，和完整快照互不影响",
-            " · saves the plugin's own parameters, apart from full snapshots"),
+            " · 仅保存这个插件自己的设置，不影响场景快照",
+            " · saves only this effect's settings, separate from snapshots"),
         ["Label.SourceCountSuffix"] = new(
             " 个",
-            " sources"),
+            " items"),
 
         // ---- the sentences that explain what a control does not --------------------
         // Written at the length the room allows: the mixer's side panels have space for a paragraph, a tooltip does not, which is why the same idea appears twice at two lengths.
         ["Text.ChainScope"] = new(
-            " 的插件链 · 与完整 Mixer 里是同一条",
-            " chain · the same one the full mixer edits"),
+            " 的音效插件 · 与完整混音器同步",
+            " effects · synced with full mixer"),
         ["Text.NoApps"] = new(
             "当前没有 App 正在输出声音",
             "Nothing is playing right now"),
@@ -400,23 +421,23 @@ public sealed class Strings : INotifyPropertyChanged
             "保存 / 调用命名快照",
             "Save or recall a named snapshot"),
         ["Tip.OpenMixer"] = new(
-            "打开完整 Mixer（显示全部符合规则的应用）",
-            "Open the full mixer, with every application that qualifies"),
+            "打开完整混音器（查看所有正在发声的应用、输入设备和音效）",
+            "Open the full mixer with all active apps, inputs, and effects"),
         ["Tip.PickIcon"] = new(
             "选一个图标",
             "Pick an icon"),
         ["Tip.SnapshotName"] = new(
-            "快照名称。留空会用「快照 N」",
+            "场景快照名称。留空会用「快照 N」",
             "A name for the snapshot. Left empty it becomes \"Snapshot N\""),
         ["Tip.SnapshotSave"] = new(
-            "把现在的混音器存成这个名称",
-            "Save the mixer as it is under this name"),
+            "把当前的音量和音效存成这个快照",
+            "Save current volumes and effects under this name"),
         ["Tip.SnapshotRecall"] = new(
-            "把选中的快照放回到混音器上",
-            "Put the selected snapshot back on the mixer"),
+            "切换到选中的快照设置",
+            "Switch to the selected snapshot"),
         ["Tip.SnapshotOverwrite"] = new(
-            "用现在的混音器覆盖选中的快照",
-            "Replace the selected snapshot with the mixer as it is now"),
+            "用当前的音量和音效更新选中的快照",
+            "Update the selected snapshot with current settings"),
         ["Tip.SnapshotDelete"] = new(
             "删掉选中的快照",
             "Delete the selected snapshot"),
@@ -471,8 +492,8 @@ public sealed class Strings : INotifyPropertyChanged
             "输出不做压缩",
             "Leave the output uncompressed"),
         ["Tip.CompressorBuiltIn"] = new(
-            "WEN 自带的简易压缩器：零延迟、开销极小、不用装插件",
-            "WEN's own simple compressor: zero latency, next to no cost, nothing to install"),
+            "WEN 自带的均衡防爆音功能：低占用、无需额外安装",
+            "WEN's built-in volume leveling: zero latency, light on CPU, nothing to install"),
         ["Tip.CompressorPlugin"] = new(
             "把输出交给插件链上的压缩器；内置会同时让位",
             "Hand the output to a compressor on the chain; the built-in one steps aside"),
@@ -591,11 +612,11 @@ public sealed class Strings : INotifyPropertyChanged
         // ---- the menus -------------------------------------------------------------
         // Few, and named after what they open.
         ["Menu.Chain"] = new(
-            "插件链…",
-            "Plugin chain..."),
+            "音效插件…",
+            "Sound effects..."),
         ["Menu.FullMixer"] = new(
-            "打开完整 Mixer",
-            "Open the full mixer"),
+            "打开完整混音器",
+            "Open full mixer"),
         ["Menu.FitFrame"] = new(
             "大小适配当前通道",
             "Fit to the channels"),

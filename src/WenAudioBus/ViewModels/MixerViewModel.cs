@@ -316,7 +316,7 @@ internal sealed class MixerViewModel : INotifyPropertyChanged, IDisposable
     /// <summary>True when more applications are active than the compact panel shows.</summary>
     public bool CompactIsTruncated => MixerChannels.Count > CompactChannels.Count;
 
-    public string CompactEmptyText => "当前没有 App 正在输出声音";
+    public string CompactEmptyText => Core.Localization.Strings.Current["Compact.Empty"];
 
     public string DiagnosticsText
     {

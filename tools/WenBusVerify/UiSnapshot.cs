@@ -27,13 +27,19 @@ namespace WenBusVerify;
 /// </remarks>
 internal static class UiSnapshot
 {
-    public static int Run(string outputPath, int width, int height, string kind = "mixer", double scale = 1.0)
+    public static int Run(
+        string outputPath,
+        int width,
+        int height,
+        string kind = "mixer",
+        double scale = 1.0,
+        WenAudioBus.Core.Theming.AppTheme theme = WenAudioBus.Core.Theming.AppTheme.Dark)
     {
         var dataDirectory = Path.Combine(Path.GetTempPath(), "wenbus-snapshot-data");
         Directory.CreateDirectory(dataDirectory);
         Environment.SetEnvironmentVariable(SettingsStore.DirectoryOverrideVariable, dataDirectory);
 
-        var thread = new Thread(() => Capture(outputPath, width, height, kind, scale));
+        var thread = new Thread(() => Capture(outputPath, width, height, kind, scale, theme));
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         thread.Join();
@@ -83,7 +89,13 @@ internal static class UiSnapshot
         return menu;
     }
 
-    private static void Capture(string outputPath, int width, int height, string kind, double scale)
+    private static void Capture(
+        string outputPath,
+        int width,
+        int height,
+        string kind,
+        double scale,
+        WenAudioBus.Core.Theming.AppTheme theme)
     {
         var dispatcher = Dispatcher.CurrentDispatcher;
         var finished = new ManualResetEventSlim(false);
@@ -95,6 +107,7 @@ internal static class UiSnapshot
             try
             {
                 ProductTheme.Ensure();
+                WenAudioBus.Core.Theming.ThemeManager.Apply(theme, force: true);
 
                 // A menu is not a window and is never shown by this harness: it is measured and
                 // arranged by hand, which is enough to see what its template draws. Nothing here
@@ -121,6 +134,7 @@ internal static class UiSnapshot
                 }
 
                 var store = SettingsStore.Load(dispatcher, SettingsStore.ResolveDirectory());
+                store.Settings.Theme = theme;
                 var model = new MixerViewModel(dispatcher, store);
                 model.Start();
 
@@ -133,6 +147,10 @@ internal static class UiSnapshot
                         DataContext = new WenAudioBus.ViewModels.SettingsViewModel(store),
                         DataDirectory = store.DataDirectory,
                     },
+                    "rack" => new WenAudioBus.Views.PluginRackWindow(model.Plugins, PluginRackViewModel.MasterKey),
+                    "picker" => new WenAudioBus.Views.PluginPickerWindow(model.Plugins, PluginRackViewModel.MasterKey, WenAudioBus.Core.Localization.Strings.Current["Label.OutputMasterChain"]),
+                    "snapshots" => new WenAudioBus.Views.MixerSnapshotWindow(model.Snapshots),
+                    "presets" => new WenAudioBus.Views.PluginPresetWindow(model.Plugins.Presets),
                     _ => new WenAudioBus.Views.MixerWindow(),
                 };
                 if (width > 0)
@@ -149,9 +167,10 @@ internal static class UiSnapshot
                 window.Top = -32000;
                 window.ShowInTaskbar = false;
 
-                // Settings has a model of its own; handing it the mixer's would leave every field on
-                // the page blank and the page looking broken rather than unbound.
-                if (!kind.Equals("settings", StringComparison.OrdinalIgnoreCase))
+                // Dialogs that manage their own DataContext in the constructor must keep it.
+                if (kind.Equals("mixer", StringComparison.OrdinalIgnoreCase)
+                    || kind.Equals("compact", StringComparison.OrdinalIgnoreCase)
+                    || kind.Equals("frame", StringComparison.OrdinalIgnoreCase))
                 {
                     window.DataContext = model;
                 }
@@ -216,8 +235,40 @@ internal static class UiSnapshot
         finished.Wait();
     }
 
-    private static void Save(Window window, string outputPath, double scale) =>
-        Save(window.Content as FrameworkElement ?? window, outputPath, scale, backdrop: false);
+    private static void Save(Window window, string outputPath, double scale)
+    {
+        var content = window.Content as FrameworkElement ?? window;
+        var margin = content.Margin;
+        var w = (int)Math.Ceiling(content.ActualWidth + margin.Left + margin.Right);
+        var h = (int)Math.Ceiling(content.ActualHeight + margin.Top + margin.Bottom);
+
+        double dpi = 96.0 * Math.Clamp(scale, 0.5, 4.0);
+        int pw = (int)Math.Ceiling(w * dpi / 96.0);
+        int ph = (int)Math.Ceiling(h * dpi / 96.0);
+
+        // Paint the window's own Background behind content so off-screen snapshots match
+        // what the user actually sees instead of rendering Window.Content over transparency.
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            if (window.Background is not null && window.Background != Brushes.Transparent)
+            {
+                dc.DrawRectangle(window.Background, null, new Rect(0, 0, w, h));
+            }
+        }
+
+        var bitmap = new RenderTargetBitmap(pw, ph, dpi, dpi, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        bitmap.Render(content);
+
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+
+        Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
+
+        using var stream = File.Create(outputPath);
+        encoder.Save(stream);
+    }
 
     private static void Save(FrameworkElement content, string outputPath, double scale, bool backdrop)
     {

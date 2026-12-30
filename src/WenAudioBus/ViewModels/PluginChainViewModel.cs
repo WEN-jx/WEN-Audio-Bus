@@ -504,7 +504,7 @@ internal sealed class PluginChainViewModel : INotifyPropertyChanged
     public bool HasPlugins => Slots.Count > 0;
 
     /// <summary>Shown instead of the list when the chain is empty.</summary>
-    public string EmptyText => "no plugins yet — add one to this chain";
+    public string EmptyText => Strings.Current["Rack.EmptyChain"];
 
     /// <summary>The chain's own latency: the sum of its plugins, in frames.</summary>
     public int TotalLatencyFrames => _chain.PluginLatencyFrames;

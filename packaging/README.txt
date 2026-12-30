@@ -1,4 +1,4 @@
-WEN Audio Bus 3.0.32 - quick start
+WEN Audio Bus 4.0.0 - quick start
 ================================================================
 
 Install
@@ -93,8 +93,8 @@ Upgrade
   Run the newer Install.cmd over the installed copy. Settings,
   snapshots, application records and plugin chains are kept.
 
-  Upgrading from 1.0.0 or 2.0.0 needs nothing special: the folder, the
-  registry entry and the shortcut names are the same, so 3.0.32 replaces
+  Upgrading from 1.0.0, 2.0.0 or 3.x needs nothing special: the folder, the
+  registry entry and the shortcut names are the same, so 4.0.0 replaces
   the program files and keeps every setting.
 
 Remove
